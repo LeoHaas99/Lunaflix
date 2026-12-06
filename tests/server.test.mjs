@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+test('clean startup serves the UI and keeps the catalogue local', async () => {
+  const temp = await fs.realpath(os.tmpdir());
+  const dir = await fs.mkdtemp(path.join(temp, 'lunaflix-server-'));
+  const at = name => path.join(dir,name);
+  let child, done;
+  try {
+    for (const d of ['movies','series','downloads','player','data']) await fs.mkdir(at(d));
+    await fs.writeFile(at('player/mpc-be64.ini'),'');
+    const db = new DatabaseSync(at('data/library.sqlite'));
+    db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
+    db.prepare('INSERT INTO kv VALUES(?,?)').run('settings',JSON.stringify({movies:at('movies'),series:at('series'),player:at('player/mpc-be64.exe'),fullscreen:false}));
+    db.close();
+    const socket = createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
+    const port = socket.address().port;await new Promise(resolve=>socket.close(resolve));
+    const base = 'http://127.0.0.1:'+port;
+    child=spawn(process.execPath,[fileURLToPath(new URL('../app/server.mjs',import.meta.url))],{windowsHide:true,stdio:'ignore',env:{...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),APPDATA:dir}});
+    done=once(child,'exit');let ready=false;
+    for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
+    assert.ok(ready,'temporary server started');
+    for(const asset of ['/','/app.js','/director-links.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    const library=await(await fetch(base+'/api/library')).json();
+    assert.deepEqual(library.items,[]);assert.equal(library.letterboxdProfile,null);
+    assert.equal((await fetch(base+'/api/play',{method:'POST',body:'{}'})).status,403);
+    const {token}=await(await fetch(base+'/api/session')).json();
+    const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
+    assert.ok(!r.ok);
+  } finally {
+    if(child&&child.exitCode===null){child.kill();await done;}
+    const resolved=await fs.realpath(dir);
+    if(path.dirname(resolved)!==temp||!/^lunaflix-server-[a-zA-Z0-9]+$/.test(path.basename(resolved)))throw Error('Unexpected fixture directory.');
+    await fs.rm(resolved,{recursive:true,force:true,maxRetries:3});
+  }
+});

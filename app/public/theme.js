@@ -1,0 +1,40 @@
+const presets={
+ navy:{name:'Deep navy · dark blue',bg:'#060b16',panel:'#0d1729',accent:'#648ed1'},
+ abyss:{name:'Abyss · almost-black blue',bg:'#03060c',panel:'#080f1c',accent:'#5379ac'},
+ cobalt:{name:'Cobalt night · rich blue',bg:'#070c20',panel:'#101a38',accent:'#6486ed'},
+ steel:{name:'Blue steel · muted navy',bg:'#0b1019',panel:'#161f2d',accent:'#8aabc7'},
+ arctic:{name:'Arctic night · icy blue',bg:'#050d14',panel:'#0c1c29',accent:'#72bddc'},
+ indigo:{name:'Deep indigo · blue violet',bg:'#0b091b',panel:'#17132e',accent:'#928be0'},
+ obsidian:{name:'Obsidian · near black',bg:'#080808',panel:'#131313',accent:'#bfbfbf'},
+ burgundy:{name:'Burgundy · dark wine',bg:'#14090e',panel:'#26131c',accent:'#dc8fa7'},
+ copper:{name:'Copper · warm charcoal',bg:'#15110f',panel:'#261d18',accent:'#cf9570'},
+ teal:{name:'Deep teal · ocean',bg:'#071213',panel:'#102325',accent:'#72b8b4'},
+ forest:{name:'Forest · original',bg:'#111411',panel:'#191e18',accent:'#d9ecac'},
+ charcoal:{name:'Charcoal · neutral',bg:'#141414',panel:'#232323',accent:'#e3e3e3'},
+ midnight:{name:'Midnight · blue',bg:'#10151f',panel:'#1c2635',accent:'#91bcff'},
+ amber:{name:'Warm cinema · amber',bg:'#191613',panel:'#29231d',accent:'#efbc78'},
+ plum:{name:'Plum · violet',bg:'#19141e',panel:'#292131',accent:'#cbb0ef'},
+ paper:{name:'Paper · light',bg:'#f3f0e9',panel:'#fffdf8',accent:'#81502a'}
+};
+const $=s=>document.querySelector(s);
+const valid=c=>/^#[0-9a-f]{6}$/i.test(c);
+function ink(hex){const rgb=hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?'#171717':'#f4f4f4';}
+function apply(theme){
+ const text=ink(theme.bg),panelText=ink(theme.panel),root=document.documentElement;
+ for(const [key,value]of Object.entries({bg:theme.bg,panel:theme.panel,accent:theme.accent,text,'panel-text':panelText,'on-accent':ink(theme.accent)}))root.style.setProperty('--'+key,value);
+ root.style.setProperty('--muted',`color-mix(in srgb, ${text} 65%, ${theme.bg})`);
+ root.style.setProperty('--line',`color-mix(in srgb, ${text} 18%, transparent)`);
+ root.style.colorScheme=text==='#171717'?'light':'dark';
+}
+export function createAppearance(post){
+ let saved={preset:'forest',...presets.forest},saving=false;
+ const select=$('#themePreset');select.innerHTML=Object.entries(presets).map(([key,p])=>`<option value="${key}">${p.name}</option>`).join('')+'<option value="custom">Custom colors</option>';
+ function draft(){return {preset:select.value,bg:$('#themeBg').value,panel:$('#themePanel').value,accent:$('#themeAccent').value};}
+ function fill(t){select.value=t.preset;$('#themeBg').value=t.bg;$('#themePanel').value=t.panel;$('#themeAccent').value=t.accent;$('#themeMessage').textContent='Preview changes here, then save your theme.';}
+ select.onchange=()=>{if(presets[select.value])fill({preset:select.value,...presets[select.value]});apply(draft());};
+ for(const id of ['themeBg','themePanel','themeAccent'])$('#'+id).oninput=()=>{select.value='custom';apply(draft());$('#themeMessage').textContent='Custom preview · Save theme to keep these colors.';};
+ $('#appearanceForm').onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;$('#saveTheme').disabled=true;try{const next=draft();await post('appearance',next);saved=next;apply(saved);$('#themeMessage').textContent='Theme saved.';}catch(e){$('#themeMessage').textContent=e.message;}finally{saving=false;$('#saveTheme').disabled=false;}};
+ $('#resetThemePreview').onclick=()=>{fill(saved);apply(saved);};
+ $('#settingsDialog').addEventListener('close',()=>apply(saved));
+ return {load(value){if(value&&['bg','panel','accent'].every(k=>valid(value[k])))saved=value;if(!$('#settingsDialog').open)apply(saved);},open(){fill(saved);apply(saved);}};
+}

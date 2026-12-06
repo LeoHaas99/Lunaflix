@@ -1,0 +1,77 @@
+import fs from 'node:fs/promises';
+import {createWriteStream} from 'node:fs';
+import path from 'node:path';
+import {pipeline} from 'node:stream/promises';
+import {Transform} from 'node:stream';
+import {createHash,randomUUID} from 'node:crypto';
+import {chooseMatch} from './tmdb.mjs';
+
+const subtitle=/\.(srt|ass|ssa|vtt)$/i;
+const video=/\.(mkv|mp4|avi|m4v|mov|wmv)$/i;
+export function component(value){
+ if(typeof value!=='string'||!value.trim()||value!==value.trim()||value.length>180||/[<>:"/\\|?*\x00-\x1f]/.test(value)||/[. ]$/.test(value)||/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(value)||value==='..')throw Error('Use a valid Windows folder or file name without slashes.');
+ return value;
+}
+const safeTitle=s=>s.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'');
+export function guess(name,kind){
+ if(!video.test(name))throw Error('Select MKV, MP4, AVI, M4V, MOV or WMV files.');
+ const extension=path.extname(name).toLowerCase();
+ const stem=path.basename(name,path.extname(name));
+ const year=stem.match(/\b((?:19|20)\d{2})\b/)?.[1]||'';
+ const episode=stem.match(/\bS(\d{1,2})E(\d{1,3})(E\d{1,3})?/i)||stem.match(/\b(\d{1,2})x(\d{2})\b/i);
+ const episodeTitle=kind==='series'&&episode?safeTitle(stem.slice(episode.index+episode[0].length).replace(/[._]/g,' ').replace(/^[-\s]+/,'').replace(/\s*\[?\b(?:2160p|1080[pi]|720p|480p|WEB|BluRay|BDRip|DVDRip|HEVC|HDTV|REPACK|PROPER|x26[45]|H\s?26[45]|AAC|DDP|AC3)\b.*$/i,'').replace(/\s*\[[^\]]*\]\s*$/,'').replace(/[-\s]+$/,'')):'';
+ const dated=/^\(\d{4}\)\s*/.test(stem);
+ let title=stem.replace(/^\(\d{4}\)\s*/,'');
+ if(!dated&&year)title=title.slice(0,title.indexOf(year));
+ title=title.split(/\bS\d{1,2}E\d|\b\d{1,2}x\d{2}\b|\b(?:2160p|1080p|720p|480p|BluRay|WEB[- .]?DL|WEBRip|HDTV|HEVC|x26[45])\b/i)[0];
+ title=safeTitle(title.replace(/[._]/g,' ').replace(/[\s(\[-]+$/,''))||'Untitled';
+ return {title,year,extension,episodeTitle,episode:kind==='series'&&episode?`S${episode[1].padStart(2,'0')}E${episode[2].padStart(2,'0')}${episode[3]?.toUpperCase()||''}`:''};
+}
+export async function suggest(name,kind,art){
+ const result=guess(name,kind);let note='Suggested from filename — review before copying.';
+ if(art.status().configured){try{
+  const media=kind==='movie'?'movie':'tv';
+  const hits=(await art.api('search/'+media,{query:result.title,language:'en-US',include_adult:'false'})).results||[];
+  const match=chooseMatch({...result,kind},hits);
+  if(match){result.title=safeTitle(match.title||match.name);result.year=(match.release_date||match.first_air_date||'').slice(0,4);note='Matched on TMDB — review before copying.';}
+ }catch{note='TMDB unavailable. Review the name and year manually.';}}
+ return {...result,name:`${result.year?'('+result.year+') ':''}${result.title}${result.episode?' '+result.episode:''}${result.episodeTitle?' - '+result.episodeTitle:''}${result.extension}`,note};
+}
+export async function folders(root,kind){
+ const found=[];
+ async function walk(dir,prefix='',depth=0){if(depth>8)return;for(const e of await fs.readdir(dir,{withFileTypes:true})){if(e.isDirectory()&&!e.isSymbolicLink()){if(kind==='movie'&&/^(extras?|bonus|samples?|featurettes?|subtitles|subs|screenshots)$/i.test(e.name))continue;const rel=prefix?prefix+'/'+e.name:e.name;found.push(rel);await walk(path.join(dir,e.name),rel,depth+1);}}}
+ await walk(root);return found.sort((a,b)=>a.localeCompare(b));
+}
+export function validateDestination(kind,folder,name,mediaName=null){
+ component(name);const sub=subtitle.test(name);
+ if(!video.test(name)&&!sub)throw Error('Choose a supported video or subtitle extension.');
+ if(sub){component(mediaName);if(!video.test(mediaName))throw Error('Choose the matching video.');const stem=mediaName.slice(0,-path.extname(mediaName).length),subStem=name.slice(0,-path.extname(name).length);if(subStem!==stem&&!subStem.startsWith(stem+'.'))throw Error('Subtitle filename must match its video.');}
+ if(!/^\((?:19|20)\d{2}\)\s+\S/.test(name))throw Error('Use (Year) Title.ext for the destination filename.');
+ if(kind!=='movie'&&kind!=='series')throw Error('Choose Film or Series.');
+ if(typeof folder!=='string')throw Error('Choose a destination folder.');
+ const parts=folder?folder.split('/'):[];
+ if(kind==='series'&&!parts.length)throw Error('Series must be inside a series subfolder.');
+ for(const p of parts)component(p);
+ return parts;
+}
+export async function destination(root,kind,folder,name,mediaName=null){
+ const parts=validateDestination(kind,folder,name,mediaName);
+ const realRoot=await fs.realpath(root);let dir=realRoot;
+ for(const p of parts){dir=path.join(dir,p);try{await fs.mkdir(dir);}catch(e){if(e.code!=='EEXIST')throw e;}
+  const st=await fs.lstat(dir);if(!st.isDirectory()||st.isSymbolicLink())throw Error('Destination folders cannot be links or junctions.');
+  const real=await fs.realpath(dir),relative=path.relative(realRoot,real);if(relative.startsWith('..')||path.isAbsolute(relative))throw Error('Destination must stay in the library.');
+ }
+ if(subtitle.test(name)){const media=await fs.lstat(path.join(dir,mediaName));if(!media.isFile()||media.isSymbolicLink())throw Error('Copy the matching video first.');}
+ return path.join(dir,name);
+}
+export async function receive(stream,target,size,onBytes){
+ if(!Number.isSafeInteger(size)||size<1)throw Error('The selected file is empty or invalid.');
+ const temporary=path.join(path.dirname(target),'.reelroom-'+randomUUID()+'.partial');let bytes=0;const hash=createHash('sha256');
+ try{
+  await pipeline(stream,new Transform({transform(chunk,encoding,done){bytes+=chunk.length;hash.update(chunk);onBytes?.(bytes);done(bytes>size?Error('Transfer exceeded expected size.'):null,chunk);}}),createWriteStream(temporary,{flags:'wx'}));
+  if(bytes!==size)throw Error('Transfer was incomplete. Please retry.');
+  try{await fs.link(temporary,target);}catch(e){if(e.code==='EEXIST')throw e;await fs.copyFile(temporary,target,1);}
+ return hash.digest('hex');
+ }catch(e){if(e.code==='EEXIST')throw Error('A file with this name already exists. Edit the name or choose another folder.');throw e;}
+ finally{await fs.unlink(temporary).catch(()=>{});}
+}

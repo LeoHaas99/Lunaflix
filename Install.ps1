@@ -1,0 +1,114 @@
+[CmdletBinding()]
+param(
+  [switch]$Restore,
+  [string]$BackupFolder,
+  [string]$NodePath,
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Lunaflix'),
+  [string]$DataDir,
+  [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$LetterboxdProfile,
+  [switch]$NoShortcut
+)
+$ErrorActionPreference = 'Stop'
+$source = Join-Path $PSScriptRoot 'app'
+$InstallDir = [IO.Path]::GetFullPath($InstallDir)
+$configPath = Join-Path $InstallDir 'install-settings.json'
+$previous = if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+  Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+}
+if (!$DataDir) {
+  $DataDir = if ($previous.dataDirectory) { $previous.dataDirectory } else { Join-Path $env:LOCALAPPDATA 'Lunaflix\data' }
+}
+$DataDir = [IO.Path]::GetFullPath($DataDir)
+if (!$PSBoundParameters.ContainsKey('BackupFolder')) {
+  if ($previous -and $previous.PSObject.Properties['backupDirectory']) { $BackupFolder = $previous.backupDirectory }
+  else {
+    $cloud = @($env:OneDriveConsumer,$env:OneDrive) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -First 1
+    if ($cloud) { $BackupFolder = Join-Path $cloud 'Lunaflix Backups' }
+  }
+}
+if ($BackupFolder) { $BackupFolder = [IO.Path]::GetFullPath($BackupFolder) }
+$database = Join-Path $DataDir 'library.sqlite'
+if ($Restore) {
+  if (Test-Path -LiteralPath $database) { throw "A library already exists at $database. Nothing was restored or overwritten." }
+  if (!$BackupFolder) { throw 'Choose your synced backup with -BackupFolder.' }
+  $snapshot = Get-ChildItem -LiteralPath (Join-Path $BackupFolder 'snapshots') -Filter '*.sqlite' -File |
+    Where-Object { $_.Name -match '^\d{4}-\d\d-\d\dT[\d-]+Z\.sqlite$' } | Sort-Object Name -Descending | Select-Object -First 1
+  if (!$snapshot) { throw 'No Lunaflix database snapshots were found in that backup.' }
+}
+if (!$NodePath) {
+  $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($node) { $NodePath = $node.Source }
+  elseif (Test-Path -LiteralPath (Join-Path $InstallDir 'runtime\node.exe')) { $NodePath = Join-Path $InstallDir 'runtime\node.exe' }
+  else { throw 'Install Node.js 24 or later, or pass -NodePath with the path to node.exe.' }
+}
+$NodePath = (Resolve-Path -LiteralPath $NodePath).Path
+& $NodePath -e "process.exit(Number(process.versions.node.split('.')[0]) >= 24 ? 0 : 1)"
+if ($LASTEXITCODE -ne 0) { throw 'Node.js 24 or later is required.' }
+$compiler = @('Framework64','Framework') | ForEach-Object {
+  Join-Path $env:WINDIR "Microsoft.NET\$_\v4.0.30319\csc.exe"
+} | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (!$compiler) { throw 'The Windows .NET Framework 4.x C# compiler is required for the launchers.' }
+function Get-ContentDigest([string]$File) {
+  $stream=[IO.File]::OpenRead($File)
+  try {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)) } finally { $sha.Dispose() }
+  } finally { $stream.Dispose() }
+}
+function Copy-Changed([string]$From, [string]$To) {
+  if (Test-Path -LiteralPath $To -PathType Leaf) {
+    if ((Get-ContentDigest $From) -eq (Get-ContentDigest $To)) { return }
+  }
+  Copy-Item -LiteralPath $From -Destination $To -Force
+}
+$runtime = Join-Path $InstallDir 'runtime'
+$public = Join-Path $InstallDir 'public'
+foreach ($dir in @($InstallDir,$public,$runtime,$DataDir)) { [void][IO.Directory]::CreateDirectory($dir) }
+# Only the application payload is installed. Local databases and configuration never come from the checkout.
+foreach ($f in (Get-ChildItem -LiteralPath $source -File)) {
+  if ($f.Extension -in @('.mjs','.ps1','.ico') -or $f.Name -eq 'version.txt') { Copy-Changed $f.FullName (Join-Path $InstallDir $f.Name) }
+}
+foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $source 'public') -File)) {
+  if ($f.Extension -in @('.js','.html','.css','.svg','.ico','.png','.webmanifest')) { Copy-Changed $f.FullName (Join-Path $public $f.Name) }
+}
+Copy-Changed $NodePath (Join-Path $runtime 'node.exe')
+foreach ($pair in @(@('Launcher.cs','Lunaflix.exe'),@('TV-Return.cs','Lunaflix-TV-Return.exe'))) {
+  $cs = Join-Path (Join-Path $PSScriptRoot 'native') $pair[0]
+  $out = Join-Path $InstallDir $pair[1]
+  & $compiler /nologo /target:winexe /optimize+ /reference:System.Windows.Forms.dll "/win32icon:$(Join-Path $InstallDir 'Lunaflix.ico')" "/out:$out" $cs
+  if ($LASTEXITCODE -ne 0) { throw "Could not build $($pair[1])." }
+}
+if ($Restore) {
+  $tempDb = Join-Path $DataDir ('restore-'+[guid]::NewGuid().ToString('N')+'.sqlite')
+  try {
+    [IO.File]::Copy($snapshot.FullName,$tempDb,$false)
+    & $NodePath (Join-Path $PSScriptRoot 'scripts\verify-backup.mjs') $tempDb
+    if ($LASTEXITCODE -ne 0) { throw 'The selected snapshot did not pass the database check.' }
+    $fromArt = Join-Path $BackupFolder 'artwork'
+    if (Test-Path -LiteralPath $fromArt -PathType Container) {
+      $toArt = Join-Path $DataDir 'artwork'
+      [void][IO.Directory]::CreateDirectory($toArt)
+      foreach ($img in (Get-ChildItem -LiteralPath $fromArt -File | Where-Object { $_.Name -match '^(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$' })) {
+        $to = Join-Path $toArt $img.Name
+        if (!(Test-Path -LiteralPath $to)) { [IO.File]::Copy($img.FullName,$to,$false) }
+        if ((Get-ContentDigest $img.FullName) -ne (Get-ContentDigest $to)) { throw "Artwork verification failed for $($img.Name)." }
+      }
+    } else { Write-Warning 'This backup has no artwork folder.' }
+    [IO.File]::Move($tempDb,$database)
+  } finally { if ([IO.File]::Exists($tempDb)) { [IO.File]::Delete($tempDb) } }
+}
+$config = [ordered]@{dataDirectory=$DataDir;backupDirectory=$BackupFolder}
+if ($LetterboxdProfile) { $config.letterboxdProfile=$LetterboxdProfile }
+elseif ($previous.letterboxdProfile) { $config.letterboxdProfile=$previous.letterboxdProfile }
+[IO.File]::WriteAllText($configPath,($config | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+if (!$NoShortcut) {
+  $start = [Environment]::GetFolderPath('Programs')
+  [void][IO.Directory]::CreateDirectory($start)
+  $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $start 'Lunaflix.lnk'))
+  $shortcut.TargetPath=Join-Path $InstallDir 'Lunaflix.exe'
+  $shortcut.WorkingDirectory=$InstallDir
+  $shortcut.IconLocation=$shortcut.TargetPath+',0'
+  $shortcut.Save()
+}
+Write-Output "Installed Lunaflix in $InstallDir."
+if ($Restore) { Write-Output "Restored $($snapshot.Name). Reconnect your drive and TMDB in Settings." }

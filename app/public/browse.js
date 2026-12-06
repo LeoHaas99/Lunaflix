@@ -1,0 +1,73 @@
+const $=s=>document.querySelector(s);
+const directorNames=g=>(g?.collections||[g?.collection]).filter(n=>n&&n!=='Unsorted').join(' · ');
+// Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
+export function connectBrowse(redraw){
+ const tools=$('#toolsDialog'),filters=$('#filterDialog');
+ $('#libraryTools').onclick=()=>tools.showModal();$('#showFilters').onclick=()=>filters.showModal();
+ $('#doneFilters').onclick=()=>filters.close();
+ $('#clearFilters').onclick=()=>{$('#collection').value='';$('#sort').value='oldest';$('#missingCovers').checked=false;redraw();};
+ tools.addEventListener('click',e=>{if(e.target.closest('.tool-list :is(button,a)'))tools.close();},true);
+ $('#activeImports').onclick=()=>$('#showImportJobs').click();
+ $('#letterboxdToggle').onclick=e=>{const b=e.currentTarget,links=$('#letterboxdLinks');links.hidden=!links.hidden;b.setAttribute('aria-expanded',String(!links.hidden));};
+ $('.rail .brand').onclick=e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;e.preventDefault();$('nav [data-view="home"]').click();};
+ const title=$('#previewTitle'),preview=$('#browsePreview');
+ new ResizeObserver(([entry])=>{preview.classList.toggle('wrapped-title',entry.contentRect.height>1.5*parseFloat(getComputedStyle(title).lineHeight));}).observe(title);
+}
+function paintFeature(film,groups,library,progressFor,detail){
+ const art=library.artwork?.[film?.id]||{},p=film&&progressFor(film),btn=$('#featureOpen'),img=$('#featureImage');
+ const cached=art.backdrop;
+ if(cached){if(img.getAttribute('src')!==cached)img.src=cached;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
+ $('#featureKicker').textContent=p?(p.nextUp?'Up next in your series':'In progress'):'From your library';
+ const title=film?.title||'Your library';
+ $('#featureTitle').textContent=title;$('#featureTitle').title=title;
+ const meta=film?.kind==='series'?(p?'Season '+(p.file.season??'–')+' · Episode '+(p.file.episode??'–')+(p.file.episodeTitle?' · '+p.file.episodeTitle:''):'Series · '+film.files.length+' episodes'):[film?.year,directorNames(film)].filter(Boolean).join(' · ');
+ $('#featureMeta').textContent=[meta,p&&!p.nextUp?Math.ceil((p.duration-p.position)/60)+' min left':''].filter(Boolean).join(' · ');
+ $('#featureOverview').textContent=film?(art.overview||''):'Your films and series will appear here after your first scan.';
+ btn.hidden=!film;$('#surprise').hidden=!groups.some(g=>g.kind==='movie');
+ btn.classList.toggle('play',!!p&&!!library.online?.[film?.kind]);
+ if(btn.classList.contains('play')){btn.dataset.id=p.file.id;btn.onclick=null;btn.querySelector('span').textContent=p.nextUp?'Play next episode':'Resume';}
+ else{delete btn.dataset.id;btn.onclick=()=>film&&detail(film.id);btn.querySelector('span').textContent='View title';}
+}
+
+// Keep one selection per section. Background library refreshes reuse that selection.
+const picked=new Map();
+let section='',titles=new Map(),catalogue=null,home=null,currentId='';
+function drawPreview(g){
+ const art=catalogue.artwork?.[g.id]||{},img=$('#previewImage');
+ $('#previewTitle').textContent=g.title;$('#previewTitle').title=g.title;
+ const meta=g.kind==='movie'?(section==='collections'?['Movie',g.year]:[g.year,directorNames(g)||'Film']):['Series',g.files.length+' episodes'];
+ $('#previewMeta').textContent=meta.filter(Boolean).join(' · ');
+ $('#previewBlurb').textContent=art.overview||'';
+ if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
+}
+function select(id,force=false){
+ const g=titles.get(id);
+ if(!g||(!force&&id===currentId))return;
+ currentId=g.id;picked.set(section,g.id);
+ if(section==='home')paintFeature(g,home.groups,catalogue,home.progressFor,home.detail);
+ else drawPreview(g);
+}
+export function renderBanners(view,list,groups,library,progressFor,detail,showTitles){
+ section=view;catalogue=library;currentId='';titles=new Map(list.map(g=>[g.id,g]));
+ $('#browsePreview').hidden=view==='home'||!showTitles||!list.length;
+ if(view==='home'){
+  home={groups,progressFor,detail};
+  if(!list.length){paintFeature(groups.find(g=>g.kind==='movie'&&library.artwork?.[g.id]?.backdrop)||groups[0],groups,library,progressFor,detail);return;}
+ }else{home=null;if($('#browsePreview').hidden)return;}
+ select(titles.has(picked.get(view))?picked.get(view):list[0].id,true);
+}
+export function bannerPage(page){
+ if(section!=='home'||!page)return;
+ const ids=[...page.querySelectorAll('.card')].map(el=>el.dataset.id);
+ if(!ids.includes(currentId)&&ids.length)select(ids[0]);
+}
+const cardId=e=>e.target.closest?.('#grid .card:not([disabled])')?.dataset.id;
+document.addEventListener('focusin',e=>{const id=cardId(e);if(id)select(id);});
+let lastX,lastY;
+document.addEventListener('pointermove',e=>{
+ if(e.pointerType==='touch'||(e.clientX===lastX&&e.clientY===lastY))return;
+ lastX=e.clientX;lastY=e.clientY;delete document.documentElement.dataset.remote;
+ const id=cardId(e);if(id)select(id);
+});
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='touch'&&!document.documentElement.dataset.remote){const id=cardId(e);if(id)select(id);}});
+document.addEventListener('pointerdown',e=>{const id=cardId(e);if(id)select(id);});

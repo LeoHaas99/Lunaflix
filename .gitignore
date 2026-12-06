@@ -1,0 +1,36 @@
+node_modules/
+data/
+artwork/
+runtime/
+backups/
+snapshots/
+Downloads/
+Desktop Browser/
+TV Browser/
+install-settings.json
+migration-pending.json
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.pid
+*.tmp
+*.partial
+.env*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.token
+*.exe
+*.dll
+*.lnk
+*.zip
+*.mkv
+*.mp4
+*.avi
+*.srt
+*.ass
+*.vtt
+Thumbs.db
+desktop.ini

@@ -1,0 +1,39 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+export const id = value => crypto.createHash('sha256').update(value.toLowerCase()).digest('hex').slice(0,24);
+export function clean(text) { return text.replace(/[._]/g,' ').replace(/\s+/g,' ').trim(); }
+export function showTitle(folder) {
+ return clean(folder).replace(/\s*\(?(?:19|20)\d{2}.*$/,'').replace(/\s+(?:Season\s*\d+|S\d{1,2}\b|COMPLETE|1080p|2160p|720p).*$/i,'').trim() || clean(folder);
+}
+export function parseFile(file, root, kind, size) {
+ const relative = path.relative(root,file), parts = relative.split(path.sep), name = path.basename(file,path.extname(file));
+ if (parts.some(p=>/^(extras?|samples?|featurettes?|bonus)$/i.test(p)) || /^(sample|extra\d|trailer|\d{2}-(?!Star\.Wars))/i.test(name)) return null;
+ if (kind === 'movie' && parts[0] === 'Louis Theroux' && parts.length>2) return null;
+ const dated = name.match(/^\((\d{4})\)\d*\s+(.+)$/);
+ const ep = name.match(/S(\d{1,2})E(\d{1,3})(?:E(\d{1,3}))?/i) || name.match(/\b(\d{1,2})x(\d{2})\b/);
+ let title = dated?.[2] || clean(name).replace(/\s+(?:2160p|1080p|720p|480p|BluRay|WEB[- ]?DL|WEBRip).*$/i,'');
+ let year = dated?.[1] || name.match(/\b((?:19|20)\d{2})\b/)?.[1] || '';
+ if (kind==='series') title = showTitle(parts.length>1 ? parts[0] : name.split(/S\d+E\d+/i)[0]);
+ title=title.trim();
+ const edition = kind==='movie' ? title.match(/\s+(\[Version \d+\]|Extended(?: (?:4K|1080p|720p))?|DC|SC|Uncut|Unrated|IMAX|4K|The Final Cut|Harmy's Despecialized Edition.*|4K(?:77|80|83).*)$/i)?.[1] || '' : '';
+ const baseTitle = edition ? title.slice(0,-edition.length).trim() : title;
+ let episodeTitle = ep ? clean(name.slice(ep.index+ep[0].length)).replace(/^\s*-\s*/,'').replace(/\s*\[?\b(?:2160p|1080p|720p|480p|WEB|BluRay|HEVC|HDTV|REPACK)\b.*$/i,'').trim() : clean(name);
+ const collection = parts.slice(0,-1).find(p=>!p.startsWith('_')) || 'Loose movies';
+ return {id:id(file),groupId:id(kind+'|'+baseTitle+'|'+(kind==='movie'?year:'')),kind,title:baseTitle,year,edition,path:file,relative,size,collection:kind==='series'?title:collection,season:ep?Number(ep[1]):null,episode:ep?Number(ep[2]):null,episodeTitle,importedWatched:parts.some(p=>/^_(un)?sorted watched$/i.test(p))};
+}
+export async function scanRoot(root,kind,skipFile=()=>false) {
+ const items=[],errors=[];
+ async function walk(dir) {
+  let entries; try { entries=await fs.readdir(dir,{withFileTypes:true}); } catch(e) { errors.push(`${dir}: ${e.code}`); return; }
+  for(const entry of entries) {
+   const full=path.join(dir,entry.name);
+   if(entry.isDirectory()) await walk(full);
+   else if(entry.isFile() && /\.(mkv|mp4|avi|m4v|mov|wmv)$/i.test(entry.name)) {
+    if(skipFile(full))continue;
+    try { const st=await fs.stat(full); const item=parseFile(full,root,kind,st.size); if(item) items.push(item); } catch(e) {errors.push(`${full}: ${e.code}`);}
+   }
+  }
+ }
+ await walk(root); return {items,errors};
+}

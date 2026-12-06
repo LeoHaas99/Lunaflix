@@ -1,0 +1,122 @@
+import {randomUUID} from 'node:crypto';
+import {inProgress} from './progress.mjs';
+import {finished} from './watch-confirmations.mjs';
+
+const key='viewerProfiles.v1', main='main';
+const blank=(id,name)=>({id,name,states:{},positions:{},prompts:[]});
+const copy=v=>structuredClone(v);
+const samePath=(a,b)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
+const sameRecord=(a,b)=>!!a&&!!b&&a.position===b.position&&samePath(a.historyPath,b.historyPath);
+export class Profiles {
+ constructor(get,put,items=[]){
+  this.put=put;this.data=get(key,null);
+  if(this.data)return;
+  const p=blank(main,'My profile');p.states=copy(get('states',{}));
+  for(const f of items)if(f.importedWatched&&p.states[f.id]?.watched===undefined)p.states[f.id]={...p.states[f.id],watched:true};
+  const previous=get('watchConfirmations',[]);
+  p.prompts=previous.filter(e=>e.ready).map(({id,key})=>({id,key}));
+  this.data={people:[p],seeded:false,owners:{},sessions:[],serial:0};
+  for(const old of previous.filter(e=>!e.ready)){const f=items.find(x=>x.id===old.id);if(f)this.data.sessions.push({id:f.id,path:f.path,profileId:main,start:old.baseline??0,rank:this.rank(),before:{position:old.baseline??0,historyPath:f.path}});}
+  this.save();
+ }
+ save(){this.put(key,this.data);}
+ rank(){return --this.data.serial;}
+ list(){return this.data.people.map(({id,name})=>({id,name}));}
+ get(id=main){const p=this.data.people.find(p=>p.id===id);if(!p)throw Error('This profile no longer exists.');return p;}
+ name(value,except){if(typeof value!=='string'||!value.trim()||value.trim().length>40)throw Error('Enter a profile name of 1 to 40 characters.');
+  const name=value.trim();if(this.data.people.some(p=>p.id!==except&&p.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('A profile with this name already exists.');return name;}
+ add(value){const p=blank(randomUUID(),this.name(value));this.data.people.push(p);this.save();return {id:p.id,name:p.name};}
+ rename(p,value){p.name=this.name(value,p.id);this.save();}
+ seed(snapshot,items,legacyPlaying=false){
+  if(this.data.seeded||!items.length||!snapshot.readable)return false;
+  const p=this.get(main);
+  for(const f of items)if(f.importedWatched&&p.states[f.id]?.watched===undefined)p.states[f.id]={...p.states[f.id],watched:true};
+  for(const [id,v] of Object.entries(snapshot.positions)){if(!p.positions[id])p.positions[id]={position:v.position,rank:v.rank,duration:v.duration};this.data.owners[id]=main;}
+  // One final snapshot for the old, single-viewer session if the upgrade landed mid-film.
+  if(legacyPlaying&&snapshot.found)this.data.legacyBaseline=Object.fromEntries(Object.entries(snapshot.positions).map(([id,v])=>[id,v.position]));
+  this.data.seeded=true;this.save();return true;
+ }
+ finishLegacy(snapshot){
+  const old=this.data.legacyBaseline;if(!old||!snapshot.readable)return;
+  const p=this.get(main);
+  for(const [id,v] of Object.entries(snapshot.positions)){
+   if(Object.hasOwn(old,id)?p.positions[id]?.position!==old[id]:!!p.positions[id])continue;
+   p.positions[id]={position:v.position,rank:v.rank,duration:v.duration};this.data.owners[id]=main;
+  }
+  delete this.data.legacyBaseline;this.save();
+ }
+ view(p,cache){
+  const positions={};
+  for(const [id,v] of Object.entries(p.positions)){
+   const duration=cache[id]?.duration||v.duration||null;
+   positions[id]={position:v.position,duration,rank:v.rank,inProgress:inProgress(v.position,duration)};
+  }
+  return {positions,message:'Saved for '+p.name+' · Updates when MPC-BE closes.',confirmations:p.prompts};
+ }
+ setWatched(p,id,watched,items){
+  if(typeof watched!=='boolean')throw Error('Choose watched or unwatched.');
+  p.states[id]={...p.states[id],watched};
+  for(const f of items.filter(x=>x.groupId===id))p.states[f.id]={...p.states[f.id],watched};
+  const single=items.find(x=>x.id===id);
+  if(single&&p.states[single.groupId])delete p.states[single.groupId].watched;
+  if(watched)p.prompts=p.prompts.filter(e=>e.id!==id&&!items.some(f=>f.id===e.id&&f.groupId===id));
+  this.save();
+ }
+ setSeasonWatched(p,groupId,season,watched,items){
+  if(typeof groupId!=='string'||!groupId||!(season===null||Number.isSafeInteger(season)&&season>=0)||typeof watched!=='boolean')
+   throw new TypeError('Choose a show, a season and a watched status.');
+  const ids=new Set(items.filter(f=>f.kind==='series'&&f.groupId===groupId&&(f.season??null)===season).map(f=>f.id));
+  if(!ids.size)return [];
+  const oldStates=p.states,oldPrompts=p.prompts,states={...oldStates};
+  for(const id of ids)states[id]={...states[id],watched};
+  // As with an individual episode, the show's status is now derived from its episodes.
+  if(states[groupId]){states[groupId]={...states[groupId]};delete states[groupId].watched;}
+  p.states=states;if(watched)p.prompts=oldPrompts.filter(entry=>!ids.has(entry.id));
+  try{this.save();}catch(error){p.states=oldStates;p.prompts=oldPrompts;throw error;}
+  return [...ids];
+ }
+ startTime(p,id,cache){const v=p.positions[id];if(!v)return 0;return finished({...v,duration:cache[id]?.duration||v.duration})?0:v.position;}
+ started(p,item,start,before){
+  this.data.sessions=this.data.sessions.filter(s=>s.id!==item.id);
+  p.prompts=p.prompts.filter(e=>e.id!==item.id);
+  this.data.sessions.push({id:item.id,path:item.path,profileId:p.id,start,before:before?{position:before.position,historyPath:before.historyPath}:null,rank:this.rank()});
+  p.states[item.id]={...p.states[item.id],lastPlayed:new Date().toISOString()};this.save();
+ }
+ settle(snapshot,items,cache){
+  if(!snapshot.readable)return false;
+  for(const s of this.data.sessions){
+   const p=this.get(s.profileId),raw=snapshot.positions[s.id],item=items.find(f=>f.id===s.id);
+   if(!item||!samePath(raw?.historyPath,s.path))continue;
+   // An unchanged native entry may still belong to whoever watched this file previously.
+   if(sameRecord(raw,s.before)&&raw.position!==s.start)continue;
+   const duration=cache[s.id]?.duration||raw.duration||p.positions[s.id]?.duration||null;
+   p.positions[s.id]={rank:s.rank,position:raw.position,duration};
+   this.data.owners[s.id]=p.id;
+   if(raw.position!==s.start&&finished({position:raw.position,duration})&&!(p.states[item.id]?.watched??p.states[item.groupId]?.watched)){
+    p.prompts.push({id:item.id,key:randomUUID()});
+   }
+  }
+  this.data.sessions=[];this.save();return true;
+ }
+ reset(p,id){
+  if(p.positions[id])p.positions[id]={...p.positions[id],position:0};
+  p.prompts=p.prompts.filter(e=>e.id!==id);this.save();
+ }
+ acknowledge(p,key,watched,items){
+  const entry=p.prompts.find(e=>e.key===key),item=items.find(i=>i.id===entry?.id);
+  if(!item)throw Error('This confirmation is no longer available for this profile.');
+  if(typeof watched!=='boolean')throw Error('Choose whether to mark watched.');
+  p.prompts=p.prompts.filter(e=>e.key!==key);
+  if(watched)this.setWatched(p,item.kind==='movie'?item.groupId:item.id,true,items);else this.save();
+ }
+ move(old,next,target){
+  if(old===next)return;
+  for(const p of this.data.people){
+   for(const map of [p.states,p.positions])if(map[old]){map[next]=map[old];delete map[old];}
+   for(const e of p.prompts)if(e.id===old)e.id=next;
+  }
+  if(this.data.owners[old]){this.data.owners[next]=this.data.owners[old];delete this.data.owners[old];}
+  for(const s of this.data.sessions)if(s.id===old){s.id=next;s.path=target;}
+  this.save();
+ }
+}

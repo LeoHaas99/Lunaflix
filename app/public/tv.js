@@ -1,0 +1,309 @@
+const $ = s => document.querySelector(s);
+const root = document.documentElement;
+const controls = 'button:not(:disabled),a[href],summary,select:not(:disabled),input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),[tabindex="0"]';
+const get = (k,d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const save = (k,v) => { try { localStorage.setItem(k,v); } catch {} };
+const url = new URL(location.href);
+const tvLaunch = url.searchParams.get('layout') === 'tv';
+const tv = () => root.dataset.screen === 'tv';
+const visible = el => !!el && !!el.getClientRects().length && !el.closest('[inert],[hidden]') && !el.disabled && (!el.closest('details:not([open])') || el.matches('summary'));
+const all = el => [...el.querySelectorAll(controls)].filter(visible);
+const activeNav = () => $('nav .active');
+const cards = () => [...document.querySelectorAll('#grid .card,#grid .folder-card')].filter(visible);
+let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
+let editor=null, nativeSelect=null, lastKey=0;
+let railReturn=null, lastHeader=null, verticalFrom=null, verticalColumn=0;
+const catalogue=()=>$('main').dataset.section!=='home';
+const describe = el => {
+ if (!el || el === document.body) return null;
+ if (el.id) return '#' + CSS.escape(el.id);
+ const attrs = ['id','folder','collectionId','view','status','layout','viewer','avatar','addViewer','downloadPick','action','display','textSize','downloadCheck'];
+ for (const a of attrs) if (Object.hasOwn(el.dataset,a)) {
+  const attr = a.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
+  return el.localName + (el.classList[0] ? '.'+CSS.escape(el.classList[0]) : '') + '[data-'+attr+'="'+CSS.escape(el.dataset[a])+'"]';
+ }
+ return null;
+};
+function focus(el,scroll=true) {
+ if (!visible(el)) return false;
+ el.focus({preventScroll:true});
+ if(el.closest('.topbar')) window.scrollTo({top:0,left:0,behavior:'instant'});
+ else if(scroll&&catalogue()&&el.closest('#catalogueScroll')){
+  const scroller=$('#catalogueScroll'),area=scroller.getBoundingClientRect(),r=el.getBoundingClientRect();
+  const above=r.top-area.top-5,below=r.bottom-area.bottom+5;
+  if(above<0 || (below>0&&r.height+10>scroller.clientHeight))scroller.scrollTop+=above;
+  else if(below>0)scroller.scrollTop+=below;
+ }else if(scroll) (el.closest('.continue-page')?$('#gridViewport'):el).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ return true;
+}
+export function resetCataloguePosition(){
+ $('#catalogueScroll').scrollTop=0;lastMain=null;railReturn=null;verticalFrom=null;
+}
+function toTop(){
+ if(topDialog()||!$('#cardMenu')?.hidden)return false;
+ resetCataloguePosition();
+ window.scrollTo({top:0,left:0,behavior:'instant'});focus($('#chooseProfile'),false);return true;
+}
+export function keepFocus(region) {
+ const el=document.activeElement;
+ if(!region.contains(el))return ()=>{};
+ const selector=describe(el);
+ return ()=>{if(!el.isConnected && (document.activeElement===document.body||document.activeElement===region.closest('dialog')))focus((selector&&region.querySelector(selector))||all(region)[0],false);};
+}
+function apply(mode,size){
+ root.dataset.screen=mode==='tv'?'tv':'desktop';
+ root.dataset.tvText=size==='extra'?'extra':'large';
+ document.querySelectorAll('[data-display]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.display===root.dataset.screen)));
+ document.querySelectorAll('[data-text-size]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.textSize===root.dataset.tvText)));
+ $('#displaySwitch').textContent=tv()?'Desktop layout':'TV layout';
+ document.title=tv()?'Lunaflix TV — Your private cinema':'Lunaflix — Your private cinema';
+ onChange?.();window.dispatchEvent(new Event('lunaflix-display'));
+}
+apply(tvLaunch?'tv':get('lunaflix.display','desktop'),get('lunaflix.tvText','large'));
+function mode(value) {
+ // A Moonlight window has its own launch choice. Changing it never changes the desktop default.
+ if(!tvLaunch) save('lunaflix.display',value);
+ apply(value,root.dataset.tvText);
+}
+$('#displaySwitch').onclick=()=>mode(tv()?'desktop':'tv');
+document.querySelectorAll('[data-display]').forEach(b=>b.onclick=()=>mode(b.dataset.display));
+document.querySelectorAll('[data-text-size]').forEach(b=>b.onclick=()=>{
+ save('lunaflix.tvText',b.dataset.textSize);apply(root.dataset.screen,b.dataset.textSize);
+});
+export const pageSize=()=>parseInt(getComputedStyle(root).getPropertyValue('--shelf-page'),10)||8;
+export const isTV=tv;
+function topDialog(){return stack.filter(d=>d.open).at(-1)||document.activeElement?.closest('dialog[open]')||$('dialog[open]');}
+function destination(d){
+ if(d.id==='details')return d.querySelector('.actions .play,.file-row .play')||d.querySelector('.close');
+ if(d.id==='collectionsDialog')return visible($('#editCollection'))?$('#editCollection'):$('#collectionName');
+ if(d.id==='profilesDialog')return d.dataset.mode==='edit'?$('#viewerName'):d.querySelector('[data-viewer][aria-pressed="true"]')||d.querySelector('[data-viewer]');
+ return all(d).find(el=>!el.matches('.close'))||d.querySelector('.close');
+}
+function nearest(from,options,key) {
+ const r=from.getBoundingClientRect(), horizontal=key==='ArrowLeft'||key==='ArrowRight', forward=key==='ArrowDown'||key==='ArrowRight';
+ const [a,b,c,d]=horizontal?['left','right','top','bottom']:['top','bottom','left','right'];
+ const mid=(r,k,l)=>(r[k]+r[l])/2;
+ let best=null, score=Infinity;
+ for(const el of options){
+  if(el===from)continue;
+  const t=el.getBoundingClientRect(),advance=(mid(t,a,b)-mid(r,a,b))*(forward?1:-1);
+  if(advance<2)continue;
+  const cross=Math.abs(mid(r,c,d)-mid(t,c,d)),overlap=Math.min(r[d],t[d])-Math.max(r[c],t[c]);
+  // Prefer controls on the same row/column, then the nearest leading edge.
+  if (horizontal && overlap<=0)continue;
+  const gap=Math.max(0,forward?t[a]-r[b]:r[a]-t[b]);
+  const cost=(overlap<=0?10000:0)+gap*3+cross+advance*.05;
+  if(cost<score){score=cost;best=el;}
+ }
+ return best;
+}
+function mainFirst(){const saved=lastMain&&document.querySelector('main '+lastMain);return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||$('#search');}
+function viewControl(){
+ for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('.watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
+ return null;
+}
+function enterGrid(){const last=lastMain&&$('#grid '+lastMain);return focus(visible(last)?last:$('#grid .card,#grid .folder-card'));}
+function enterRail(el){railReturn=describe(el);return focus(activeNav(),false);}
+function across(el,list,key){
+ const index=list.indexOf(el),left=key==='ArrowLeft';
+ if(index===0&&left)enterRail(el);else focus(list[index+(left?-1:1)],false);
+}
+function catalogueArrows(el,key){
+ if(el.closest('.topbar')){
+  if(key==='ArrowDown')focus(viewControl(),false);
+  if(key==='ArrowLeft'||key==='ArrowRight')across(el,all($('.topbar')),key);
+  return true;
+ }
+ if(el.closest('#catalogueToolbar')){
+  if(key==='ArrowUp')focus(visible(lastHeader)?lastHeader:$('#chooseProfile'));
+  else if(key==='ArrowDown')enterGrid();
+  else across(el,all($('#catalogueToolbar')),key);
+  return true;
+ }
+ if(el===$('#backToTop')){
+  if(key==='ArrowUp')focus($('#grid').lastElementChild);
+  else if(key==='ArrowLeft')enterRail(el);
+  return true;
+ }
+ const grid=$('#grid'),cell=el.closest('.card,.folder-card');
+ if(!cell||cell.parentElement!==grid)return false;
+ const cols=Math.max(1,getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length);
+ const list=grid.children,i=Array.prototype.indexOf.call(list,cell),col=i%cols,row=i-col;
+ if(key==='ArrowLeft'||key==='ArrowRight'){
+  verticalFrom=null;
+  if(key==='ArrowLeft'){if(col)focus(list[i-1]);else enterRail(cell);}
+  else if(col+1<cols&&i+1<list.length)focus(list[i+1]);
+ }else{
+  const preferred=verticalFrom===cell?verticalColumn:col, next=row+(key==='ArrowUp'?-cols:cols);
+  if(next<0){focus(viewControl(),false);verticalFrom=null;}
+  else if(next<list.length){const target=list[Math.min(next+preferred,list.length-1)];focus(target);verticalFrom=target;verticalColumn=preferred;}
+  else if(visible($('#backToTop'))){focus($('#backToTop'));verticalFrom=null;}
+ }
+ return true;
+}
+function seasonArrows(el,key){
+ const block=el.closest('.season-block');if(!block)return false;
+ const toggle=block.querySelector('.season-toggle'), open=toggle.getAttribute('aria-expanded')==='true';
+ const rows=open?[...block.querySelectorAll('.file-row')]:[];
+ const previous=block.previousElementSibling, next=block.nextElementSibling;
+ const more=block.querySelector('.season-more'),markButton=el.closest('.season-mark');
+ if(markButton){
+  const buttons=[...block.querySelectorAll('.season-mark')],i=buttons.indexOf(markButton);
+  if(key==='ArrowUp'||key==='ArrowDown')focus(buttons[(i+(key==='ArrowDown'?1:-1)+buttons.length)%buttons.length],false);
+  else if(key==='ArrowLeft')more.click();
+  return true;
+ }
+ if(el===more){
+  if(key==='ArrowLeft'){focus(toggle);return true;}
+  if(key==='ArrowRight'){more.click();return true;}
+  const adjacent=key==='ArrowUp'?previous:next;
+  if(adjacent){focus(adjacent.querySelector('.season-more'));return true;}
+  if(key==='ArrowUp')focus(toggle);
+  return true;
+ }
+ if(el===toggle){
+  if(key==='ArrowRight'){focus(more);return true;}
+  if(key==='ArrowLeft'){if(open)toggle.click();return true;}
+  if(key==='ArrowDown'){return focus(rows[0]?.querySelector('.play')||next?.querySelector('.season-toggle'));}
+  if(key==='ArrowUp'&&previous){
+   const prev=previous.querySelector('.season-toggle'),last=previous.querySelector('.file-row:last-child .play');
+   return focus(prev.getAttribute('aria-expanded')==='true'&&last?last:prev);
+  }
+  return false;
+ }
+ const row=el.closest('.file-row'),i=rows.indexOf(row);
+ if(i<0||!['ArrowUp','ArrowDown'].includes(key))return false;
+ const target=rows[i+(key==='ArrowUp'?-1:1)];
+ if(!target)return focus(key==='ArrowUp'?toggle:next?.querySelector('.season-toggle'));
+ const action=el.matches('.episode-watched')?'.episode-watched':el.matches('.episode-reset')?'.episode-reset':'.play';
+ return focus(target.querySelector(action)||target.querySelector('.play'));
+}
+function arrows(key){
+ const el=document.activeElement, dialog=topDialog(), menu=$('#cardMenu');
+ if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
+ if(dialog){if(!dialog.contains(el))focus(destination(dialog));else if(dialog.id!=='details'||!seasonArrows(el,key))focus(nearest(el,all(dialog),key));return true;}
+ if(el.closest('aside')){
+  if(key==='ArrowRight'){
+   if(catalogue()){const from=railReturn&&$('main '+railReturn);focus(visible(from)?from:viewControl());}
+   else focus(mainFirst())||focus($('#search'));
+   railReturn=null;
+  }
+  if(key==='ArrowUp'||key==='ArrowDown'){
+   railReturn=null;const list=all($('aside')),i=list.indexOf(el);focus(list[i+(key==='ArrowUp'?-1:1)]);
+  }
+  return true;
+ }
+ if(!el.closest('main')){focus(catalogue()?viewControl():mainFirst())||focus(activeNav());return true;}
+ if(catalogue()&&catalogueArrows(el,key))return true;
+ const grid=el.closest('#grid'), buttons=cards();
+ if(grid && ['ArrowLeft','ArrowRight'].includes(key)){
+  const left=key==='ArrowLeft',neighbor=nearest(el,buttons,key);
+  if(neighbor){focus(neighbor);return true;}
+  const pageButton=$(left?'#continuePrev':'#continueNext');
+  if(grid.classList.contains('continue-track')&&visible(pageButton)){
+   pageButton.click();const next=cards();focus(left?next.at(-1):next[0],false);
+  }else if(left)focus(activeNav());
+  return true;
+ }
+ const target=nearest(el,grid&&key==='ArrowDown'?buttons:all($('main')),key);
+ if(target)focus(target);else if(grid&&key==='ArrowDown'&&visible($('#backToTop')))focus($('#backToTop'));else if(key==='ArrowLeft')focus(activeNav());
+ return true;
+}
+function back(){
+ if(topDialog()||!$('#cardMenu')?.hidden)return false; // Native dialog cancel, including its existing handlers.
+ if(catalogue()&&document.activeElement.closest('#catalogueScroll')){focus(viewControl(),false);verticalFrom=null;}
+ else if(visible($('#allCollections'))&&!document.activeElement.closest('aside')){$('#allCollections').click();}
+ else if(visible($('#folderBack'))&&!document.activeElement.closest('aside')){$('#folderBack').click();}
+ else if(!document.activeElement.closest('aside'))focus(activeNav());
+ else if(activeNav()?.dataset.view!=='home')$('nav [data-view="home"]').click();
+ return true;
+}
+export function connectTV(redraw){
+ onChange=redraw;
+ $('#backToTop').onclick=toTop;
+ function updateTopButton(){const grid=$('#gridViewport'),scroll=$('#catalogueScroll');const long=catalogue()?grid.offsetHeight+10>scroll.clientHeight+1:grid.getBoundingClientRect().bottom+window.scrollY>=window.innerHeight+45;$('#topActions').hidden=!$('#grid').childElementCount||!long;}
+ const sizeObserver=new ResizeObserver(updateTopButton);for(const el of [$('#gridViewport'),$('#catalogueScroll'),$('.content-stage')])sizeObserver.observe(el);
+ window.addEventListener('resize',updateTopButton);updateTopButton();
+ const full=$('#fullscreenSwitch');
+ function fullLabel(){full.hidden=!document.fullscreenEnabled||(!document.fullscreenElement&&Math.abs(innerWidth-screen.width)<=2&&Math.abs(innerHeight-screen.height)<=2);full.textContent=document.fullscreenElement?'Leave fullscreen':'Enter fullscreen';}
+ full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen({navigationUI:'hide'});}catch{const t=$('#toast');t.textContent='Use F11 to toggle fullscreen in this window.';t.style.display='block';setTimeout(()=>t.style.display='none',3500);}};
+ fullLabel();window.addEventListener('resize',fullLabel);document.addEventListener('fullscreenchange',fullLabel);
+ let size=pageSize();window.addEventListener('resize',()=>{if(pageSize()!==size){size=pageSize();redraw();}});
+ document.addEventListener('focusin',e=>{
+  const el=e.target,d=el.closest('dialog[open]');
+  if(!d&&el.closest('.topbar')){lastHeader=el;window.scrollTo({top:0,left:0,behavior:'instant'});}
+  if(editor!==el)editor=null;if(nativeSelect!==el)nativeSelect=null;
+  if(d&&!stack.includes(d)){const prev=e.relatedTarget||lastFocused;opener.set(d,{el:prev,selector:describe(prev)});stack.push(d);}
+  const mark=describe(el);if(el.closest('#grid')&&mark)lastMain=mark;
+  lastFocused=el;
+ });
+ for(const d of document.querySelectorAll('dialog')){
+  new MutationObserver(()=>{if((tv()||root.dataset.remote)&&d.open&&topDialog()===d)focus(destination(d),false);}).observe(d,{attributes:true,attributeFilter:['open']});
+  d.addEventListener('close',()=>{
+   stack=stack.filter(x=>x!==d);const prev=opener.get(d);opener.delete(d);
+   if(!prev||(!tv()&&!root.dataset.remote))return;
+   const scope=topDialog()||document;
+   // A close event is queued. The user may already have moved on or opened another panel.
+   const now=document.activeElement;
+   if(scope===document&&now&&now!==document.body&&!d.contains(now)&&now!==prev.el&&visible(now))return;
+   if(scope!==document&&(!prev.el||!scope.contains(prev.el))&&!scope.querySelector(prev.selector||':not(*)'))return;
+   if(scope===document&&prev.el?.closest('#toolsDialog')&&!$('#toolsDialog').open){focus($('#libraryTools'),false);return;}
+   if(document.activeElement?.closest('dialog[open]')&&scope!==document&&scope.contains(document.activeElement)&&!scope.contains(prev.el))return;
+   focus((visible(prev.el)&&prev.el)||(prev.selector&&scope.querySelector(prev.selector))||(scope===document?mainFirst():destination(scope)),false);
+  });
+ }
+ document.addEventListener('click',e=>{if(e.target.closest('nav [data-view]'))resetCataloguePosition();},true);
+ document.addEventListener('pointerdown',e=>{delete root.dataset.remote;if(e.target.matches('input,textarea,[contenteditable=true]'))editor=e.target;if(e.target.matches('select'))nativeSelect=e.target;},true);
+ document.addEventListener('input',e=>{if(e.target.matches('input,textarea'))editor=e.target;},true);
+ document.addEventListener('change',e=>{if(nativeSelect===e.target)nativeSelect=null;},true);
+ document.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||e.defaultPrevented)return;
+  const el=e.target;
+  if(!el.matches)return;
+  if(e.isTrusted)lastKey=performance.now();
+  if(['Home','PageUp'].includes(e.key)&&!topDialog()&&!el.matches('select,textarea,[contenteditable=true]')&&(!el.matches('input')||(e.key==='PageUp'&&editor!==el))){
+   root.dataset.remote='on';if(toTop()){e.preventDefault();e.stopPropagation();}return;
+  }
+  if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Enter','Escape','BrowserBack','GoBack',' '].includes(e.key))return;
+  if(e.key.startsWith('Arrow')||e.key==='BrowserBack'||e.key==='GoBack')root.dataset.remote='on';
+  if(el.matches('select')){
+   if(nativeSelect===el){if(['Enter','Escape','Tab'].includes(e.key))nativeSelect=null;return;}
+   if(e.key==='Enter'||e.key===' '){nativeSelect=el;return;}
+  }
+  if(el.matches('input:not([type=checkbox]):not([type=button]),textarea,[contenteditable=true]')){
+   if(editor===el||(!root.dataset.remote&&document.activeElement===el)){
+    if(e.key==='Escape'&&editor===el){editor=null;e.preventDefault();e.stopPropagation();return;}
+    if(['ArrowLeft','ArrowRight'].includes(e.key)||el.matches('[type=number],[type=range]')&&e.key.startsWith('Arrow'))return;
+   }else if(e.key==='Enter'){editor=el;e.preventDefault();e.stopPropagation();return;}
+  }
+  if(e.key.startsWith('Arrow')){if(arrows(e.key)){e.preventDefault();e.stopPropagation();}}
+  else if(['BrowserBack','GoBack'].includes(e.key)&&topDialog()){e.preventDefault();e.stopPropagation();const d=topDialog();if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();}
+  else if(['Escape','BrowserBack','GoBack'].includes(e.key)&&back()){e.preventDefault();e.stopPropagation();}
+  else if(e.key==='Enter'&&el.matches('button,a[href],summary,input[type=checkbox],[role=button]')){
+   e.preventDefault();e.stopPropagation();if(!e.repeat)el.click();
+  }
+ },true);
+ // Some Moonlight setups forward a standard gamepad D-pad. Support both input paths.
+ let held='',nextAt=0,frame=0;
+ function pad(time){
+  frame=0;if(document.hidden||!document.hasFocus())return;
+  const pads=[...(navigator.getGamepads?.()||[])].filter(p=>p?.mapping==='standard');
+  const mapping=[[12,'ArrowUp'],[13,'ArrowDown'],[14,'ArrowLeft'],[15,'ArrowRight'],[0,'Enter'],[1,'Escape'],[3,'Home']];
+  const key=mapping.find(([n])=>pads.some(p=>p.buttons[n]?.pressed))?.[1]||'';
+  if(key&&(key!==held||key.startsWith('Arrow')&&time>=nextAt)&&time-lastKey>110){
+   root.dataset.remote='on';
+   if(key==='Home'){if(!nativeSelect)toTop();}
+   else if(!topDialog()&&!$('#cardMenu')?.hidden&&key!=='Enter'){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));}
+   else if(nativeSelect&&nativeSelect===document.activeElement){if(key.startsWith('Arrow')){const step=['ArrowUp','ArrowLeft'].includes(key)?-1:1;nativeSelect.selectedIndex=Math.max(0,Math.min(nativeSelect.options.length-1,nativeSelect.selectedIndex+step));}else{const el=nativeSelect;nativeSelect=null;el.dispatchEvent(new Event('change',{bubbles:true}));}}
+   else if(key.startsWith('Arrow'))arrows(key);
+   else if(key==='Enter'){const el=document.activeElement;if(el.matches('select'))nativeSelect=el;else if(el.matches('input,textarea')&&el.type!=='checkbox'){editor=el;el.focus();}else if(el===document.body){focus(mainFirst());}else el.click();}
+   else {const dlg=topDialog();if(dlg){if(dlg.dispatchEvent(new Event('cancel',{cancelable:true})))dlg.close();}else back();}
+   nextAt=time+(key===held?125:370);
+  }
+  held=key;if(pads.length)frame=requestAnimationFrame(pad);
+ }
+ function resumePad(){if(!frame)frame=requestAnimationFrame(pad);}
+ for(const ev of ['gamepadconnected','focus','lunaflix-display'])window.addEventListener(ev,resumePad);
+ document.addEventListener('visibilitychange',resumePad);resumePad();
+ if(tv()&&document.activeElement===document.body){root.dataset.remote='on';focus(mainFirst())||focus(activeNav());}
+}

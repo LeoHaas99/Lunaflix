@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg"><defs>
+ <symbol id="orbit" viewBox="0 0 120 120">
+  <path fill="#5393cc" d="M0 0h120v120H0z"/><circle fill="#78acd4" cx="118" cy="7" r="53"/><path d="m15 32 2-5 2 5 5 2-5 2-2 5-2-5-5-2zM95 15l2 4 4 1-4 2-2 4-1-4-4-2 4-1z" fill="#dae9ed"/>
+  <path d="M16 120c1-19 17-29 44-29s43 10 44 29" fill="#eac574"/><path d="m44 105 16 11 16-11" fill="none" stroke="#ac754a" stroke-width="4"/><path d="M22 65c0-27 15-44 38-44 24 0 39 18 39 44v11c0 17-18 30-39 30S22 93 22 76z" fill="#ede8d7"/>
+  <rect x="17" y="56" width="8" height="27" rx="4" fill="#d5ae5e"/><rect x="96" y="56" width="8" height="27" rx="4" fill="#d5ae5e"/>
+  <path d="M29 65c0-16 10-26 31-26s31 10 31 26v6c0 16-13 23-31 23s-31-7-31-23z" fill="#203e59"/><path d="M37 56c4-7 12-10 19-10" fill="none" stroke="#67acc0" stroke-width="4" stroke-linecap="round"/>
+  <path d="M47 63v7m26-7v7m-19 7q6 5 12 0" fill="none" stroke="#f8ce84" stroke-width="4" stroke-linecap="round"/>
+ </symbol>
+ <symbol id="fox" viewBox="0 0 120 120">
+  <path fill="#e9a879" d="M0 0h120v120H0z"/><circle fill="#f2bf8f" cx="14" cy="15" r="50"/>
+  <path d="M27 120c1-22 12-34 33-34s32 12 33 34" fill="#ba523c"/><path d="m20 62-5-42q0-6 5-3l31 20h19l31-20q5-3 4 4l-6 41 9 8-16 13-32 20-32-20-16-13z" fill="#c26341"/><path d="m22 27 4 24 16-11zM98 27l-5 25-15-12z" fill="#643d42"/>
+  <path d="M18 69q20-9 36 14l6 7 6-7q16-23 36-14-7 19-42 36Q27 88 18 69z" fill="#ffe8b9"/>
+  <path d="M36 63q6-6 12 0m24 0q6-6 12 0" fill="none" stroke="#463737" stroke-width="4" stroke-linecap="round"/><path d="M54 85q6-3 12 0l-6 7z" fill="#463737"/><path d="m48 111 12 9 12-9-12-7z" fill="#ffe8b9"/>
+ </symbol>
+ <symbol id="midnight" viewBox="0 0 120 120">
+  <path fill="#948aca" d="M0 0h120v120H0z"/><circle fill="#afa5db" cx="112" cy="12" r="53"/><circle cx="26" cy="23" r="9" fill="#f4dba2"/><circle cx="30" cy="19" r="8" fill="#948aca"/>
+  <path d="M26 120q0-31 34-31t34 31" fill="#39465f"/><path d="m21 64 2-41q1-6 6-1l22 20h17l24-20q5-4 5 2l2 40q9 40-39 42Q13 103 21 64z" fill="#38435f"/>
+  <path d="m28 33 1 22 12-9zM91 33l-2 22-12-9z" fill="#cc9aa9"/><path d="M60 43q-6 2-9 7l9 9 9-9q-3-5-9-7z" fill="#63718a"/>
+  <path d="M35 68q6 7 14 0m23 0q6 7 13-1" stroke="#f1dcad" stroke-width="4" fill="none" stroke-linecap="round"/><path d="m55 79 5 5 5-5q-5-3-10 0" fill="#dfa7b0"/><path d="M60 84q-3 6-8 3m8-3q3 6 8 3m-34-8-15-2m15 7-13 3m65-8 15-2m-15 7 13 3" fill="none" stroke="#9d9daf" stroke-width="2" stroke-linecap="round"/>
+ </symbol>
+ <symbol id="popcorn" viewBox="0 0 120 120">
+  <path fill="#edbe62" d="M0 0h120v120H0z"/><circle fill="#f4d48c" cx="8" cy="10" r="52"/>
+  <path d="M24 61q-12-11-1-20-5-13 10-16 3-11 16-7 9-12 22-3 13-4 19 8 13 0 13 15 11 8 2 23z" fill="#fcf3d3"/><path d="M34 42q3-9 12-7m14-8q7-6 13 1m8 11q5-4 9 2" fill="none" stroke="#e2c482" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M21 54q39 7 78 0l-8 50q-30 13-62 0z" fill="#bd554b"/><path d="M31 57q5 0 10 1l4 50-10-2zm22 2h13l-1 50H54zm27-1 11-1-6 49-10 2z" fill="#fae4b8"/>
+  <path d="M23 55q37 7 74 0" fill="none" stroke="#98473e" stroke-width="4" stroke-linecap="round"/><path d="M46 71v5m26-5v5m-19 7q7 7 14 0" fill="none" stroke="#493a37" stroke-width="4" stroke-linecap="round"/>
+ </symbol>
+ <symbol id="robot" viewBox="0 0 120 120">
+  <path fill="#79afa4" d="M0 0h120v120H0z"/><circle fill="#95c4b7" cx="114" cy="12" r="60"/><path d="M20 120q3-27 40-27t40 27" fill="#476468"/><path d="M61 39V20" stroke="#345158" stroke-width="4"/><circle cx="61" cy="18" r="6" fill="#edb671"/>
+  <rect x="14" y="55" width="12" height="25" rx="5" fill="#d2aa77"/><rect x="94" y="55" width="12" height="25" rx="5" fill="#d2aa77"/><rect x="21" y="35" width="78" height="65" rx="17" fill="#eee4c8"/><rect x="29" y="48" width="62" height="33" rx="11" fill="#334f56"/><path d="M40 65q5-8 10 0m19 1h9" stroke="#8cd3bf" fill="none" stroke-width="4" stroke-linecap="round"/><path d="M52 89h16" stroke="#a48269" stroke-width="3" stroke-linecap="round"/><path d="M49 104h22l-4 7H53z" fill="#edb671"/>
+ </symbol>
+</defs></svg>

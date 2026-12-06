@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Profiles} from '../app/profiles.mjs';
+import {ProfilePlayback} from '../app/profile-playback.mjs';
+import {continueFor} from '../app/public/continue.js';
+import {PlaybackProgress} from '../app/progress.mjs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+const items=[{id:'f',groupId:'film',path:'E:/Movies/F.mkv',kind:'movie',size:1},{id:'ep',groupId:'show',path:'E:/TV/1.mkv',kind:'series',season:1,episode:1},{id:'next',groupId:'show',path:'E:/TV/2.mkv',kind:'series',season:1,episode:2},{id:'old',groupId:'legacy',importedWatched:true,kind:'movie'}];
+function fixture(){
+ const store={states:{film:{watched:true}}},get=(k,d)=>structuredClone(store[k]??d),put=(k,v)=>{store[k]=structuredClone(v);};
+ const profiles=new Profiles(get,put,items),first=profiles.get(),other=profiles.get(profiles.add('Guest').id);
+ let running=false,readable=true;
+ const trace=[],raw={},reader={cache:{f:{duration:6000},ep:{duration:1800}},value:{positions:{}},warm:async()=>{},snapshot:async()=>({readable,positions:structuredClone(raw)}),reset:async f=>{raw[f.id].position=0;trace.push('reset '+f.id);}};
+ const point=(id,position,rank=0)=>{raw[id]={position,historyPath:items.find(f=>f.id===id).path,rank,duration:reader.cache[id]?.duration};};
+ const opts={items:()=>items,settings:()=>({}),isRunning:async()=>running,launch:async(a,b,c,sec)=>{trace.push(sec);running=true;return {visible:true};}};
+ const service=new ProfilePlayback(profiles,reader,opts);
+ return {profiles,first,other,service,point,trace,store,reader,get,put,opts,offline:()=>{readable=false;},close:async()=>{running=false;await service.closed();}};
+}
+test('one-time migration retains first viewer history and legacy flags; new profiles and external plays stay independent',async()=>{
+ const x=fixture();x.point('f',2700);await x.service.ready();
+ assert.equal(x.first.states.film.watched,true);assert.equal(x.first.states.old.watched,true);assert.equal(x.first.positions.f.position,2700);
+ assert.deepEqual(x.other.states,{});assert.deepEqual(x.other.positions,{});
+ x.point('f',999);x.point('ep',1234);await x.service.ready();await x.service.closed();
+ assert.equal(x.first.positions.f.position,2700);assert.equal(x.first.positions.ep,undefined);
+ const restored=new Profiles(x.get,x.put,items);assert.deepEqual(restored.list(),x.profiles.list());assert.equal(restored.get().positions.f.position,2700);
+ assert.deepEqual(x.store.states,{film:{watched:true}});
+});
+test('two profiles launch the same movie at different offsets and resume after an app restart',async()=>{
+ const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);
+ assert.deepEqual(x.trace,[0]);await assert.rejects(x.service.start(x.first,items[0]),/other profile/);
+ x.point('f',800);await x.close();await x.service.start(x.first,items[0]);assert.equal(x.trace.at(-1),2700);
+ x.point('f',2900);await x.close();assert.equal(x.other.positions.f.position,800);assert.equal(x.first.positions.f.position,2900);
+ const restored=new Profiles(x.get,x.put,items), service=new ProfilePlayback(restored,x.reader,x.opts);
+ await service.start(restored.get(x.other.id),items[0]);assert.equal(x.trace.at(-1),800);
+});
+test('a fullscreen library launches fullscreen playback without changing the viewer position or the windowed preference',async()=>{
+ const x=fixture();x.point('f',1800);await x.service.ready();const calls=[];let prefer=false;
+ x.service.settings=()=>({player:'MPC',fullscreen:prefer});x.service.launch=async(...args)=>calls.push(args);
+ await x.service.start(x.first,items[0],{fullscreen:true});await x.close();
+ await x.service.start(x.other,items[0],{fullscreen:false});await x.close();
+ prefer=true;await x.service.start(x.other,items[0]);
+ assert.deepEqual(calls.map(([,p,full,seek])=>[p,full,seek]),[[items[0].path,true,1800],[items[0].path,false,0],[items[0].path,true,0]]);
+});
+test('reset only the chosen viewer; reset native history only when its saved value belongs to that viewer',async()=>{
+ const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',1200);await x.close();
+ await x.service.reset(x.first,items[0]);assert.equal(x.first.positions.f.position,0);assert.equal(x.other.positions.f.position,1200);assert.deepEqual(x.trace,[0]);
+ await x.service.reset(x.other,items[0]);assert.deepEqual(x.trace,[0,'reset f']);assert.equal(x.other.positions.f.position,0);
+});
+test('unchanged native position from a different viewer is never copied on close or launch failure',async()=>{
+ const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);await x.close();
+ assert.equal(x.other.positions.f,undefined);
+ x.service.launch=async()=>{throw Error('failed to show window');};await assert.rejects(x.service.start(x.other,items[1]),/failed/);
+ assert.equal(x.profiles.data.sessions.length,0);assert.equal(x.other.states.ep?.lastPlayed,undefined);
+});
+test('episode completion, next up, prompts and whole-show watched flags belong only to the viewer who played',async()=>{
+ const x=fixture();await x.service.ready();await x.service.start(x.other,items[1]);x.point('ep',1720);await x.close();
+ const show={kind:'series',files:items.slice(1,3)},other=x.profiles.view(x.other,x.reader.cache),first=x.profiles.view(x.first,x.reader.cache);
+ assert.equal(other.confirmations.length,1);assert.equal(first.confirmations.length,0);assert.equal(continueFor(show,other.positions).file.id,'next');assert.equal(continueFor(show,first.positions),undefined);
+ assert.throws(()=>x.profiles.acknowledge(x.first,other.confirmations[0].key,true,items),/no longer/);
+ x.profiles.acknowledge(x.other,other.confirmations[0].key,true,items);assert.equal(x.other.states.ep.watched,true);assert.equal(x.first.states.ep,undefined);
+ x.profiles.setWatched(x.first,'show',true,items);assert.equal(x.first.states.next.watched,true);assert.equal(x.other.states.next,undefined);
+});
+test('moving or replacing a file transfers saved progress and flags for every viewer',async()=>{
+ const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',700);await x.close();
+ x.profiles.move('f','new','E:/New/F.mkv');assert.equal(x.first.positions.new.position,2700);assert.equal(x.other.positions.new.position,700);assert.equal(x.other.positions.f,undefined);assert.equal(x.profiles.data.owners.new,x.other.id);
+});
+test('names are validated and renaming does not change identity',()=>{
+ const x=fixture();assert.throws(()=>x.profiles.add(' guest '));assert.throws(()=>x.profiles.add('   '));x.profiles.rename(x.other,'Living room');assert.equal(x.profiles.get(x.other.id).name,'Living room');
+});
+test('upgrade during playback merges the final legacy position once without changing an explicitly reset title',()=>{
+ const x=fixture(),snapshot=(a,b)=>({readable:true,found:true,positions:{f:{position:a,rank:0,duration:6000},ep:{position:b,rank:1,duration:1800}}});
+ x.profiles.seed(snapshot(650,300),items,true);
+ x.profiles.reset(x.first,'ep');x.profiles.finishLegacy(snapshot(1600,300));x.profiles.finishLegacy(snapshot(2000,950));
+ assert.equal(x.first.positions.f.position,1600);assert.equal(x.first.positions.ep.position,0);assert.deepEqual(x.other.positions,{});
+});
+test('real MPC-BE history file supplies one offset while two viewers keep independent resume times',async()=>{
+ const temp=await fs.realpath(os.tmpdir()),dir=await fs.mkdtemp(path.join(temp,'lunaflix-resume-fixture-'));
+ try{
+  const player=path.join(dir,'mpc-be64.exe'),media=path.join(dir,'Fixture.mkv'),history=path.join(dir,'history.mpc_lst');
+  await fs.writeFile(path.join(dir,'mpc-be64.ini'),'[Settings]\r\n');
+  const raw=async t=>fs.writeFile(history,'\ufeff[001]\r\nPath='+media+'\r\nPosition='+t+'\r\n','utf16le');
+  const item={...items[0],path:media},store={mediaDurations:{f:{size:1,duration:6000}}};
+  const get=(k,d)=>structuredClone(store[k]??d),put=(k,v)=>{store[k]=structuredClone(v);};
+  const p=new Profiles(get,put,[item]),guest=p.get(p.add('Second').id),reader=new PlaybackProgress(get,put),starts=[];
+  const session=new ProfilePlayback(p,reader,{items:()=>[item],settings:()=>({player}),isRunning:async()=>false,launch:async(_,file,_full,start)=>{assert.equal(file,media);starts.push(start);}});
+  await raw('00:45:00');await session.ready();await session.start(guest,item);await raw('00:10:00');await session.closed();
+  await session.start(p.get(),item);await raw('00:50:00');await session.closed();
+  await session.start(guest,item);assert.deepEqual(starts,[0,2700,600]);assert.equal(p.get().positions.f.position,3000);
+ }finally{const checked=await fs.realpath(dir);if(path.dirname(checked)===temp&&path.basename(checked).startsWith('lunaflix-resume-fixture-'))await fs.rm(checked,{recursive:true,force:true});}
+});
