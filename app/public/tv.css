@@ -121,7 +121,8 @@ html[data-remote=on] #grid .card:focus h3{color:var(--accent)}
 .avatar-tile{width:100%;aspect-ratio:1/1;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:9%;isolation:isolate}
 .avatar-tile>.avatar-drawing,.avatar-tile>.avatar-photo{display:block;width:100%;height:100%;object-fit:cover}
 .avatar-tile[data-face=luna]{background:radial-gradient(ellipse at 33% 20%,#a89bc9 0,#8c7aa8 52%,#64547e 100%)}
-.avatar-tile[data-face=luna]>img{width:84%;height:84%;object-fit:contain}
+.avatar-tile[data-face=jaydy]{background:radial-gradient(ellipse at 33% 20%,#a8ccca 0,#76a5a7 52%,#4a777e 100%)}
+.avatar-tile>.avatar-portrait{width:84%;height:84%;object-fit:contain}
 .viewer-tile .avatar-tile{transition:box-shadow .15s,transform .15s}
 .viewer-tile:is(:focus-visible,:hover),html[data-remote=on] .viewer-tile:focus{color:var(--text);outline:0}
 .viewer-tile:is(:focus-visible,:hover)>.avatar-tile,html[data-remote=on] .viewer-tile:focus>.avatar-tile{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--text);transform:translateY(-2px)}
@@ -137,12 +138,12 @@ html[data-remote=on] #grid .card:focus h3{color:var(--accent)}
 .editor-fields label,.editor-fields legend{color:var(--text);font:600 var(--ui)/1.35 "Segoe UI",sans-serif}
 .profile-editor #viewerName{font-size:var(--ui);margin:.45em 0 1em;padding:.65em .75em;background:var(--panel);border:1px solid var(--line);color:var(--panel-text,var(--text));border-radius:6px}
 .editor-fields fieldset{min-width:0;border:0;padding:0;margin:0}.editor-fields legend{padding:0;margin:0 0 .6em}
-.avatar-palette{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(6px,.45vw,14px)}
+.avatar-palette{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(6px,.45vw,14px)}
 .avatar-choice{position:relative;padding:0;border-radius:7px}.avatar-choice[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
 .avatar-choice[aria-pressed=true]:after{content:"✓";position:absolute;right:-2px;bottom:-2px;background:var(--accent);color:var(--on-accent);font:bold max(10px,.75em)/1 "Segoe UI",sans-serif;border-radius:100%;padding:2px}
 .editor-tip,.editor-status{color:var(--muted);font-size:var(--meta);line-height:1.4;margin:.9em 0 0}
 .editor-status:not(:empty){color:var(--text)}.editor-actions{display:flex;gap:.6em;margin:1.3em 0 0}.editor-actions button{padding:.65em 1.2em}
-@media(max-width:655px){.viewer-list{max-width:100%;gap:20px}.viewer-tile{width:92px}.profile-stage{padding-bottom:48px}.profile-editor{padding:25px 0}.editor-main{grid-template-columns:82px minmax(0,1fr);gap:14px}.avatar-palette{grid-template-columns:repeat(3,minmax(0,1fr));max-width:205px}.photo-btn{font-size:12px}.photo-btn .icon{display:none}}
+@media(max-width:655px){.viewer-list{max-width:100%;gap:20px}.viewer-tile{width:92px}.profile-stage{padding-bottom:48px}.profile-editor{padding:25px 0}.editor-main{grid-template-columns:82px minmax(0,1fr);gap:14px}.avatar-palette{grid-template-columns:repeat(4,minmax(0,1fr));max-width:240px}.photo-btn{font-size:12px}.photo-btn .icon{display:none}}
 
 .card:focus-visible{outline:0}html:has(.profiles-screen[open]){overflow:hidden}
 .rail nav button,.rail-settings,#letterboxdToggle{min-width:0}.rail nav button span{min-width:0}.storage-heading span,.storage-amounts span{flex:0 1 auto}.rail .storage-heading,.rail .storage-amounts{flex-wrap:wrap;gap:0 .35em}

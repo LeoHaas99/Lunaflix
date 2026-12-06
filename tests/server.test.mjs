@@ -30,6 +30,11 @@ test('clean startup serves the UI and keeps the catalogue local', async () => {
     for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
     assert.ok(ready,'temporary server started');
     for(const asset of ['/','/app.js','/director-links.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    const portrait=await fetch(base+'/jaydy-avatar.png');
+    assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
+    const png=Buffer.from(await portrait.arrayBuffer());
+    assert.ok(png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])));
+    assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),512);assert.equal(png[25],6);
     const library=await(await fetch(base+'/api/library')).json();
     assert.deepEqual(library.items,[]);assert.equal(library.letterboxdProfile,null);
     assert.equal((await fetch(base+'/api/play',{method:'POST',body:'{}'})).status,403);

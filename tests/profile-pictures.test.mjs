@@ -7,6 +7,12 @@ function riff(...chunks){const b=Buffer.concat([Buffer.from('RIFF    WEBP'),...c
 const picture=(...chunks)=>({type:'photo',data:'data:image/webp;base64,'+riff(...chunks).toString('base64')});
 function frame(w=256,h=256){const b=Buffer.from([0,0,0,157,1,42,0,0,0,0,0,0]);b.writeUInt16LE(w,6);b.writeUInt16LE(h,8);return chunk('VP8 ',b);}
 test('existing viewers have distinct default avatars without any database write',()=>{const {p,db}=fixture();assert.deepEqual(p.describe({id:'main',name:'A'}).avatar,{type:'preset',id:'luna'});assert.equal(p.describe({id:'other',name:'B'},1).avatar.id,'orbit');assert.equal(db.size,0);assert.throws(()=>p.prepare({type:'preset',id:'unknown'}));});
+test('Jaydy is an explicit profile choice and preserves existing default pictures',()=>{
+ const {p}=fixture(),viewer={id:'seventh',name:'Alex'};
+ assert.deepEqual(Array.from({length:8},(_,i)=>p.describe(viewer,i).avatar.id),['luna','orbit','fox','midnight','popcorn','robot','luna','orbit']);
+ p.save(viewer.id,p.prepare({type:'preset',id:'jaydy'}));
+ assert.deepEqual(p.describe(viewer,6).avatar,{type:'preset',id:'jaydy'});
+});
 test('canonicalizes a Chromium thumbnail to a single image frame, keeps the bytes out of viewer lists and preserves or replaces it independently',()=>{const {p,db}=fixture();const ext=Buffer.from([32,0,0,0,255,0,0,255,0,0]),icc=chunk('ICCP',Buffer.from('test color profile'));
  const record=p.prepare(picture(chunk('VP8X',ext),icc,frame()));p.save('main',record);const info=p.describe({id:'main',name:'Alex'});assert.ok(info.avatar.url.endsWith(record.revision));assert.ok(!JSON.stringify(info).includes('base64'));assert.deepEqual(p.bytes('main',record.revision),riff(frame()));assert.equal(p.bytes('other',record.revision),null);
  p.save('main',undefined);assert.equal(p.describe({id:'main',name:'Renamed'}).avatar.url,info.avatar.url);assert.deepEqual([...db.keys()],['profilePicture.main']);

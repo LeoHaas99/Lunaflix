@@ -1,4 +1,4 @@
-import {presets} from './avatar-presets.js';
+import {presets,defaultPresets} from './avatar-presets.js';
 const $=s=>document.querySelector(s);
 const context=new URL(location.href).searchParams.get('layout')==='tv'?'tv':'desk';
 const key='lunaflix.viewer.'+context;
@@ -21,9 +21,9 @@ function face(avatar){
  if(avatar?.type==='photo'){
   const img=new Image();img.alt='';img.className='avatar-photo';img.src=avatar.url||avatar.data;box.append(img);
  }else{
-  const id=presets.some(p=>p.id===avatar?.id)?avatar.id:'luna';box.dataset.face=id;
-  if(id==='luna'){const img=new Image();img.alt='';img.src='/lunaflix-logo.png?v=1';box.append(img);}
-  else box.append(glyph(id,'avatars'));
+  const preset=presets.find(p=>p.id===avatar?.id)||defaultPresets[0];box.dataset.face=preset.id;
+  if(preset.image){const img=new Image();img.alt='';img.className='avatar-portrait';img.src=preset.image;box.append(img);}
+  else box.append(glyph(preset.id,'avatars'));
  }
  return box;
 }
@@ -84,7 +84,7 @@ export function connectViewers(post){
  }
  function startEdit(person){
   returnMode=mode;mode='edit';editing=person||null;generation++;loadingPhoto=false;dialog.dataset.mode=mode;
-  original=person?.avatar;draft=original||{type:'preset',id:(presets.find(p=>!people.some(v=>v.avatar?.id===p.id))||presets[0]).id};
+  original=person?.avatar;draft=original||{type:'preset',id:(defaultPresets.find(p=>!people.some(v=>v.avatar?.id===p.id))||defaultPresets[0]).id};
   chooser.hidden=true;form.hidden=false;dialog.setAttribute('aria-labelledby','editorHeading');$('#editorHeading').textContent=person?'Edit profile':'Add profile';
   input.value=person?.name||'';$('#viewerSave').textContent=person?'Save changes':'Create profile';$('#viewerMessage').textContent='';fileInput.value='';
   const buttons=presets.map(p=>{const b=document.createElement('button');b.className='avatar-choice';b.type='button';b.dataset.avatar=p.id;b.setAttribute('aria-label',p.name+' avatar');b.title=p.name;b.append(face({type:'preset',id:p.id}));return b;});

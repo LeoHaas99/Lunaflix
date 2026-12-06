@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {presets} from './public/avatar-presets.js';
+import {presets,defaultPresets} from './public/avatar-presets.js';
 const names=new Set(presets.map(p=>p.id));
 const max=96*1024, prefix='data:image/webp;base64,';
 // The browser exports an opaque 256px canvas. Keep only that thumbnail in SQLite.
@@ -39,7 +39,7 @@ export class ProfilePictures {
  describe(p,index=0){
   const v=this.stored(p.id);
   const avatar=v?.type==='photo'?{type:'photo',url:'/api/profiles/'+encodeURIComponent(p.id)+'/photo/'+v.revision}
-   :{type:'preset',id:v?.id||presets[index%presets.length].id};
+   :{type:'preset',id:v?.id||defaultPresets[index%defaultPresets.length].id};
   return {id:p.id,name:p.name,avatar};
  }
  bytes(id,revision){const v=this.stored(id);return v?.type==='photo'&&v.revision===revision?Buffer.from(v.data,'base64'):null;}
