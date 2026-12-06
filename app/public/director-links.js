@@ -1,15 +1,17 @@
+import {directorFolderLookup} from './film-destination.js';
 const $=s=>document.querySelector(s);
 const fold=s=>s.trim().normalize('NFC').toLowerCase();
 
 // Merge memberships at the title level. Playback, editions, subtitles and watched history
 // still use the original file and title IDs.
 export function includeLinkedDirectors(groups,links={}){
- const physical=new Map();
- for(const g of groups)if(g.kind==='movie')for(const folder of g.collections)physical.set(fold(folder),folder);
+ const physical=new Set();
+ for(const g of groups)if(g.kind==='movie')for(const folder of g.collections)physical.add(folder);
+ const resolve=directorFolderLookup(physical);
  for(const g of groups){
   if(g.kind!=='movie')continue;
   for(const name of links[g.id]||[]){
-   const key=fold(name);if(!g.collections.some(n=>fold(n)===key))g.collections.push(physical.get(key)||name);
+   const shelf=resolve(name)||name;if(!g.collections.some(n=>fold(n)===fold(shelf)))g.collections.push(shelf);
   }
  }
  return groups;
@@ -27,7 +29,8 @@ export function connectDirectorChoices(){
   const moving=folder!==undefined;
   const primary=moving?[folder.split('/')[0]].filter(Boolean):options.folders;
   const from=new Set(options.folders.map(fold)),physical=new Set(primary.map(fold));
-  const others=options.directors.filter(d=>!physical.has(fold(d.folder||d.name)));
+  const resolve=directorFolderLookup([...options.folders,...primary]),shelf=d=>fold(resolve(d.folder||d.name)||d.name);
+  const others=options.directors.filter(d=>!physical.has(shelf(d)));
   $('#directorChoiceTitle').textContent=title;
   $('#directorChoiceKicker').textContent=moving?'File with a director':'Edit directors';
   $('#directorChoicePathLabel').textContent=moving?'Move file to':'File location';
@@ -39,7 +42,7 @@ export function connectDirectorChoices(){
   for(const d of others){
    const line=document.createElement('label'),check=document.createElement('input'),name=document.createElement('span');
    line.className='director-link-row';check.type='checkbox';check.value=d.key;
-   check.checked=options.selected.includes(d.key)||(moving&&(!options.reviewed||from.has(fold(d.folder||d.name))));
+   check.checked=options.selected.includes(d.key)||(moving&&(!options.reviewed||from.has(shelf(d))));
    name.textContent=d.name;line.append(check,name);rows.append(line);
   }
   form.dataset.tmdb=String(options.tmdbId??'');

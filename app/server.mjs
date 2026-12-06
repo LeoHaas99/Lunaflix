@@ -87,6 +87,10 @@ async function transferFile(file, onProgress) {
   const previous=downloads.completed.get(file.sourceId);
   const alreadyCopied=previous?.action===file.action && previous.target.toLowerCase()===file.target.toLowerCase() && fs.existsSync(previous.target);
   const result=alreadyCopied?previous:await copyImportFile(file,onProgress);
+  if(file.directorLinks){
+   try{directorReview.saveImport(file.directorLinks.groupId,file.directorLinks.record);}
+   catch(e){result.warning=[result.warning,'Film imported. Director links were not saved. '+e.message].filter(Boolean).join(' ');}
+  }
   downloads.completed.set(file.sourceId,result);
   if(file.replacedId && file.replacedId!==mediaId(result.target))profiles.move(file.replacedId,mediaId(result.target),result.target);
   return result;
@@ -281,7 +285,11 @@ const server=http.createServer(async(req,res)=>{
    }
    if(url.pathname==='/api/import/suggest') {
     if(!['movie','series'].includes(arg.kind)||typeof arg.name!=='string'||arg.name.length>255)throw Error('Invalid file selection.');
-    return json(res,200,await suggest(arg.name,arg.kind,art));
+    const source=downloads.entries.get(arg.sourceId);
+    if(arg.sourceId&&(!source||path.basename(source.path)!==arg.name))throw Error('Scan Downloads again before reviewing this file.');
+    const suggestion=await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors);
+    if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
+    return json(res,200,suggestion);
    }
    if(url.pathname==='/api/tmdb/search')return json(res,200,{results:await art.search(arg.groupId,arg.query)});
    if(url.pathname==='/api/tmdb/select')return json(res,200,{artwork:await art.select(arg.groupId,arg.tmdbId)});
@@ -319,6 +327,7 @@ const server=http.createServer(async(req,res)=>{
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
   assets['/director-links.js']='director-links.js';
+  assets['/film-destination.js']='film-destination.js';
   if(req.method==='GET' && Object.hasOwn(assets,url.pathname)) {
    const ext=path.extname(assets[url.pathname]);res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.png':'image/png','.webmanifest':'application/manifest+json'})[ext]});
    return res.end(await fsp.readFile(path.join(base,'public',assets[url.pathname])));

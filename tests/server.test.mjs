@@ -29,7 +29,7 @@ test('clean startup serves the UI and keeps the catalogue local', async () => {
     done=once(child,'exit');let ready=false;
     for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
     assert.ok(ready,'temporary server started');
-    for(const asset of ['/','/app.js','/director-links.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
     const png=Buffer.from(await portrait.arrayBuffer());

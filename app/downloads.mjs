@@ -86,7 +86,8 @@ export class Downloads{
      let st;try{st=await fs.stat(file);}catch(e){if(e.code==='ENOENT')continue;throw e;}if(!st.size)continue;
      const sourceId=createHash('sha256').update(file+':'+st.size+':'+st.mtimeMs).digest('hex').slice(0,24);
      const duplicates=isVideo(file)?duplicateCandidates(entry.name,items):[];
-     this.entries.set(sourceId,{path:file,root,st,duplicates});
+     // Keep a reviewed film match when an unchanged download is scanned from another window.
+     this.entries.set(sourceId,Object.assign(this.entries.get(sourceId)||{},{path:file,root,st,duplicates}));
      files.push({sourceId,name:entry.name,size:st.size,webkitRelativePath:path.relative(root,file).replaceAll('\\','/'),duplicates,kind:/s\d{1,2}e\d|\b\d{1,2}x\d{2}\b/i.test(entry.name)?'series':'movie'});
      if(files.length>3000)throw Error('More than 3000 media files in Downloads. Please reduce the scan size.');
     }

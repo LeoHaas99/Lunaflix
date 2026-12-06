@@ -5,6 +5,7 @@ import {connectBrowse,renderBanners,bannerPage} from './browse.js';
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
+import {filmDestination} from './film-destination.js';
 import {continueFor} from './continue.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleName} from './subtitles.js';
 import {createAppearance} from './theme.js';
@@ -290,9 +291,13 @@ let importSubmitting=false,importGeneration=0,importQueue=[],lastApproval=null;
 const importDialog=$('#importDialog');
 let importFolderOptions=[];
 function previewImportTarget(){
- const mode=$('#importFolder').value,series=$('#importKind').value==='series';
- const relative=mode==='root'?'':mode==='new'||mode==='unsorted'?$('#importNew').value.trim():mode.slice(7);
- $('#importTarget').textContent='Copy to: '+(series?library.settings.series:library.settings.movies)+(relative?' / '+relative:'');
+ const series=$('#importKind').value==='series';
+ $('#importTarget').hidden=!series;
+ if(series){const relative=seriesDestination();$('#importTarget').textContent='Copy to '+library.settings.series+(relative?' / '+relative:'');}
+}
+function seriesDestination(){
+ const mode=$('#importFolder').value;
+ return mode.startsWith('folder:')?mode.slice(7):$('#importNew').value.trim();
 }
 function fillSeriesPath(){
  const show=$('#importShow').value.trim(),season=$('#importSeason').value;
@@ -301,15 +306,15 @@ function fillSeriesPath(){
  previewImportTarget();
 }
 function importDestination(){
- const mode=$('#importFolder').value,series=$('#importKind').value==='series',creating=mode==='new'||(series&&mode==='unsorted');
+ const mode=$('#importFolder').value,series=$('#importKind').value==='series',creating=series&&(mode==='new'||mode==='unsorted');
+ $('#importFolder').closest('label').hidden=!series;
+ $('#importFolder').disabled=!series;
  $('#importNewLabel').hidden=!creating;
  $('#importNew').required=creating;
  $('#seriesFolderHelper').hidden=!series||!creating;
  $('#importSeason').disabled=!series||!creating;
  $('#newSeason').hidden=!series||!mode.startsWith('folder:');
- $('#importNewCaption').textContent=series?'Folder path (editable)':'New movie folder name';
- $('#importNew').placeholder=series?'e.g. Breaking Bad/Season 02':'e.g. Christopher Nolan';
- $('#importHint').textContent=series?'Show and season are suggested from the selected filenames. Check the destination before copying. Episode numbers and titles are preserved from filenames.':'Movie names use (Year) Title.ext. If no year is found, fill it in below.';
+ $('#importHint').textContent=series?'Show and season are suggested from the selected filenames. Check the destination before copying. Episode numbers and titles are preserved from filenames.':'Review the destination for each film. You can change any suggestion before the transfer.';
  previewImportTarget();
 }
 $('#importShow').oninput=fillSeriesPath;
@@ -329,7 +334,7 @@ async function prepareReview(){
  if(generation!==importGeneration||!importDialog.open)return;
  importFolderOptions=result.folders;
  $('#existingShows').innerHTML=kind==='series'?[...new Set(result.folders.map(f=>f.split('/')[0]))].map(f=>`<option value="${esc(f)}"></option>`).join(''):'';
- $('#importFolder').innerHTML=(kind==='series'?'<option value="unsorted">New series folder (unsorted)</option>':'<option value="root">Filme / unsortiert</option>')+result.folders.map(f=>`<option value="folder:${esc(f)}">${esc(f)}</option>`).join('')+'<option value="new">Create a new folder…</option>';
+ $('#importFolder').innerHTML=kind==='series'?'<option value="unsorted">New series folder (unsorted)</option>'+result.folders.map(f=>`<option value="folder:${esc(f)}">${esc(f)}</option>`).join('')+'<option value="new">Create a new folder…</option>':'';
  importDestination();
  await prepareImports(generation,kind);
 }
@@ -346,19 +351,24 @@ async function prepareImports(generation,kind){
  importQueue=[];$('#importRows').innerHTML='';$('#importSubmit').disabled=true;$('#importSubmit').textContent='Approve & transfer';
  const selected=selectedImportFiles;
  if(selected.length>300){$('#importMessage').textContent='Choose up to 300 files at a time.';return;}
- $('#importMessage').textContent=selected.length?'Looking up titles and years…':'';
+ $('#importMessage').textContent=selected.length?(kind==='movie'?'Looking up film titles and directors…':'Looking up titles and years…'):'';
  const videos=selected.filter(f=>isVideo(f.name)),subtitles=selected.filter(f=>isSubtitle(f.name));
  if(selected.length&&!videos.length){$('#importMessage').textContent='Select the matching video files together with their subtitles.';return;}
  if(videos.length+subtitles.length!==selected.length){$('#importMessage').textContent='Supported subtitles: SRT, ASS, SSA and VTT.';return;}
  for(const file of videos){
   try{
-   const suggestion=await post('import/suggest',{kind,name:file.name});
-   if(file.action==='replace'){const match=file.duplicates.find(d=>d.id===file.replaceId);suggestion.name=match.name.replace(/\.[^.]+$/,'.'+file.name.split('.').pop().toLowerCase());suggestion.year=true;suggestion.note='Replaces '+match.path;}
+   const replacement=file.action==='replace'?file.duplicates.find(d=>d.id===file.replaceId):null;
+   const suggestion=replacement&&kind==='movie'?{}:await post('import/suggest',{kind,name:file.name,sourceId:file.sourceId});
+   if(replacement){suggestion.name=replacement.name.replace(/\.[^.]+$/,'.'+file.name.split('.').pop().toLowerCase());suggestion.year=true;suggestion.note='Replaces '+replacement.path;}
    if(file.action==='second'){const stem=suggestion.name.replace(/\.[^.]+$/,''),ext='.'+file.name.split('.').pop().toLowerCase();let number=2;while(library.items.some(i=>i.path.toLowerCase().endsWith((stem+' [Version '+number+']'+ext).toLowerCase())))number++;suggestion.name=stem+' [Version '+number+']'+ext;suggestion.note='Additional version; existing files are kept.';}
    if(generation!==importGeneration||!importDialog.open)return;
-   const index=importQueue.length;importQueue.push({file,suggestion});
+   const index=importQueue.length,entry={file,suggestion};importQueue.push(entry);
    $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>${esc(file.name)} · ${(file.size/1e9).toFixed(2)} GB</small><label>Filename on HDD<input data-import-name="${index}" value="${esc(suggestion.name)}" ${file.action==='replace'?'readonly':''} required></label><small>${esc(suggestion.note)}${!suggestion.year?' Year unknown — please add (YYYY).':''}</small></div>`);
 
+   if(kind==='movie'){
+    entry.destination=filmDestination({root:library.settings.movies,folders:importFolderOptions,suggestion,replacePath:replacement?.path,sourceName:file.name,onChange:updateSubtitleNames});
+    $('#importRows').lastElementChild.append(entry.destination.element);
+   }
   }catch(e){if(generation!==importGeneration)return;$('#importMessage').textContent=e.message;return;}
  }
  if(kind==='series'&&importQueue.length){
@@ -372,34 +382,42 @@ async function prepareImports(generation,kind){
  }
  for(const file of subtitles){
   const pair=pairSubtitle(file.name,videos.map(v=>v.name),file.webkitRelativePath),index=importQueue.length;
-  importQueue.push({file,subtitle:true});
+  const entry={file,subtitle:true};importQueue.push(entry);
   $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>Subtitle: ${esc(file.webkitRelativePath||file.name)}</small><label>Matching video<select data-sub-video="${index}" required><option value="">Choose matching video…</option>${videos.map((v,i)=>`<option value="${i}" ${pair.index===i?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label><label>Language / variant suffix (optional)<input data-sub-suffix="${index}" value="${esc(pair.suffix)}" placeholder=".en or .de.forced"></label><label>Subtitle filename on HDD<input data-import-name="${index}" readonly required></label></div>`);
+  if(kind==='movie'){
+   entry.target=document.createElement('output');entry.target.className='import-path';
+   $('#importRows').lastElementChild.append(entry.target);
+  }
  }
  updateSubtitleNames();
- $('#importMessage').textContent=selected.length?'Review names, subtitle pairings and destination, then approve the transfer. Verified sources will be deleted from Downloads.':'';
+ $('#importMessage').textContent=selected.length?'Review filenames, subtitle pairings and destinations before approving. Verified sources will be deleted from Downloads.':'';
  $('#importSubmit').disabled=!importQueue.length;
 }
 $('#importForm').onsubmit=async e=>{
- e.preventDefault();if(importSubmitting||!importQueue.length)return;
- const kind=$('#importKind').value,choice=$('#importFolder').value,newFolder=$('#importNew').value.trim();
- const destinationFolder=choice==='root'?'':choice==='new'||choice==='unsorted'?newFolder:choice.slice(7);
+ e.preventDefault();if(importSubmitting||$('#importSubmit').disabled||!importQueue.length)return;
+ const kind=$('#importKind').value;
  updateSubtitleNames();
  const names=importQueue.map((entry,i)=>$(`[data-import-name="${i}"]`).value.trim());
  for(let i=0;i<importQueue.length;i++)if(importQueue[i].subtitle&&!names[i]){$('#importMessage').textContent='Choose a video for every subtitle and use a suffix such as .en or .de.forced.';return;}
- const seen=new Set();
  for(let i=0;i<names.length;i++){
   if(!(isVideo(names[i])||isSubtitle(names[i]))||names[i].split('.').pop().toLowerCase()!==importQueue[i].file.name.split('.').pop().toLowerCase()){$('#importMessage').textContent='Keep each file’s original extension.';return;}
   if(!/^\((?:19|20)\d{2}\)\s+\S/.test(names[i])){$('#importMessage').textContent='Please use (Year) Title.ext for each filename, for example (2016) Arrival.mkv.';return;}
-  if(seen.has(names[i].toLowerCase())){$('#importMessage').textContent='Two files have the same destination name. Add episode numbers or version labels.';return;}seen.add(names[i].toLowerCase());
  }
  const files=importQueue.map((entry,i)=>{
   const {sourceId,action,replaceId}=entry.file;
   const approved={sourceId,name:names[i]};
   if(entry.subtitle)approved.videoSourceId=importQueue[Number($(`[data-sub-video="${i}"]`).value)].file.sourceId;
-  else Object.assign(approved,{action,replaceId});
+  else {
+   Object.assign(approved,{action,replaceId});
+   if(kind==='movie'&&action!=='replace'){
+    approved.folder=entry.destination.folder();
+    const links=entry.destination.directorLinks();
+    if(links)approved.directorLinks=links;
+   }
+  }
   return approved;
  });
- const payload={kind,folder:destinationFolder,files},signature=JSON.stringify(payload);
+ const payload={kind,files,...(kind==='series'?{folder:seriesDestination()}:{})},signature=JSON.stringify(payload);
  if(lastApproval?.signature!==signature)lastApproval={signature,id:crypto.randomUUID()};
  importSubmitting=true;$('#importFields').disabled=true;$('#importSubmit').disabled=true;
  $('#importMessage').textContent='Starting import…';
@@ -565,6 +583,10 @@ function updateSubtitleNames(){
   const entry=importQueue[i];if(!entry.subtitle)continue;
   const choice=$(`[data-sub-video="${i}"]`).value,suffix=$(`[data-sub-suffix="${i}"]`).value.trim();
   const video=choice!==''?$(`[data-import-name="${choice}"]`).value.trim():'';
+  if(entry.target){
+   const dir=choice!==''?importQueue[Number(choice)].destination.directory():'';
+   entry.target.textContent=dir?'Follows video to '+dir:'Choose a video and its folder to see the subtitle destination.';
+  }
   $(`[data-import-name="${i}"]`).value=video&&(!suffix||/^\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(suffix))?subtitleName(video,suffix,entry.file.name):'';
  }
 }
@@ -606,7 +628,8 @@ function renderDownloads(){
  const unmatched=downloadFiles.filter(f=>isSubtitle(f.name)&&pairSubtitle(f.name,allVideos.map(v=>v.name),f.webkitRelativePath).index<0);
  if(unmatched.length)$('#sourceEntries').insertAdjacentHTML('beforeend','<h3>Subtitles needing a match</h3>'+unmatched.map(f=>`<label class="download-entry"><input type="checkbox" data-manual-sub="${f.sourceId}" ${manualSubtitles.has(f.sourceId)?'checked':''}> Include for manual matching: ${esc(f.webkitRelativePath)}</label>`).join(''));
  const selected=videos.filter(f=>downloadChoices.get(f.sourceId).action!=='skip').length,pending=videos.some(f=>downloadChoices.get(f.sourceId).action==='pending');
- $('#sourceMessage').textContent=videos.length?`${videos.length} videos · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':multi?'Selected files share one destination.':'Click a title or episode folder to select it.'}`:'No video files found for this category.';
+ const next=multi?($('#downloadsKind').value==='movie'?'Choose a destination for each film on the next screen.':'Selected episodes share one series destination.'):'Click a title or episode folder to select it.';
+ $('#sourceMessage').textContent=videos.length?`${videos.length} videos · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':next}`:'No video files found for this category.';
  $('#sourceConfirm').disabled=!selected||pending;
 }
 async function scanDownloads(){

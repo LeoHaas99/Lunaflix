@@ -9,6 +9,12 @@ function folderFor(name){
 }
 const personKey=p=>Number.isSafeInteger(p.id)&&p.id>0?'person:'+p.id:'name:'+nameKey(p.name);
 const filmId=meta=>meta?.media!=='tv'&&Number.isSafeInteger(meta?.tmdbId)&&meta.tmdbId>0?meta.tmdbId:null;
+const matchedId=(meta,record)=>meta?.media==='tv'?null:filmId(meta)??(record?.importMatch?record.tmdbId:null);
+export function importDirectorRecord(choice,match){
+ if(!match||!choice||choice.tmdbId!==match.tmdbId||match.directors.length<2)throw Error('Review the matched film and its directors again.');
+ if(!Array.isArray(choice.selected)||choice.selected.some(k=>!match.directors.some(d=>d.key===k)))throw Error('Choose only credited directors for this film.');
+ return {tmdbId:match.tmdbId,people:match.directors.filter(d=>choice.selected.includes(d.key)),importMatch:true};
+}
 function creditChoices(credits,peopleByName=new Map()){
  const out=new Map();
  for(const p of credits){
@@ -80,24 +86,28 @@ export class DirectorReview {
  links(){
   const result={};
   for(const [group,record] of Object.entries(this.get('movieDirectorLinks',{}))){
-   if(record.tmdbId!==filmId(this.art.metadata[group])||!record.people.length)continue;
+   if(record.tmdbId!==matchedId(this.art.metadata[group],record)||!record.people.length)continue;
    result[group]=record.people.map(p=>p.folder||p.name);
   }
   return result;
  }
- async choices(group,files){
-  const found=files.filter(f=>f.kind==='movie'&&f.groupId===group);
-  if(!found.length)throw Error('Movie not found.');
-  const folders=[...new Set(found.map(f=>f.relative.split(/[\\/]/)).filter(p=>p.length>1).map(p=>p[0]))];
-  const tmdbId=filmId(this.art.metadata[group]);
-  if(!tmdbId)return {tmdbId:null,folders,directors:[],selected:[],reviewed:false};
+ async creditOptions(tmdbId){
   const people=this.get('directorPeople',{}),legacy=this.get('directorCache',{})[tmdbId];
   const cast=people[tmdbId]??(legacy?legacy.map(name=>({name})):await this.lookup(tmdbId));
   const byName=new Map();
   for(const p of [...Object.values(people).flat(),...cast]){
    if(!p.id||!p.name)continue;const k=nameKey(p.name);if(!byName.has(k))byName.set(k,new Set());byName.get(k).add(p.id);
   }
-  const directors=creditChoices(cast,byName),saved=this.get('movieDirectorLinks',{})[group],reviewed=saved?.tmdbId===tmdbId;
+  return {directors:creditChoices(cast,byName),byName};
+ }
+ async choices(group,files){
+  const found=files.filter(f=>f.kind==='movie'&&f.groupId===group);
+  if(!found.length)throw Error('Movie not found.');
+  const folders=[...new Set(found.map(f=>f.relative.split(/[\\/]/)).filter(p=>p.length>1).map(p=>p[0]))];
+  const saved=this.get('movieDirectorLinks',{})[group],tmdbId=matchedId(this.art.metadata[group],saved);
+  if(!tmdbId)return {tmdbId:null,folders,directors:[],selected:[],reviewed:false};
+  const {directors,byName}=await this.creditOptions(tmdbId);
+  const reviewed=saved?.tmdbId===tmdbId;
   const selected=reviewed?directors.filter(d=>saved.people.some(p=>p.key===d.key||(p.key.startsWith('name:')&&nameKey(p.name)===nameKey(d.name)&&!(byName.get(nameKey(p.name))?.size>1)))).map(d=>d.key):[];
   return {tmdbId,folders,directors,selected,reviewed};
  }
@@ -108,8 +118,17 @@ export class DirectorReview {
   return {tmdbId:o.tmdbId,people:o.directors.filter(d=>choice.selected.includes(d.key))};
  }
  save(group,record){
-  if(record.tmdbId!==filmId(this.art.metadata[group]))throw Error('The TMDB match changed. Open the director choices again.');
-  this.put('movieDirectorLinks',{...this.get('movieDirectorLinks',{}),[group]:record});
+  const links=this.get('movieDirectorLinks',{}),previous=links[group];
+  if(record.tmdbId!==matchedId(this.art.metadata[group],previous))throw Error('The TMDB match changed. Open the director choices again.');
+  this.put('movieDirectorLinks',{...links,[group]:{...record,...(previous?.importMatch&&previous.tmdbId===record.tmdbId?{importMatch:true}:{})}});
+ }
+ saveImport(group,record){
+  const links=this.get('movieDirectorLinks',{}),old=links[group],known=matchedId(this.art.metadata[group],old);
+  if(known&&known!==record.tmdbId)throw Error('The existing library title matches a different TMDB film.');
+  // Another version may already have approved links. An import can add memberships without erasing them.
+  const people=new Map((old?.tmdbId===record.tmdbId?old.people:[]).map(p=>[p.key,p]));
+  for(const p of record.people)people.set(p.key,p);
+  this.put('movieDirectorLinks',{...links,[group]:{...record,people:[...people.values()]}});
  }
  async preview(readItems,lookup=[]){
   const read=()=>candidates(readItems(),this.art.metadata,this.get('directorIgnored',[]));

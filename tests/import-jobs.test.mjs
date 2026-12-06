@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import {setImmediate as tick} from 'node:timers/promises';
-import {ImportJobs, planImport} from '../app/import-jobs.mjs';
+import {ImportJobs, planImport, copyImportFile} from '../app/import-jobs.mjs';
 
 function entry(name) {
   const target=path.resolve('fixture-hdd',name), source=path.resolve('fixture-downloads',name);
@@ -63,4 +65,58 @@ test('batch approval resolves subtitles to their selected video and validates th
   assert.throws(()=>plan([movie,{...sub,name:'(2025) Other.en.srt'}]),/must match/);
   assert.throws(()=>plan([movie,movie]),/same source or destination/);
   assert.throws(()=>plan([movie],'..'),/valid Windows/);
+});
+
+test('film folders are independent, validated per video, and an explicit Unsorted overrides the batch default',()=>{
+  const root=path.resolve('fixture-hdd'),entries=new Map(['one','two'].map(id=>[id,{path:path.resolve('downloads',id+'.mkv'),duplicates:[]}]));
+  const downloads={entries,completed:new Map()},name='(2024) Example.mkv';
+  const a={sourceId:'one',name,folder:'One'},b={sourceId:'two',name,folder:''};
+  const plan=(files,kind='movie')=>planImport({kind,folder:'Shared',files},root,downloads,[]);
+  assert.deepEqual(plan([a,b]).map(f=>f.target),[path.join(root,'One',name),path.join(root,name)]);
+  assert.throws(()=>plan([a,{...b,folder:'ONE'}]),/same source or destination/);
+  for(const folder of ['../outside','A//B','NUL',null,42])assert.throws(()=>plan([a,{...b,folder}]));
+  const series=plan([{...a,name:'(2024) Show S01E01.mkv'},{...b,name:'(2024) Show S01E02.mkv'}],'series');
+  assert.deepEqual(series.map(f=>f.folder),['Shared','Shared']);
+});
+
+test('co-director approval is bound to the reviewed download and the final indexed movie ID',()=>{
+  const root=path.resolve('fixture-hdd'),name='(2024) One Film [Version 2].mkv';
+  const directors=['a','b'].map(key=>({key,name:key,folder:key})),choice={tmdbId:7,selected:['b']};
+  const source={path:path.resolve('downloads','film.mkv'),st:{size:12},filmMatch:{tmdbId:7,directors}};
+  const downloads={entries:new Map([['v',source],['sub',{path:path.resolve('downloads','sub.srt'),st:{size:3}}]])};
+  const video={sourceId:'v',name,folder:'a',directorLinks:choice};
+  const plan=(files,kind='movie')=>planImport({kind,folder:'a',files},root,downloads,[]);
+  const [approved]=plan([video]);assert.deepEqual(approved.directorLinks.record.people,[directors[1]]);
+  assert.equal(approved.directorLinks.groupId,plan([{...video,name:'(2024) One Film.mkv'}])[0].directorLinks.groupId);
+  assert.throws(()=>plan([{...video,directorLinks:{tmdbId:8,selected:['b']}}]),/review/i);
+  assert.throws(()=>plan([video,{sourceId:'sub',name:'(2024) One Film [Version 2].en.srt',videoSourceId:'v',directorLinks:choice}]),/only to added films/);
+  assert.throws(()=>plan([video],'series'),/only to added films/);
+  delete source.filmMatch;assert.throws(()=>plan([video]),/review/i);
+});
+
+test('one batch copies films and paired subtitles to separate destinations, keeping a replacement in place',async t=>{
+  const temp=await fs.realpath(os.tmpdir()),dir=await fs.mkdtemp(path.join(temp,'lunaflix-film-folders-'));
+  t.after(async()=>{const p=await fs.realpath(dir);assert.equal(path.dirname(p),temp);assert.match(path.basename(p),/^lunaflix-film-folders-/);await fs.rm(p,{recursive:true,force:true});});
+  const root=path.join(dir,'Library'),src=path.join(dir,'Downloads'),fixed=path.join(root,'Existing');
+  await fs.mkdir(fixed,{recursive:true});await fs.mkdir(src);
+  const name='(2024) Example.mkv',subName='(2024) Example.en.srt';
+  const existing={id:'old',kind:'movie',path:path.join(fixed,name)};await fs.writeFile(existing.path,'original');
+  const entries=new Map();
+  for(const id of ['one.mkv','two.mkv','three.mkv','a.srt','b.srt','c.srt']){
+    const file=path.join(src,id);await fs.writeFile(file,'fixture '+id);
+    entries.set(id,{root:src,path:file,st:await fs.stat(file),duplicates:id==='three.mkv'?[existing]:[]});
+  }
+  const files=[
+    ...['one','two','three'].map((id,i)=>({sourceId:['a.srt','b.srt','c.srt'][i],videoSourceId:id+'.mkv',name:subName,folder:'Ignored'})),
+    {sourceId:'one.mkv',name,folder:'Director A'},{sourceId:'two.mkv',name,folder:'Director B',action:'second'},
+    {sourceId:'three.mkv',name,action:'replace',replaceId:'old',folder:'Ignored'}
+  ];
+  const plan=planImport({kind:'movie',files},root,{entries,completed:new Map()},[existing]);
+  const jobs=new ImportJobs(copyImportFile,async()=>{});assert.equal(jobs.add('multi',plan).destination,'3 folders');
+  while(jobs.busy)await tick();assert.equal(jobs.list()[0].status,'completed',jobs.list()[0].error);
+  for(const [folder,vid,sub] of [['Director A','one','a'],['Director B','two','b'],['Existing','three','c']]){
+    assert.equal(await fs.readFile(path.join(root,folder,name),'utf8'),'fixture '+vid+'.mkv');
+    assert.equal(await fs.readFile(path.join(root,folder,subName),'utf8'),'fixture '+sub+'.srt');
+  }
+  assert.deepEqual(await fs.readdir(src),[]);assert.ok(!(await fs.readdir(root)).includes('Ignored'));
 });

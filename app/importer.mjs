@@ -4,7 +4,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {createHash,randomUUID} from 'node:crypto';
-import {chooseMatch} from './tmdb.mjs';
+import {chooseMatch,normalized} from './tmdb.mjs';
 
 const subtitle=/\.(srt|ass|ssa|vtt)$/i;
 const video=/\.(mkv|mp4|avi|m4v|mov|wmv)$/i;
@@ -27,15 +27,28 @@ export function guess(name,kind){
  title=safeTitle(title.replace(/[._]/g,' ').replace(/[\s(\[-]+$/,''))||'Untitled';
  return {title,year,extension,episodeTitle,episode:kind==='series'&&episode?`S${episode[1].padStart(2,'0')}E${episode[2].padStart(2,'0')}${episode[3]?.toUpperCase()||''}`:''};
 }
-export async function suggest(name,kind,art){
+export async function suggest(name,kind,art,readDirectors){
  const result=guess(name,kind);let note='Suggested from filename — review before copying.';
+ let tmdbId=null,directors=[],directorNote='Connect TMDB in Settings for director suggestions.';
  if(art.status().configured){try{
   const media=kind==='movie'?'movie':'tv';
   const hits=(await art.api('search/'+media,{query:result.title,language:'en-US',include_adult:'false'})).results||[];
   const match=chooseMatch({...result,kind},hits);
-  if(match){result.title=safeTitle(match.title||match.name);result.year=(match.release_date||match.first_air_date||'').slice(0,4);note='Matched on TMDB — review before copying.';}
- }catch{note='TMDB unavailable. Review the name and year manually.';}}
- return {...result,name:`${result.year?'('+result.year+') ':''}${result.title}${result.episode?' '+result.episode:''}${result.episodeTitle?' - '+result.episodeTitle:''}${result.extension}`,note};
+  directorNote='No confident film match for director sorting.';
+  if(match){
+   const year=(match.release_date||match.first_air_date||'').slice(0,4);
+   // A probable title can help with naming. Only use exact title and available year evidence to file the movie.
+   const confident=kind==='movie'&&Number.isSafeInteger(match.id)&&match.id>0&&(!result.year||year===result.year)&&
+    [match.title,match.original_title].some(t=>t&&normalized(t)===normalized(result.title));
+   result.title=safeTitle(match.title||match.name);result.year=year;note='Matched on TMDB — review before copying.';
+   if(confident&&readDirectors){
+    tmdbId=match.id;
+    try{directors=await readDirectors(match.id);directorNote=directors.length?'':'TMDB lists no director for this film.';}
+    catch{directorNote='Director credits are unavailable right now.';}
+   }
+  }
+ }catch{note='TMDB unavailable. Review the name and year manually.';directorNote='Director lookup is unavailable right now.';}}
+ return {...result,name:`${result.year?'('+result.year+') ':''}${result.title}${result.episode?' '+result.episode:''}${result.episodeTitle?' - '+result.episodeTitle:''}${result.extension}`,note,...(kind==='movie'?{tmdbId,directors,directorNote}:{})};
 }
 export async function folders(root,kind){
  const found=[];

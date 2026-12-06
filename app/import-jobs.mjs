@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {destination, validateDestination} from './importer.mjs';
 import {verifiedTransfer} from './downloads.mjs';
+import {parseFile} from './library.mjs';
+import {importDirectorRecord} from './director-review.mjs';
 import {isSubtitle, isVideo} from './public/subtitles.js';
 
 const pathKey = value => path.resolve(value).toLowerCase();
@@ -40,19 +42,29 @@ export function planImport({kind, folder, files}, root, downloads, items, allowE
       replacedId = existing.id;
     } else if (!['add', 'second'].includes(action)) {
       throw Error('Choose Add, Replace or Second version.');
+    } else if (kind === 'movie' && Object.hasOwn(file, 'folder')) {
+      // An explicit empty string selects Unsorted, even when a legacy batch folder was supplied.
+      targetFolder = file.folder;
     }
     const parts = validateDestination(kind, targetFolder, name, mediaName);
     const target = path.join(root, ...parts, name);
     const keys = new Set([source.path, target, ...(replace ? [replace] : [])].map(pathKey));
     for (const key of keys) {
-      if (locks.has(key)) throw Error('Two selected files use the same source or destination. Review the names.');
+      if (locks.has(key)) throw Error('Two selected files use the same source or destination. Review the folders and filenames.');
       locks.add(key);
     }
     if (fs.existsSync(target) && (!replace || pathKey(replace) !== pathKey(target)))
       throw Error('Destination already exists: ' + name + '. Edit the name or review the duplicate.');
     if (!subtitle) videos.set(file.sourceId, {target, action});
     const replaceSnapshot = replace ? fs.lstatSync(replace) : null;
-    return {sourceId: file.sourceId, source, root, kind, folder: targetFolder, name, mediaName, target, action, replace, replaceSnapshot, replacedId, keys};
+    let directorLinks = null;
+    if (file.directorLinks !== undefined) {
+      if (kind !== 'movie' || subtitle || replace) throw Error('Director listings apply only to added films.');
+      const movie = parseFile(target, root, kind, source.st.size);
+      if (!movie) throw Error('Choose an indexed movie folder to list this film under its directors.');
+      directorLinks = {groupId: movie.groupId, record: importDirectorRecord(file.directorLinks, source.filmMatch)};
+    }
+    return {sourceId: file.sourceId, source, root, kind, folder: targetFolder, name, mediaName, target, action, replace, replaceSnapshot, replacedId, keys, directorLinks};
   });
 }
 
