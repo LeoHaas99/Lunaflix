@@ -7,6 +7,7 @@ export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
+ const missing=$('#missingDirectorMovies');
  let saved=readBrowseDefaults(),loadedProfile=null,active=null,saving=false,draft=null,editing='titles';
  const hints={
   titles:'Choose how the movie title grid opens.',
@@ -19,15 +20,17 @@ export function connectBrowse(redraw,post){
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.status===value));
  }
  function applyView(){const defaults=saved.views[active||'titles'];setStatus(defaults.status);sort.value=defaults.sort;}
- function applyDefaults(){applyView();single.checked=saved.showSingleMovieDirectors;}
+ function applyDefaults(){applyView();single.checked=saved.showSingleMovieDirectors;missing.checked=saved.showMissingDirectorMovies;}
  function showEditor(key){
   editing=key;fields.section.value=key;fields.status.value=draft.views[key].status;fields.sort.value=draft.views[key].sort;
   fields.showSingleMovieDirectors.checked=draft.showSingleMovieDirectors;
+  fields.showMissingDirectorMovies.checked=draft.showMissingDirectorMovies;
   $('#browseViewHint').textContent=hints[key];$('#browseDirectorOption').hidden=key!=='directors';
  }
  function rememberEditor(){
   draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
   draft.showSingleMovieDirectors=fields.showSingleMovieDirectors.checked;
+  draft.showMissingDirectorMovies=fields.showMissingDirectorMovies.checked;
  }
  fields.section.onchange=()=>{const selected=fields.section.value;rememberEditor();showEditor(selected);};
  for(const button of buttons)button.onclick=()=>{setStatus(button.dataset.status);redraw();};
@@ -38,12 +41,14 @@ export function connectBrowse(redraw,post){
    const a=draft.views[key],b=saved.views[key];if(a.status!==b.status||a.sort!==b.sort)changes.views[key]=a;
   }
   if(draft.showSingleMovieDirectors!==saved.showSingleMovieDirectors)changes.showSingleMovieDirectors=draft.showSingleMovieDirectors;
+  if(draft.showMissingDirectorMovies!==saved.showMissingDirectorMovies)changes.showMissingDirectorMovies=draft.showMissingDirectorMovies;
   saving=true;for(const control of fields)control.disabled=true;message.textContent='Saving…';
   try{
    const result=await post('browse-defaults',changes);if(profile!==loadedProfile)return;
    saved=readBrowseDefaults(result);
    if(active&&Object.hasOwn(changes.views,active))applyView();
    if(Object.hasOwn(changes,'showSingleMovieDirectors'))single.checked=saved.showSingleMovieDirectors;
+   if(Object.hasOwn(changes,'showMissingDirectorMovies'))missing.checked=saved.showMissingDirectorMovies;
    draft=structuredClone(saved);showEditor(editing);redraw();
    message.textContent='Browsing defaults saved for this profile.';
   }catch(error){message.textContent=error.message;}
@@ -65,10 +70,11 @@ export function connectBrowse(redraw,post){
    loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();
    draft=structuredClone(saved);showEditor(active||'titles');message.textContent='';
   },
-  enter(key){if(active===key)return;active=key;if(active)applyView();},
+  enter(key){if(active===key)return;active=key;if(active)applyView();if(key==='directors')missing.checked=saved.showMissingDirectorMovies;},
   open(){if(saving)return;draft=structuredClone(saved);showEditor(active||'titles');message.textContent='';},
   get defaultSort(){return saved.views[active||'titles'].sort;},
-  get defaultShowSingles(){return !!saved.showSingleMovieDirectors;}
+  get defaultShowSingles(){return !!saved.showSingleMovieDirectors;},
+  get defaultShowMissing(){return saved.showMissingDirectorMovies;}
  };
 }
 function paintFeature(film,groups,library,progressFor,detail){
@@ -95,6 +101,7 @@ function drawPreview(g){
  const art=catalogue.artwork?.[g.id]||{},img=$('#previewImage');
  $('#previewTitle').textContent=g.title;$('#previewTitle').title=g.title;
  const meta=g.kind==='movie'?(section==='collections'?['Movie',yearLabel(g,art),directorNames(g)]:[yearLabel(g,art),directorNames(g)||'Film']):['Series',g.files.length+' episodes'];
+ if(g.missing)meta.push('Missing from library');
  $('#previewMeta').textContent=meta.filter(Boolean).join(' · ');
  $('#previewBlurb').textContent=art.overview||'';
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}

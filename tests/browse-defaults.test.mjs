@@ -5,8 +5,8 @@ import {browseView,readBrowseDefaults,updateBrowseDefaults} from '../app/public/
 test('each browsing view has its own draft, temporary filters and reset target',async t=>{
  const nodes=new Map(),node=()=>({value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
  const get=s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);};
- const fields=[node(),node(),node(),node()];
- for(const [i,key] of ['section','status','sort','showSingleMovieDirectors'].entries())fields[key]=fields[i];
+ const fields=[node(),node(),node(),node(),node()];
+ for(const [i,key] of ['section','status','sort','showSingleMovieDirectors','showMissingDirectorMovies'].entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  globalThis.document={querySelector:get,querySelectorAll:()=>[],addEventListener(){}};
  globalThis.ResizeObserver=class {observe(){}};
@@ -21,18 +21,22 @@ test('each browsing view has its own draft, temporary filters and reset target',
  control.load('p',initial);control.enter(browseView('movie','movies'));assert.deepEqual(live(),['','newest']);
  control.open();assert.equal(fields.section.value,'titles');assert.ok(get('#browseDirectorOption').hidden);
  fields.status.value='watched';fields.sort.value='oldest';edit('directors');assert.equal(get('#browseDirectorOption').hidden,false);
+ assert.equal(fields.showMissingDirectorMovies.checked,false);fields.showMissingDirectorMovies.checked=true;
  fields.sort.value='title';fields.showSingleMovieDirectors.checked=false;edit('series');fields.status.value='unwatched';edit('collections');
  fields.status.value='watched';fields.sort.value='title';edit('titles');
  assert.deepEqual([fields.status.value,fields.sort.value],['watched','oldest']);
  control.load('p',initial);await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
  assert.deepEqual(live(),['watched','oldest']);assert.equal(get('#singleMovieDirectors').checked,false);
  control.enter(browseView('movie','folders'));assert.deepEqual(live(),['','title']);
+ assert.equal(get('#missingDirectorMovies').checked,true);get('#missingDirectorMovies').checked=false;
  get('#sort').value='newest';control.enter('directors');control.load('p',readBrowseDefaults(stored));assert.deepEqual(live(),['','newest']);
  get('#clearFilters').onclick();assert.deepEqual(live(),['','title']);
+ assert.equal(get('#missingDirectorMovies').checked,true);
  control.enter(browseView('series'));assert.deepEqual(live(),['unwatched','newest']);
  control.enter(browseView('collections'));assert.deepEqual(live(),['watched','title']);
  control.open();edit('titles');fields.sort.value='newest';control.open();assert.equal(fields.section.value,'collections');
  edit('titles');assert.equal(fields.sort.value,'oldest','closing and reopening discards unsaved changes');
  assert.equal(browseView('home'),null);
  control.load('different profile',readBrowseDefaults());assert.deepEqual(live(),['unwatched','oldest']);
+ assert.equal(get('#missingDirectorMovies').checked,false);
 });

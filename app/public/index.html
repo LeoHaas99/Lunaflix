@@ -40,6 +40,7 @@
     <div class="filters" hidden><input id="status" type="hidden" value="unwatched"><div class="watch-switch" role="group" aria-label="Watched status"><button type="button" data-status="" aria-pressed="false">All</button><button type="button" data-status="unwatched" aria-pressed="true">Unwatched</button><button type="button" data-status="watched" aria-pressed="false">Watched</button></div><button id="showFilters" class="header-button" aria-haspopup="dialog" aria-controls="filterDialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#filter"></use></svg><span>Filters</span><small id="filterCount" hidden></small></button></div>
    </div>
    <div id="notice" role="status"></div><div id="artworkProgress" role="status" class="muted"></div>
+   <div id="filmographyStatus" hidden><span role="status"></span> <button type="button" id="retryFilmography" class="secondary" hidden>Retry</button></div>
    <div id="catalogueScroll" role="region" aria-labelledby="heading" tabindex="-1">
     <div id="gridViewport"><div id="grid" class="grid"></div></div><div id="empty" hidden>No titles here yet.</div>
     <div id="topActions" hidden><button type="button" id="backToTop" class="secondary" aria-keyshortcuts="Home PageUp"><span aria-hidden="true">↑</span> Back to top <kbd>CH+ / Home</kbd></button></div>
@@ -50,12 +51,14 @@
 </main>
 <dialog id="filterDialog" class="panel-dialog" aria-labelledby="filterHeading"><button class="close" aria-label="Close filters">×</button><h2 id="filterHeading">Filters &amp; sort</h2>
  <div class="panel-fields"><label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label><label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label><label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label><label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label></div>
+ <label class="missing-filter" id="missingDirectorField" hidden><input type="checkbox" id="missingDirectorMovies"> Show movies missing from my library</label>
  <div class="actions"><button id="doneFilters" class="primary">Done</button><button id="clearFilters" class="secondary">Reset filters</button></div></dialog>
 <dialog id="toolsDialog" class="panel-dialog" aria-labelledby="toolsHeading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2>
  <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia">Import from Downloads</button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
  <div class="tool-label">Organize</div><button id="organizeDirectors">File loose movies by director</button><button id="manageCollections">Manage collections</button>
  <div class="tool-label">Display</div><button id="displaySwitch">TV layout</button><button id="fullscreenSwitch">Enter fullscreen</button><a class="cast-link" href="ms-settings-connectabledevices:devicediscovery">Cast to a wireless display</a><div id="smallLetterboxd"><div class="tool-label">Letterboxd</div><a href="https://letterboxd.com/films/" target="_blank" rel="noopener noreferrer">Browse films ↗</a><a data-letterboxd-profile hidden target="_blank" rel="noopener noreferrer">My profile ↗</a></div></div></dialog>
 <dialog id="details"><button class="close" aria-label="Close details">×</button><div id="detailContent"></div></dialog>
+<dialog id="missingMovieDialog" aria-labelledby="missingMovieTitle"><button class="close" aria-label="Close details">×</button><div id="missingMovieContent"></div></dialog>
 <dialog id="profilesDialog" class="profiles-screen" aria-labelledby="profilesHeading"><div class="profiles-top"><div class="profiles-brand"><img src="/lunaflix-logo.png?v=1" alt=""><span>Lunaflix</span></div><button type="button" id="exitProfiles" aria-label="Close profiles">×</button></div>
  <div id="viewerChooser" class="profile-stage"><h2 id="profilesHeading">Who’s watching?</h2>
   <div id="viewerList" class="viewer-list" role="group" aria-label="Profiles"></div><button id="manageViewers" type="button" class="profile-manage"><svg class="icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg><span>Manage profiles</span></button>
@@ -78,7 +81,9 @@
     <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
    </div>
    <div id="browseDirectorOption" hidden><label class="check"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
-   <small class="muted">Also includes these names in the movie title grid’s director filter.</small></div>
+   <small class="muted">Also includes these names in the movie title grid’s director filter.</small>
+   <label class="check"><input type="checkbox" name="showMissingDirectorMovies"> Show movies missing from my library</label>
+   <small class="muted">On a director’s shelf, show their other TMDB movies with dimmed covers.</small></div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>
    <p class="muted" id="browseDefaultsMessage" role="status"></p>
   </form>

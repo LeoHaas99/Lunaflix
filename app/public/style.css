@@ -95,4 +95,12 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
  background:color-mix(in srgb,var(--on-accent) 92%,transparent); box-shadow:0 1px 3px #0004;
 }
 .watched-eye .icon {width:1em; height:1em; stroke-width:2.1}
+.card.missing-movie .poster {opacity:.48}
+.card.missing-movie:is(:hover,:focus-visible) .poster {opacity:.72}
+#filmographyStatus {color:var(--muted);font-size:var(--meta);margin:.4em 0}
+#missingDirectorField {margin-top:.7em}
+#browseDirectorOption .check:not(:first-child) {margin-top:.9em}
+#missingMovieDialog .detail-top {margin-bottom:0}
+#missingMovieDialog .film-search {display:inline-block;text-decoration:none;color:var(--on-accent);overflow-wrap:anywhere}
+html[data-screen=tv] #missingMovieDialog {width:min(55em,91vw)}
 @media (max-width: 940px) { main > header { flex-wrap: wrap; height: auto; padding: 14px 0; gap: 6px; } main > header .search { min-width: 120px; flex: 1 1 160px; } }

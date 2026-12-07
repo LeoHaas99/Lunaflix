@@ -9,7 +9,7 @@ function folderFor(name){
 }
 const personKey=p=>Number.isSafeInteger(p.id)&&p.id>0?'person:'+p.id:'name:'+nameKey(p.name);
 const filmId=meta=>meta?.media!=='tv'&&Number.isSafeInteger(meta?.tmdbId)&&meta.tmdbId>0?meta.tmdbId:null;
-const matchedId=(meta,record)=>meta?.media==='tv'?null:filmId(meta)??(record?.importMatch?record.tmdbId:null);
+export const matchedId=(meta,record)=>meta?.media==='tv'?null:filmId(meta)??(record?.importMatch?record.tmdbId:null);
 export function importDirectorRecord(choice,match){
  if(!match||!choice||choice.tmdbId!==match.tmdbId||match.directors.length<2)throw Error('Review the matched film and its directors again.');
  if(!Array.isArray(choice.selected)||choice.selected.some(k=>!match.directors.some(d=>d.key===k)))throw Error('Choose only credited directors for this film.');
@@ -62,6 +62,7 @@ export function groupDirectorMovies(movies,people,legacy){
  ready.sort((a,b)=>order.compare(a.name,b.name)||a.key.localeCompare(b.key));
  return {groups:ready,eligible:movies.length,unmatched:movies.filter(m=>!m.tmdbId).length,matched:matched.size,pending:[...pending.values()]};
 }
+export class DirectorShelfError extends Error {}
 export class DirectorReview {
  constructor(get,put,art){this.get=get;this.put=put;this.art=art;this.inflight=new Map();this.revision=0;}
  async lookup(id,retryEmpty=false){
@@ -82,7 +83,7 @@ export class DirectorReview {
   }).finally(()=>this.inflight.delete(id));
   this.inflight.set(id,work);return work;
  }
- catalogue(files){
+ catalogue(files,withKeys=false){
   const people=this.get('directorPeople',{}),legacy=this.get('directorCache',{}),records=this.get('movieDirectorLinks',{}),byName=new Map();
   for(const p of Object.values(people).flat()){
    if(!p.id||!p.name)continue;const key=nameKey(p.name);if(!byName.has(key))byName.set(key,new Set());byName.get(key).add(p.id);
@@ -92,10 +93,31 @@ export class DirectorReview {
    if(kind!=='movie'||Object.hasOwn(result,groupId))continue;
    const id=matchedId(this.art.metadata[groupId],records[groupId]);if(!id)continue;
    const cast=people[id]??legacy[id]?.map(name=>({name}));if(!cast)continue;
-   if(!byFilm.has(id))byFilm.set(id,creditChoices(cast,byName).map(d=>({name:d.name,shelf:d.folder||d.name})));
+   if(!byFilm.has(id))byFilm.set(id,creditChoices(cast,byName).map(d=>({name:d.name,shelf:d.folder||d.name,...(withKeys?{key:d.key}:{})})));
    result[groupId]=byFilm.get(id);
   }
   return result;
+ }
+ async personForShelf(shelf,files){
+  if(typeof shelf!=='string'||!shelf.trim()||shelf.length>320)throw new DirectorShelfError('Choose a director shelf.');
+  const matches=d=>nameKey(d.shelf)===nameKey(shelf);
+  const find=credits=>{
+   const found=new Map();
+   for(const d of Object.values(credits).flat())if(matches(d)&&d.key.startsWith('person:'))found.set(d.key,{id:Number(d.key.slice(7)),name:d.name});
+   return found.size===1?[...found.values()][0]:null;
+  };
+  const credits=this.catalogue(files,true),known=find(credits);if(known)return known;
+  // Older installations can have names or just a physical folder. Confirm the person
+  // against an owned movie before looking up a filmography by ID.
+  const records=this.get('movieDirectorLinks',{}),people=this.get('directorPeople',{}),tried=new Set();
+  for(const f of files){
+   if(f.kind!=='movie'||(!credits[f.groupId]?.some(matches)&&nameKey(f.collection||'')!==nameKey(shelf)))continue;
+   const id=matchedId(this.art.metadata[f.groupId],records[f.groupId]);
+   if(!id||tried.has(id)||Array.isArray(people[id])&&people[id].length)continue;
+   tried.add(id);await this.lookup(id,true);
+   const person=find(this.catalogue(files,true));if(person)return person;
+  }
+  throw new DirectorShelfError('This shelf has no confirmed TMDB director. Check the TMDB match on a movie in this shelf.');
  }
  async syncCatalogue(files,retry,onTotal,onDone){
   const people=this.get('directorPeople',{}),legacy=this.get('directorCache',{}),records=this.get('movieDirectorLinks',{});

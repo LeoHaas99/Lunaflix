@@ -5,7 +5,8 @@ import {ProfilePlayback} from './profile-playback.mjs';
 import {readBrowseDefaults,updateBrowseDefaults} from './public/browse-defaults.js';
 import {playerRunning} from './watch-confirmations.mjs';
 import {moveMovies} from './moves.mjs';
-import {DirectorReview} from './director-review.mjs';
+import {DirectorReview,DirectorShelfError} from './director-review.mjs';
+import {DirectorFilmography} from './director-filmography.mjs';
 import http from 'node:http';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
@@ -43,6 +44,7 @@ const browseDefaults=profile=>readBrowseDefaults(get(browseDefaultsKey(profile),
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
+const filmographies=new DirectorFilmography(get,put,art,directorReview);
 art.syncDirectors=directorReview.syncCatalogue.bind(directorReview);
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
@@ -108,7 +110,7 @@ const server=http.createServer(async(req,res)=>{
   const viewer=()=>profiles.get(req.headers['x-lunaflix-profile']||'main');
   if(req.method==='GET' && url.pathname==='/api/version') return json(res,200,{version:appVersion});
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-ancestors 'none'");
   if(req.method==='GET' && url.pathname==='/api/playback-events'){
    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(': connected\n\n');playbackClients.add(res);res.on('close',()=>playbackClients.delete(res));return;
   }
@@ -197,6 +199,10 @@ const server=http.createServer(async(req,res)=>{
    }
    if(url.pathname==='/api/movies/director-restore'){
     put('directorIgnored',[]);return json(res,200,{ok:true});
+   }
+   if(url.pathname==='/api/directors/filmography'){
+    try{return json(res,200,await filmographies.shelf(arg?.shelf,()=>items));}
+    catch(e){return json(res,e instanceof DirectorShelfError?400:502,{error:e.message});}
    }
    if(url.pathname==='/api/movies/director-choices')return json(res,200,await directorReview.choices(arg.id,items));
    if(url.pathname==='/api/movies/director-links'){
@@ -340,6 +346,7 @@ const server=http.createServer(async(req,res)=>{
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
   assets['/director-links.js']='director-links.js';
+  assets['/director-filmography.js']='director-filmography.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';

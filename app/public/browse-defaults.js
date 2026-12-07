@@ -9,16 +9,17 @@ export function readBrowseDefaults(record){
  const fallback=validPair(record)?record:{status:'unwatched',sort:'oldest'};
  const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key])?record.views[key]:fallback)]));
  // The flat fields keep already-open older clients working.
- return {...views.titles,views,showSingleMovieDirectors:record?.showSingleMovieDirectors===true};
+ return {...views.titles,views,showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true};
 }
 export function updateBrowseDefaults(stored,patch){
  const invalid=()=>{throw new TypeError('Choose a valid view, watched status and sort order.');};
  if(!patch||typeof patch!=='object'||Array.isArray(patch))invalid();
  if(patch.showSingleMovieDirectors!==undefined&&typeof patch.showSingleMovieDirectors!=='boolean')throw new TypeError('Choose whether to show directors with one movie.');
- const current=readBrowseDefaults(stored),showSingleMovieDirectors=patch.showSingleMovieDirectors??current.showSingleMovieDirectors;
+ if(patch.showMissingDirectorMovies!==undefined&&typeof patch.showMissingDirectorMovies!=='boolean')throw new TypeError('Choose whether to show movies missing from your library.');
+ const current=readBrowseDefaults(stored),options={showSingleMovieDirectors:patch.showSingleMovieDirectors??current.showSingleMovieDirectors,showMissingDirectorMovies:patch.showMissingDirectorMovies??current.showMissingDirectorMovies};
  if(!Object.hasOwn(patch,'views')){
   if(!validPair(patch))invalid();
-  if(!stored?.views)return {...pair(patch),showSingleMovieDirectors};
+  if(!stored?.views)return {...pair(patch),...options};
   current.views.titles=pair(patch);
  }else{
   if(!patch.views||typeof patch.views!=='object'||Array.isArray(patch.views))invalid();
@@ -27,5 +28,5 @@ export function updateBrowseDefaults(stored,patch){
    current.views[key]=pair(value);
   }
  }
- return {views:current.views,showSingleMovieDirectors};
+ return {views:current.views,...options};
 }

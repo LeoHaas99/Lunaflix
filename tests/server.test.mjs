@@ -46,17 +46,19 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     assert.ok(!r.ok);
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
-      const allViews=({status,sort,showSingleMovieDirectors})=>({status,sort,showSingleMovieDirectors,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
+      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false})=>({status,sort,showSingleMovieDirectors,showMissingDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
       const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
       const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
       assert.deepEqual(library.browseDefaults,allViews(defaults));
       const friend=(await (await post('profiles/create','main',{name:'Second viewer'})).json()).profile.id;
-      const a={status:'',sort:'newest',showSingleMovieDirectors:true},b={status:'watched',sort:'title',showSingleMovieDirectors:false};
+      const a={status:'',sort:'newest',showSingleMovieDirectors:true,showMissingDirectorMovies:true},b={status:'watched',sort:'title',showSingleMovieDirectors:false};
       assert.deepEqual(await (await post('browse-defaults','main',a)).json(),allViews(a));
       assert.deepEqual(await read(friend),allViews(defaults));
       assert.deepEqual(await (await post('browse-defaults','main',{status:a.status,sort:a.sort})).json(),allViews(a),'an older client preserves the director setting');
       assert.deepEqual(await (await post('browse-defaults',friend,b)).json(),allViews(b));
       const expected=allViews(a);
+      assert.equal((await post('browse-defaults','main',{views:{},showMissingDirectorMovies:'true'})).status,400);
+      assert.equal((await post('directors/filmography','main',{shelf:'Unknown shelf'})).status,400);
       const changes={directors:{status:'watched',sort:'oldest'},series:{status:'unwatched',sort:'title'}};
       Object.assign(expected.views,changes);
       assert.deepEqual(await (await post('browse-defaults','main',{views:changes})).json(),expected);
