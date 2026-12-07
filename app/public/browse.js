@@ -1,3 +1,4 @@
+import {dateLabel} from './release-dates.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.collections||[g?.collection]).filter(n=>n&&n!=='Unsorted').join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -48,7 +49,7 @@ function paintFeature(film,groups,library,progressFor,detail){
  $('#featureKicker').textContent=p?(p.nextUp?'Up next in your series':'In progress'):'From your library';
  const title=film?.title||'Your library';
  $('#featureTitle').textContent=title;$('#featureTitle').title=title;
- const meta=film?.kind==='series'?(p?'Season '+(p.file.season??'–')+' · Episode '+(p.file.episode??'–')+(p.file.episodeTitle?' · '+p.file.episodeTitle:''):'Series · '+film.files.length+' episodes'):[film?.year,directorNames(film)].filter(Boolean).join(' · ');
+ const meta=film?.kind==='series'?(p?'Season '+(p.file.season??'–')+' · Episode '+(p.file.episode??'–')+(p.file.episodeTitle?' · '+p.file.episodeTitle:''):'Series · '+film.files.length+' episodes'):[dateLabel(film,art),directorNames(film)].filter(Boolean).join(' · ');
  $('#featureMeta').textContent=[meta,p&&!p.nextUp?Math.ceil((p.duration-p.position)/60)+' min left':''].filter(Boolean).join(' · ');
  $('#featureOverview').textContent=film?(art.overview||''):'Your films and series will appear here after your first scan.';
  btn.hidden=!film;$('#surprise').hidden=!groups.some(g=>g.kind==='movie');
@@ -63,7 +64,7 @@ let section='',titles=new Map(),catalogue=null,home=null,currentId='';
 function drawPreview(g){
  const art=catalogue.artwork?.[g.id]||{},img=$('#previewImage');
  $('#previewTitle').textContent=g.title;$('#previewTitle').title=g.title;
- const meta=g.kind==='movie'?(section==='collections'?['Movie',g.year]:[g.year,directorNames(g)||'Film']):['Series',g.files.length+' episodes'];
+ const meta=g.kind==='movie'?(section==='collections'?['Movie',dateLabel(g,art)]:[dateLabel(g,art),directorNames(g)||'Film']):['Series',g.files.length+' episodes'];
  $('#previewMeta').textContent=meta.filter(Boolean).join(' · ');
  $('#previewBlurb').textContent=art.overview||'';
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}

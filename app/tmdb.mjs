@@ -3,7 +3,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {validReleaseDate} from './public/release-dates.js';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const releaseDate=(r,media)=>validReleaseDate(media==='movie'?r.release_date:r.first_air_date);
+const hasMatch=m=>m?.status==='matched'&&Number.isSafeInteger(m.tmdbId)&&m.tmdbId>0;
+const needsDate=(m,retry)=>m.releaseDate===null?retry:!validReleaseDate(m.releaseDate);
 export function normalized(title){return title.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/['’]/g,'').replace(/\bepisode\s+[ivx]+\b/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 export function queryTitle(item){let title=item.title.replace(/\s*\(.+$/,'').replace(/\s*[–—].*$/,'').replace(/\s+[\u3040-\u30ff\u3400-\u9fff].*$/,'').trim();const aliases={'Always Sunny':"It's Always Sunny in Philadelphia"};return aliases[title]||title;}
 export function chooseMatch(item,results){
@@ -22,8 +26,62 @@ export class Artwork {
  async saveToken(value){if(this.job.running)throw Error('Wait for the current cover download to finish.');const token=value.trim().replace(/^Bearer\s+/i,'');if(token.length<20||token.length>8000||/\s/.test(token))throw Error('Paste the complete API Read Access Token.');await this.api('configuration',{},token);const encrypted=await vault('protect',token);this.put('tmdbCredential',encrypted);this.secret=token;}
  async removeToken(){if(this.job.running)throw Error('Wait for cover downloads to finish.');this.put('tmdbCredential',null);this.secret=null;}
  async search(groupId,query){const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');const media=item.kind==='movie'?'movie':'tv';let results;const direct=String(query).trim().match(/^(?:https:\/\/(?:www\.)?themoviedb\.org\/(movie|tv)\/)?(\d+)(?:-[^/?#]*)?\/?$/);if(direct){if(direct[1]&&direct[1]!==media)throw Error('Choose a '+media+' match for this title.');results=[await this.api(media+'/'+direct[2])];}else{if(typeof query!=='string'||!query.trim()||query.length>250)throw Error('Enter a title or TMDB link.');results=(await this.api('search/'+media,{query:query.trim(),language:'en-US',include_adult:'false'})).results||[];}return Promise.all(results.slice(0,12).map(async r=>({id:r.id,title:r.title||r.name,year:(r.release_date||r.first_air_date||'').slice(0,4),overview:r.overview||'',poster:await this.image(r.poster_path,'poster',media+'-'+r.id)})));}
- async select(groupId,tmdbId){const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');if(!Number.isSafeInteger(tmdbId)||tmdbId<1)throw Error('Invalid TMDB ID.');const media=item.kind==='movie'?'movie':'tv';const r=await this.api(media+'/'+tmdbId,{language:'en-US'});const poster=await this.image(r.poster_path,'poster',media+'-'+r.id),backdrop=await this.image(r.backdrop_path,'backdrop',media+'-'+r.id);this.metadata[groupId]={status:'matched',manual:true,tmdbId:r.id,media,poster,backdrop,overview:r.overview||'',title:r.title||r.name,url:`https://www.themoviedb.org/${media}/${r.id}`};this.put('artwork',this.metadata);return this.metadata[groupId];}
+ async select(groupId,tmdbId){
+  const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');
+  if(!Number.isSafeInteger(tmdbId)||tmdbId<1)throw Error('Invalid TMDB ID.');
+  const media=item.kind==='movie'?'movie':'tv',r=await this.api(media+'/'+tmdbId,{language:'en-US'});
+  if(r.id!==tmdbId)throw Error('TMDB returned a different title. Please retry.');
+  this.metadata[groupId]={...await this.matchedRecord(r,media),manual:true};this.put('artwork',this.metadata);return this.metadata[groupId];
+ }
+ async matchedRecord(r,media){
+  const key=media+'-'+r.id,poster=await this.image(r.poster_path,'poster',key),backdrop=await this.image(r.backdrop_path,'backdrop',key);
+  return {status:'matched',tmdbId:r.id,media,releaseDate:releaseDate(r,media),poster,backdrop,overview:r.overview||'',title:r.title||r.name,url:`https://www.themoviedb.org/${media}/${r.id}`};
+ }
  async image(imagePath,kind,id){if(!imagePath||!/^\/[a-zA-Z0-9_-]+\.(jpg|png)$/.test(imagePath))return null;const filename=`${id}-${kind}${path.extname(imagePath)}`,file=path.join(this.data,'artwork',filename);if(fs.existsSync(file))return '/artwork/'+filename;let response;try{response=await this.fetch('https://image.tmdb.org/t/p/'+(kind==='poster'?'w500':'w780')+imagePath,{signal:AbortSignal.timeout(25000)});}catch{throw Error('An artwork download failed. Retry missing covers.');}if(!response.ok||!response.headers.get('content-type')?.startsWith('image/'))throw Error('An artwork download failed. Retry missing covers.');const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>8000000)throw Error('Artwork image was too large.');await fsp.writeFile(file+'.tmp',bytes);await fsp.rename(file+'.tmp',file);return '/artwork/'+filename;}
  start(retry=false){if(this.job.running)return;this.job={running:true,done:0,total:0,error:''};this.ready=this.run(retry).catch(e=>{this.job.error=e.message;}).finally(()=>{this.job.running=false;});}
- async run(retry){await this.credential();const unique=[...new Map(this.items().map(i=>[i.groupId,i])).values()];const queue=unique.filter(i=>!this.metadata[i.groupId]?.manual&&(!this.metadata[i.groupId]||this.metadata[i.groupId].status==='error'||(retry&&!this.metadata[i.groupId].poster)));this.job.total=queue.length;let failures=0;for(const item of queue){try{const media=item.kind==='movie'?'movie':'tv';const query={query:queryTitle(item),language:'en-US',include_adult:'false'};if(media==='movie'&&item.year)query.year=item.year;let results=(await this.api('search/'+media,query)).results||[];let match=chooseMatch(item,results);if(!match&&query.year){delete query.year;results=(await this.api('search/'+media,query)).results||[];match=chooseMatch(item,results);}if(this.metadata[item.groupId]?.manual){this.job.done++;continue;}if(!match){this.metadata[item.groupId]={status:'unmatched'};}else{const poster=await this.image(match.poster_path,'poster',media+'-'+match.id);const backdrop=await this.image(match.backdrop_path,'backdrop',media+'-'+match.id);if(this.metadata[item.groupId]?.manual){this.job.done++;continue;}this.metadata[item.groupId]={status:'matched',tmdbId:match.id,media,poster,backdrop,overview:match.overview||'',title:match.title||match.name,url:`https://www.themoviedb.org/${media}/${match.id}`};}this.put('artwork',this.metadata);failures=0;}catch(e){if(this.metadata[item.groupId]?.manual){this.job.done++;continue;}this.metadata[item.groupId]={status:'error'};this.put('artwork',this.metadata);this.job.error=e.message;if(++failures>=3)throw e;}this.job.done++;await sleep(180);}}
+ async findMatch(item){
+  const media=item.kind==='movie'?'movie':'tv',query={query:queryTitle(item),language:'en-US',include_adult:'false'};
+  if(media==='movie'&&item.year)query.year=item.year;
+  let match=chooseMatch(item,(await this.api('search/'+media,query)).results||[]);
+  if(!match&&query.year){delete query.year;match=chooseMatch(item,(await this.api('search/'+media,query)).results||[]);}
+  return match?this.matchedRecord(match,media):{status:'unmatched'};
+ }
+ async refreshMatch(item,prior,retry){
+  const media=prior.media||(item.kind==='movie'?'movie':'tv'),r=await this.api(media+'/'+prior.tmdbId,{language:'en-US'});
+  if(r.id!==prior.tmdbId)throw Error('TMDB returned a different title. Please retry.');
+  const next={...prior,releaseDate:releaseDate(r,media)||validReleaseDate(prior.releaseDate)};
+  if(retry&&!prior.manual&&!prior.poster){
+   const key=media+'-'+r.id;
+   next.poster=await this.image(r.poster_path,'poster',key);
+   if(!prior.backdrop)next.backdrop=await this.image(r.backdrop_path,'backdrop',key);
+  }
+  return next;
+ }
+ async run(retry){
+  await this.credential();
+  const unseen=[],cached=[];
+  for(const item of new Map(this.items().map(i=>[i.groupId,i])).values()){
+   const prior=this.metadata[item.groupId];
+   if(hasMatch(prior)){
+    if(needsDate(prior,retry)||(retry&&!prior.manual&&!prior.poster))cached.push({item,prior});
+   }else if(!prior?.manual&&(!prior||prior.status==='error'||(retry&&!prior.poster)))unseen.push({item,prior});
+  }
+  const queue=[...unseen,...cached];this.job.total=queue.length;
+  let failures=0;
+  for(const {item,prior} of queue){
+   const id=item.groupId;
+   try{
+    if(this.metadata[id]!==prior)continue;
+    const next=hasMatch(prior)?await this.refreshMatch(item,prior,retry):await this.findMatch(item);
+    // A manual selection can finish while a background request is in flight.
+    if(this.metadata[id]===prior){this.metadata[id]=next;this.put('artwork',this.metadata);}
+    failures=0;
+   }catch(e){
+    if(this.metadata[id]!==prior)continue;
+    if(!hasMatch(prior)){this.metadata[id]={status:'error'};this.put('artwork',this.metadata);}
+    this.job.error=e.message;if(++failures>=3)throw e;
+   }finally{this.job.done++;}
+   await sleep(180);
+  }
+ }
 }

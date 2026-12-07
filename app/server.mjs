@@ -336,6 +336,7 @@ const server=http.createServer(async(req,res)=>{
 
   assets['/director-links.js']='director-links.js';
   assets['/film-destination.js']='film-destination.js';
+  assets['/release-dates.js']='release-dates.js';
   if(req.method==='GET' && Object.hasOwn(assets,url.pathname)) {
    const ext=path.extname(assets[url.pathname]);res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.png':'image/png','.webmanifest':'application/manifest+json'})[ext]});
    return res.end(await fsp.readFile(path.join(base,'public',assets[url.pathname])));

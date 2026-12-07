@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {Artwork} from '../app/tmdb.mjs';
+import {validReleaseDate,dateLabel,sortCatalogue} from '../app/public/release-dates.js';
+
+test('release dates reject partial and impossible days and display without a time zone shift',()=>{
+ for(const value of [undefined,null,1999,'2024','2024-02','0000-01-01','2023-02-29','2024-04-31','2024-9-1','2024-01-01T21:00:00Z']){
+  assert.equal(validReleaseDate(value),null);
+ }
+ assert.equal(validReleaseDate('2024-02-29'),'2024-02-29');
+ assert.equal(dateLabel({year:'1998'},{releaseDate:'2024-02-29'}),'29 Feb 2024');
+ assert.equal(dateLabel({year:'1998'},{releaseDate:'1998-02-31'}),'1998');
+ assert.equal(dateLabel({}), '');
+});
+
+test('both chronological orders use the release day, with deterministic ties and honest year-only fallbacks',()=>{
+ const group=(id,title,year)=>({id,title,year});
+ const groups=[group('a','Alpha','2022'),group('z','Zulu','2021'),group('b','Bravo',''),group('t','Tango','2022'),group('u','A year only','2022'),group('x','Another year only','2010'),group('n','An undated title','')];
+ const art={a:{releaseDate:'2022-10-07'},z:{releaseDate:'2022-03-15'},b:{releaseDate:'2022-10-07'},t:{releaseDate:'2022-10-01'},u:{releaseDate:'2022-13-01'}};
+ const ids=sort=>sortCatalogue(groups,art,sort).map(g=>g.id);
+ assert.deepEqual(ids('oldest'),['x','z','t','a','b','u','n']);
+ assert.deepEqual(ids('newest'),['a','b','t','z','u','x','n']);
+ assert.deepEqual(ids('title'),groups.slice().sort((a,b)=>a.title.localeCompare(b.title)).map(g=>g.id));
+ assert.deepEqual(sortCatalogue([group('z','Same',''),group('a','Same','')],{},'newest').map(g=>g.id),['a','z']);
+});
+
+const item=(groupId,kind='movie')=>({groupId,kind,title:groupId,year:'2021'});
+const matched=(id,other={})=>({status:'matched',tmdbId:id,media:'movie',poster:'/kept.jpg',overview:'Kept',...other});
+async function fixture(t,items,metadata,reply){
+ const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'lunaflix-release-'));
+ t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+ const store={artwork:structuredClone(metadata)},calls=[];
+ const art=new Artwork(tmp,(k,d)=>store[k]??d,(k,v)=>store[k]=v,()=>items,async url=>{
+  const route=new URL(url).pathname;calls.push(route);return reply(route);
+ });
+ art.secret='synthetic';
+ const sync=async(retry=false)=>{art.start(retry);await art.ready;};
+ return {art,store,calls,sync};
+}
+test('existing movies and shows get dates from their saved IDs without searching or replacing artwork',async t=>{
+ const prev={film:matched(12,{manual:true,backdrop:'/custom.jpg'}),show:matched(15,{media:'tv'}),missing:matched(16)};
+ const {art,calls,sync}=await fixture(t,[item('film'),item('show','series'),item('missing'),item('film')],prev,route=>{
+  const id=Number(route.split('/').at(-1));
+  return Response.json({id,release_date:id===12?'2021-12-03':'',first_air_date:'2020-01-27',poster_path:'/remote.jpg'});
+ });
+ await sync();assert.deepEqual(calls,['/3/movie/12','/3/tv/15','/3/movie/16']);
+ assert.deepEqual(art.metadata.film,{...prev.film,releaseDate:'2021-12-03'});assert.deepEqual(art.metadata.show,{...prev.show,releaseDate:'2020-01-27'});
+ assert.deepEqual(art.metadata.missing,{...prev.missing,releaseDate:null});
+ await sync();assert.equal(calls.length,3);await sync(true);assert.deepEqual(calls.slice(3),['/3/movie/16']);
+});
+test('a failed date lookup retains the original match and retries on the next sync',async t=>{
+ let online=false;
+ const prior=matched(4,{manual:true});
+ const {art,calls,sync}=await fixture(t,[item('f')],{f:prior},()=>online?Response.json({id:4,release_date:'1999-05-21'}):new Response('',{status:503}));
+ await sync();assert.ok(art.job.error);assert.deepEqual(art.metadata.f,prior);
+ online=true;await sync();assert.equal(art.job.error,'');assert.deepEqual(art.metadata.f,{...prior,releaseDate:'1999-05-21'});assert.equal(calls.length,2);
+});
+test('a newer manual match wins against an in-flight lookup for the former match',async t=>{
+ let release,started;const inFlight=new Promise(r=>started=r),resume=new Promise(r=>release=r);
+ const {art,sync}=await fixture(t,[item('f')],{f:matched(11)},async route=>{
+  if(route==='/3/movie/11'){started();await resume;return Response.json({id:11,release_date:'2001-01-01'});}
+  return Response.json({id:24,title:'Correct film',release_date:'2021-05-09'});
+ });
+ const task=sync();await inFlight;await art.select('f',24);release();await task;
+ assert.equal(art.metadata.f.manual,true);assert.equal(art.metadata.f.tmdbId,24);assert.equal(art.metadata.f.releaseDate,'2021-05-09');
+});

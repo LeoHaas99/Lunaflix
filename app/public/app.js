@@ -7,6 +7,7 @@ import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {filmDestination} from './film-destination.js';
 import {continueFor} from './continue.js';
+import {dateLabel,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleName} from './subtitles.js';
 import {createAppearance} from './theme.js';
 const appearance=createAppearance(post);
@@ -24,7 +25,16 @@ const hue=s=>[...s].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4000);}
 async function post(route,body={}){const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j;}
 function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>library.states[f.id]?.watched ?? false);}
-function poster(g){const art=library.artwork?.[g.id];return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">`:`<span class="year">${esc(g.year||'SERIES')}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`}${watched(g)?'<span class="tick">✓</span>':''}</div>`;}
+function poster(g){
+ const art=library.artwork?.[g.id];
+ const mark=watched(g)?(g.kind==='movie'?'<span class="watched-ribbon" aria-hidden="true">Watched</span>':'<span class="tick">✓</span>'):'';
+ return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">`:`<span class="year">${esc(g.year||(g.kind==='movie'?'FILM':'SERIES'))}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`}${mark}</div>`;
+}
+function detailDate(g){
+ const art=library.artwork?.[g.id],date=validReleaseDate(art?.releaseDate);
+ if(!date)return g.year?esc(g.year)+' · ':'';
+ return (g.kind==='series'?'First aired ':'Released ')+`<time datetime="${date}">${esc(dateLabel(g,art))}</time> · `;
+}
 async function load(){library=await(await fetch('/api/library',{headers:viewerHeaders()})).json();for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);appearance.load(library.appearance);const map=new Map();for(const f of library.items){if(!map.has(f.groupId))map.set(f.groupId,{id:f.groupId,title:f.title,year:f.year,kind:f.kind,files:[],collection:fileCollection(f),collections:[]});const group=map.get(f.groupId);group.files.push(f);if(!group.collections.includes(fileCollection(f)))group.collections.push(fileCollection(f));}groups=includeLinkedDirectors([...map.values()],library.directorLinks);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();refreshStorage();if(library.scanning)setTimeout(load,1000);}
 function collections(){
  const field=$('#collection'), saved=field.value;
@@ -36,11 +46,11 @@ function filtered(){
  const q=$('#search').value.trim().toLocaleLowerCase(),home=view==='home',mixed=view==='collections';
  const col=home||mixed?'':$('#collection').value,status=home?'':$('#status').value;
  const members=mixed?new Set(openCollection()?.members||[]):null;
- return groups.filter(g=>(home?!!progressFor(g):mixed?members.has(g.id):g.kind===view)
+ const list=groups.filter(g=>(home?!!progressFor(g):mixed?members.has(g.id):g.kind===view)
   &&(!q||[g.title,g.year,...(mixed?[]:g.collections)].join(' ').toLocaleLowerCase().includes(q))
   &&(!col||g.collections.includes(col))&&(!status||(status==='watched')===watched(g))
-  &&(home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster))
- .sort((a,b)=>home?progressFor(a).rank-progressFor(b).rank:$('#sort').value==='newest'?Number(b.year)-Number(a.year)||a.title.localeCompare(b.title):$('#sort').value==='oldest'?Number(a.year)-Number(b.year)||a.title.localeCompare(b.title):a.title.localeCompare(b.title));
+  &&(home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
+ return home?list.sort((a,b)=>progressFor(a).rank-progressFor(b).rank):sortCatalogue(list,library.artwork,$('#sort').value);
 }
 const browse=connectBrowse(()=>library&&render(),post);
 const countLabel=(n,noun)=>`${n} ${noun}${n===1?'':'s'}`;
@@ -88,8 +98,9 @@ function render(){
    showPageHeading(movie?'Movies':mixed?'Collections':'Series',countLabel(list.length,'title'),record?.name||(folderMode?folder:''));
   }
   $('#grid').innerHTML=list.map(g=>{
-   const meta=mixed?(g.kind==='movie'?['Movie',g.year].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[g.year,...g.collections].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
-   return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
+   const date=dateLabel(g,library.artwork?.[g.id]);
+   const meta=mixed?(g.kind==='movie'?['Movie',date].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[date,...g.collections].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
+   return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}${g.kind==='movie'&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
   }).join('');
   if(home)renderContinuePages(list);
   $('#empty').hidden=!!list.length;
@@ -208,7 +219,7 @@ function detail(id){
  const firstFile=ordered[0],p=progressFor(g),openOptions=same&&content.querySelector('.title-options')?.open;
  content.dataset.group=id;content.dataset.viewer=library.profile.id;
  const rows=g.kind==='series'?seasonList(g,ordered):ordered.map(f=>fileRow(g,f)).join('');
- $('#detailContent').innerHTML=`${library.artwork?.[g.id]?.backdrop?`<img class="detail-backdrop" src="${esc(library.artwork[g.id].backdrop)}" alt="">`:''}<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.kind==='movie'?g.collections.join(' · '):g.collection)}</div><h2>${esc(g.title)}</h2><p class="muted">${esc(g.year)} ${g.kind==='movie'?'· '+g.files.length+' available version'+(g.files.length>1?'s':''):g.files.length+' episodes'} ${library.online[g.kind]?'':'· Drive disconnected'}</p><div class="actions">${p?`<button class="primary play" data-id="${p.file.id}">▶ ${p.nextUp?'Play next episode':'Continue'}</button>`:`<button class="primary play" data-id="${firstFile.id}">▶ ${g.kind==='series'?'Play first episode':'Play movie'}</button>`}<button id="toggleWatched" class="secondary">${watched(g)?'✓ Watched':'Mark watched'}</button></div><details class="title-options"${openOptions?' open':''}><summary id="titleMoreOptions">More options</summary><div>${progressFor(g)&&!progressFor(g).nextUp?`<button class="secondary" id="resetProgress">${g.kind==='series'?'Reset this episode’s position':'Reset playback position'}</button>`:''}${g.kind==='movie'?'<button class="secondary" id="moveMovie">Move to folder</button><button class="secondary" id="editDirectors">Edit directors</button>':''}<button class="secondary" id="titleCollection">Add to collection</button>${letterboxdLink(g)}<button id="fixMatch" class="secondary">Fix cover match</button></div></details><p class="muted">${esc(library.artwork?.[g.id]?.overview || '')}</p></div></div>${rows}`;
+ $('#detailContent').innerHTML=`${library.artwork?.[g.id]?.backdrop?`<img class="detail-backdrop" src="${esc(library.artwork[g.id].backdrop)}" alt="">`:''}<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.kind==='movie'?g.collections.join(' · '):g.collection)}</div><h2>${esc(g.title)}</h2><p class="muted">${detailDate(g)}${g.kind==='movie'?g.files.length+' available version'+(g.files.length>1?'s':''):g.files.length+' episodes'} ${library.online[g.kind]?'':'· Drive disconnected'}</p><div class="actions">${p?`<button class="primary play" data-id="${p.file.id}">▶ ${p.nextUp?'Play next episode':'Continue'}</button>`:`<button class="primary play" data-id="${firstFile.id}">▶ ${g.kind==='series'?'Play first episode':'Play movie'}</button>`}<button id="toggleWatched" class="secondary">${watched(g)?'✓ Watched':'Mark watched'}</button></div><details class="title-options"${openOptions?' open':''}><summary id="titleMoreOptions">More options</summary><div>${progressFor(g)&&!progressFor(g).nextUp?`<button class="secondary" id="resetProgress">${g.kind==='series'?'Reset this episode’s position':'Reset playback position'}</button>`:''}${g.kind==='movie'?'<button class="secondary" id="moveMovie">Move to folder</button><button class="secondary" id="editDirectors">Edit directors</button>':''}<button class="secondary" id="titleCollection">Add to collection</button>${letterboxdLink(g)}<button id="fixMatch" class="secondary">Fix cover match</button></div></details><p class="muted">${esc(library.artwork?.[g.id]?.overview || '')}</p></div></div>${rows}`;
  if(!dialog.open){dialog.showModal();return;}
  if(menuKey!=null)openSeasonMenu(document.getElementById('season-more-'+menuKey),false);
  if(focusKey!=null){
@@ -275,8 +286,8 @@ document.addEventListener('click',e=>{
 });
 try{token=(await(await fetch('/api/session')).json()).token;await resolveViewer();await load();}catch(e){$('#notice').textContent='Could not reach the local library. Restart Lunaflix. '+e.message;}
 
-function showArtworkStatus(){const s=library.artworkStatus||{};const summary=s.running?'Downloading covers: '+s.done+' / '+s.total:s.configured?s.matched+' covers cached'+(s.unmatched?' · '+s.unmatched+' titles need a closer match':''):'Not connected';$('#tmdbStatus').textContent=tmdbFormError||summary+(s.error?' · '+s.error:'');$('#artworkProgress').textContent=s.running?summary:s.error||'';$('#retryCovers').disabled=!s.configured||s.running;$('#removeTmdb').disabled=!s.configured||s.running;$('#connectTmdb').disabled=!!s.running||tmdbConnecting;$('#tmdbToken').placeholder=s.configured?'Token saved securely — paste only to replace':'Paste your token here';}
-$('#tmdbForm').onsubmit=async e=>{e.preventDefault();const b=$('#connectTmdb');tmdbConnecting=true;tmdbFormError='';b.disabled=true;b.textContent='Connecting…';try{await post('tmdb/token',{token:$('#tmdbToken').value});$('#tmdbToken').value='';await load();toast('Connected. Covers are downloading automatically.');}catch(e){tmdbFormError=e.message;$('#tmdbStatus').textContent=e.message;}finally{tmdbConnecting=false;b.textContent='Connect & download covers';b.disabled=!!library?.artworkStatus?.running;}};
+function showArtworkStatus(){const s=library.artworkStatus||{};const summary=s.running?'Updating TMDB details · '+s.done+' / '+s.total:s.configured?s.matched+' covers cached'+(s.unmatched?' · '+s.unmatched+' titles need a closer match':''):'Not connected';$('#tmdbStatus').textContent=tmdbFormError||summary+(s.error?' · '+s.error:'');$('#artworkProgress').textContent=s.running?summary:s.error||'';$('#retryCovers').disabled=!s.configured||s.running;$('#removeTmdb').disabled=!s.configured||s.running;$('#connectTmdb').disabled=!!s.running||tmdbConnecting;$('#tmdbToken').placeholder=s.configured?'Token saved securely — paste only to replace':'Paste your token here';}
+$('#tmdbForm').onsubmit=async e=>{e.preventDefault();const b=$('#connectTmdb');tmdbConnecting=true;tmdbFormError='';b.disabled=true;b.textContent='Connecting…';try{await post('tmdb/token',{token:$('#tmdbToken').value});$('#tmdbToken').value='';await load();toast('Connected. Covers and release dates will update automatically.');}catch(e){tmdbFormError=e.message;$('#tmdbStatus').textContent=e.message;}finally{tmdbConnecting=false;b.textContent='Connect to TMDB';b.disabled=!!library?.artworkStatus?.running;}};
 $('#retryCovers').onclick=async()=>{try{await post('tmdb/sync');await load();}catch(e){toast(e.message);}};
 $('#removeTmdb').onclick=async()=>{try{await post('tmdb/remove');$('#tmdbToken').value='';await load();toast('Disconnected. Cached covers remain available.');}catch(e){toast(e.message);}};
 let artworkPollBusy=false;
