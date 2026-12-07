@@ -91,7 +91,7 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 .poster .watched-ribbon {
  position:absolute; z-index:2; top:1.5em; right:-2.5em; width:10em; height:2em;
  display:grid; place-items:center; transform:rotate(45deg); pointer-events:none;
- background:rgba(239,212,164,.65); color:#191713; box-shadow:0 1px 3px #0003;
+ background:color-mix(in srgb,var(--accent) 65%,transparent); color:var(--on-accent); box-shadow:0 1px 3px #0003;
  font:750 clamp(10px,.65vw,14px)/1.15 system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase;
 }
 @media (max-width: 940px) { main > header { flex-wrap: wrap; height: auto; padding: 14px 0; gap: 6px; } main > header .search { min-width: 120px; flex: 1 1 160px; } }
