@@ -29,11 +29,11 @@ const hue=s=>[...s].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4000);}
 async function post(route,body={}){const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j;}
 function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>library.states[f.id]?.watched ?? false);}
-function poster(g,availability=''){
+function poster(g,showMissingLabel=false){
  const art=g.art||library.artwork?.[g.id];
  const mark=!g.missing&&watched(g)?(g.kind==='movie'?'<span class="watched-eye" aria-hidden="true"><svg class="icon" focusable="false"><use href="/icons.svg#eye"></use></svg></span>':'<span class="tick">✓</span>'):'';
  const placeholder=`<span class="year">${esc(yearLabel(g,art)||(g.kind==='movie'?'FILM':'SERIES'))}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.missing?'TMDB':g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`;
- const label=availability?`<span class="availability ${g.missing?'unowned':'owned'}" aria-hidden="true">${availability}</span>`:'';
+ const label=showMissingLabel&&g.missing?'<span class="availability" aria-hidden="true">Not in library</span>':'';
  return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">${g.missing?`<template>${placeholder}</template>`:''}`:placeholder}${mark}${label}</div>`;
 }
 document.addEventListener('error',e=>{
@@ -130,10 +130,10 @@ function render(){
    showPageHeading(movie?'Movies':mixed?'Collections':'Series',count,record?.name||(folderMode?folder:''));
   }
   $('#grid').innerHTML=list.map(g=>{
-   if(g.missing)return `<button class="card missing-movie" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, not in library">${poster(g,'Not in library')}<h3>${esc(g.title)}</h3><p>${esc([g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
+   if(g.missing)return `<button class="card missing-movie" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, not in library">${poster(g,true)}<h3>${esc(g.title)}</h3><p>${esc([g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
    const year=yearLabel(g,library.artwork?.[g.id]);
    const meta=mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
-   return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}${missingCount?', in library':''}${g.kind==='movie'&&watched(g)?', watched':''}">${poster(g,missingCount?'In library':'')}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
+   return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}${g.kind==='movie'&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
   }).join('');
   if(home)renderContinuePages(list);
   $('#empty').hidden=!!list.length;

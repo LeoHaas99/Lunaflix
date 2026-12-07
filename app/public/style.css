@@ -95,17 +95,14 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
  background:color-mix(in srgb,var(--on-accent) 92%,transparent); box-shadow:0 1px 3px #0004;
 }
 .watched-eye .icon {width:1em; height:1em; stroke-width:2.1}
-.card.missing-movie .poster {background:#20252c;border-color:#565d67}
-.card.missing-movie .cover {filter:grayscale(1);opacity:.55}
-.card.missing-movie:is(:hover,:focus-visible) .cover {opacity:.73}
-.card.missing-movie .poster :is(.poster-title,.year,.stamp) {color:#a9acb2}
+.card.missing-movie .cover {opacity:.82}
+.card.missing-movie:is(:hover,:focus-visible) .cover {opacity:1}
 .poster .availability {
  position:absolute;z-index:2;top:.55em;left:.55em;padding:.3em .64em;border-radius:4px;
  font-size:clamp(11px,calc(var(--meta,14px) * .91),28px);font-weight:650;line-height:1.2;
  letter-spacing:.01em;text-shadow:none;pointer-events:none;box-shadow:0 1px 5px #0008;
+ color:#fff;background:#242831;border:1px dashed #ccd0d8;
 }
-.availability.unowned {color:#fff;background:#242831;border:1px dashed #ccd0d8}
-.availability.owned {color:var(--on-accent);background:var(--accent);border:1px solid var(--accent)}
 #filmographyStatus {color:var(--muted);font-size:var(--meta);margin:.4em 0}
 #catalogueToolbar .layout-bar {flex-wrap:wrap}
 .filter-checks {display:grid;gap:.28em}
