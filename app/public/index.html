@@ -34,13 +34,13 @@
     <div id="continueControls" hidden aria-label="Continue watching pages"><button id="continuePrev" class="secondary" aria-label="Previous titles">←</button><span id="continuePage" aria-live="polite"></span><button id="continueNext" class="secondary" aria-label="Next titles">→</button></div>
    </div>
    <div id="catalogueToolbar" role="toolbar" aria-label="Catalogue views and filters" hidden>
-    <div class="layout-bar" hidden><div id="movieLayouts" role="group" aria-label="Movie view"><button data-layout="movies" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="/icons.svg#film"></use></svg>Titles</button><button data-layout="folders" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#folder"></use></svg>Directors</button></div><button id="folderBack" class="secondary" hidden>← All directors</button></div>
+    <div class="layout-bar" hidden><div id="movieLayouts" role="group" aria-label="Movie view"><button data-layout="movies" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="/icons.svg#film"></use></svg>Titles</button><button data-layout="folders" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#folder"></use></svg>Directors</button></div><button id="folderBack" class="secondary" hidden>← All directors</button><button type="button" id="refreshFilmography" class="header-button" aria-label="Refresh director filmography from TMDB" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 8a7.5 7.5 0 0 1 12.8-2L20 9M4 15l1.7 3A7.5 7.5 0 0 0 18.5 16"/></svg>Refresh</button></div>
     <div id="collectionActions" hidden><button type="button" id="allCollections" class="secondary" hidden>← All collections</button><button type="button" id="newCollection" class="header-button" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"></use></svg>New collection</button><button type="button" id="editOpenCollection" class="header-button" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg>Edit collection</button></div>
     <span class="catalogue-hint" aria-hidden="true"><span class="hint-cards"><kbd>Back</kbd> View controls</span><span class="hint-controls"><kbd>← →</kbd> Browse controls <kbd>OK</kbd> Select</span><span class="hint-header"><kbd>↓</kbd> View controls</span></span>
     <div class="filters" hidden><input id="status" type="hidden" value="unwatched"><div class="watch-switch" role="group" aria-label="Watched status"><button type="button" data-status="" aria-pressed="false">All</button><button type="button" data-status="unwatched" aria-pressed="true">Unwatched</button><button type="button" data-status="watched" aria-pressed="false">Watched</button></div><button id="showFilters" class="header-button" aria-haspopup="dialog" aria-controls="filterDialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#filter"></use></svg><span>Filters</span><small id="filterCount" hidden></small></button></div>
    </div>
    <div id="notice" role="status"></div><div id="artworkProgress" role="status" class="muted"></div>
-   <div id="filmographyStatus" hidden><span role="status"></span> <button type="button" id="retryFilmography" class="secondary" hidden>Retry</button></div>
+   <div id="filmographyStatus" role="status" hidden></div>
    <div id="catalogueScroll" role="region" aria-labelledby="heading" tabindex="-1">
     <div id="gridViewport"><div id="grid" class="grid"></div></div><div id="empty" hidden>No titles here yet.</div>
     <div id="topActions" hidden><button type="button" id="backToTop" class="secondary" aria-keyshortcuts="Home PageUp"><span aria-hidden="true">↑</span> Back to top <kbd>CH+ / Home</kbd></button></div>
@@ -50,8 +50,21 @@
  </div>
 </main>
 <dialog id="filterDialog" class="panel-dialog" aria-labelledby="filterHeading"><button class="close" aria-label="Close filters">×</button><h2 id="filterHeading">Filters &amp; sort</h2>
- <div class="panel-fields"><label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label><label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label><label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label><label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label></div>
- <label class="missing-filter" id="missingDirectorField" hidden><input type="checkbox" id="missingDirectorMovies"> Show movies missing from my library</label>
+ <div class="panel-fields">
+  <label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label>
+  <label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
+  <div class="filter-checks">
+   <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
+   <label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label>
+   <label class="missing-filter" id="missingDirectorField" hidden><input type="checkbox" id="missingDirectorMovies"> Show movies missing from my library</label>
+   <div class="discovery-options" id="discoveryOptions" hidden>
+    <label>Missing titles to show<select id="directorDiscoveryScope" aria-describedby="discoveryScopeHint"><option value="features">Feature films</option><option value="all">All directing credits</option></select></label>
+    <small class="muted" id="discoveryScopeHint">Feature films exclude shorts, TV movies and short-film collections.</small>
+    <label class="missing-filter"><input type="checkbox" id="hideUnreleasedDirectorMovies" aria-describedby="discoveryReleaseHint" checked> Hide unreleased movies</label>
+    <small class="muted" id="discoveryReleaseHint">Also hides movies without a release date.</small>
+   </div>
+  </div>
+ </div>
  <div class="actions"><button id="doneFilters" class="primary">Done</button><button id="clearFilters" class="secondary">Reset filters</button></div></dialog>
 <dialog id="toolsDialog" class="panel-dialog" aria-labelledby="toolsHeading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2>
  <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia">Import from Downloads</button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
@@ -80,10 +93,16 @@
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>
     <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
    </div>
-   <div id="browseDirectorOption" hidden><label class="check"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
-   <small class="muted">Also includes these names in the movie title grid’s director filter.</small>
-   <label class="check"><input type="checkbox" name="showMissingDirectorMovies"> Show movies missing from my library</label>
-   <small class="muted">On a director’s shelf, show their other TMDB movies with dimmed covers.</small></div>
+   <div id="browseDirectorOption" class="panel-fields filter-checks" hidden>
+    <label class="missing-filter"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
+    <label class="missing-filter"><input type="checkbox" name="showMissingDirectorMovies"> Show movies missing from my library</label>
+    <div class="discovery-options" id="defaultDiscoveryOptions" hidden>
+     <label>Missing titles to show<select name="directorDiscoveryScope" aria-describedby="defaultScopeHint"><option value="features">Feature films</option><option value="all">All directing credits</option></select></label>
+     <small class="muted" id="defaultScopeHint">Feature films exclude shorts, TV movies and short-film collections. This only filters missing titles.</small>
+     <label class="missing-filter"><input type="checkbox" name="hideUnreleasedDirectorMovies" aria-describedby="defaultReleaseHint" checked> Hide unreleased movies</label>
+     <small class="muted" id="defaultReleaseHint">Also hides movies without a release date.</small>
+    </div>
+   </div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>
    <p class="muted" id="browseDefaultsMessage" role="status"></p>
   </form>

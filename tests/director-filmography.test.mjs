@@ -67,11 +67,77 @@ test('discovery is idle while off and ignores abandoned requests and old ownersh
  assert.equal(view.movie('tmdb-missing:52').year,'2026');assert.equal(view.movie('tmdb-missing:51'),undefined);
  view.open('B',{...library,items:[item('n','New','2026')]});assert.equal(calls.length,3);
  view.open(null,library);pending[2].no(Error('offline'));await tick();assert.equal(draws,1);
- const c=view.open('C',library);pending[3].no(Error('offline'));await tick();assert.equal(c.error,'offline');view.retry();assert.equal(view.movie('tmdb-missing:52'),undefined);
+ const c=view.open('C',library);pending[3].no(Error('offline'));await tick();assert.equal(c.error,'offline');view.refresh();assert.equal(view.movie('tmdb-missing:52'),undefined);
 });
 test('the title button builds the requested encoded query and omits unknown years',()=>{
  assert.equal(filmSearchURL('Primetime','2026'),'https://thepiratebay.org/search.php?q=Primetime+2026&all=on&search=Pirate+Search&page=0&orderby=');
  for(const [title,year] of [['Café & Co. #2','1995'],['4+1?',null]]){
   const url=new URL(filmSearchURL(title,year));assert.equal(url.searchParams.get('q'),[title,year].filter(Boolean).join(' '));assert.equal(url.origin,'https://thepiratebay.org');
  }
+});
+test('feature filtering checks individual missing movies and shares cached details across scopes and refreshes',async()=>{
+ const {get,put,art,directors,files}=fixture();put('directorPeople',{101:[{id:1,name:'Director'}]});
+ const entries=[[101,'Owned feature'],[12,'A Short Film About Love'],[13,'Quay'],[14,'Television special'],[15,'Cinema16: British Short Films'],[16,'Cinema 16: European Short Films (U.S. Edition)'],[17,'Volume II'],[18,'Dramatic anthology'],[19,'Unknown runtime'],[21,'A TV movie'],[22,'A misleading runtime'],[23,'Digital feature'],[24,'Exactly forty minutes'],[25,'Promotional video'],[26,'Documentary feature']];
+ const meta={12:{runtime:41},13:{runtime:8},14:{dates:[6]},19:{runtime:null},21:{genres:[{id:10770}]},22:{keywords:['short film']},23:{dates:[4,6]},24:{runtime:40},25:{video:true},26:{genres:[{id:99}]}};
+ let now=1000,added=false,offline=false,creditCalls=0;const details=[];
+ art.api=async(route,q)=>{
+  if(route==='person/1/movie_credits'){creditCalls++;return {crew:[...entries,...(added?[[20,'New feature']]:[])].map(([id,title])=>({id,title,job:'Director',overview:id===17?'A collection of short films by ten different directors.':''}))};}
+  const id=Number(route.split('/')[1]);assert.equal(route,'movie/'+id);assert.equal(q.append_to_response,'keywords,release_dates');details.push(id);if(offline)throw Error('offline details');
+  const m=meta[id]||{};return {id,runtime:90,genres:[],status:'Released',...m,keywords:{keywords:(m.keywords||[]).map(name=>({name}))},release_dates:{results:[{release_dates:(m.dates||[]).map(type=>({type}))}]}};
+ };
+ const service=new DirectorFilmography(get,put,art,directors,()=>now),shelf=(scope,refresh=false)=>service.shelf('Director',()=>files,{scope,refresh});
+ const all=await shelf('all');assert.equal(all.movies.length,entries.length-1);assert.deepEqual(details,[]);
+ const features=await shelf('features');assert.deepEqual(features.movies.map(f=>f.tmdbId),[12,18,23,26]);
+ assert.ok(![101,15,16,17].some(id=>details.includes(id)),'owned films and clearly identified short compilations need no detail lookup');
+ const n=details.length;assert.equal(new Set(details).size,n);assert.deepEqual(await shelf('features'),features);assert.equal(creditCalls,1);assert.equal(details.length,n);
+ now+=1000;added=true;const [fresh,again]=await Promise.all([shelf('features',true),shelf('features',true)]);assert.deepEqual(fresh,again);assert.equal(creditCalls,2);
+ assert.equal(details.length,n*2+1);assert.equal(fresh.checkedAt,now);assert.deepEqual(fresh.movies.map(f=>f.tmdbId),[12,18,23,26,20]);
+ now+=1000;offline=true;const stale=await shelf('features',true);assert.equal(stale.stale,true);assert.equal(stale.unverified,0);assert.equal(stale.checkedAt,fresh.checkedAt);assert.deepEqual(stale.movies,fresh.movies);
+ assert.equal(get('directorMovieType.13').feature,false);assert.equal(get('directorMovieType.12').feature,true);
+});
+test('hide unreleased uses the local calendar date and known release status independently of feature length',async()=>{
+ const {get,put,art,directors,files}=fixture();put('directorPeople',{101:[{id:1,name:'Director'}]});
+ const entries=[[1,'Yesterday','2026-12-06'],[2,'Today','2026-12-07'],[3,'Tomorrow','2026-12-08'],[4,'Date unknown',''],[5,'Still filming','2020-04-04'],[6,'Released short','1980-01-01'],[7,'No production status','1999-09-03'],[101,'Owned upcoming','2099-01-01']];
+ const hits=[];let now=new Date(2026,11,7,23,59).getTime();
+ art.api=async(route)=>{if(route.includes('movie_credits'))return {crew:entries.map(([id,title,release_date])=>({id,title,release_date,job:'Director'}))};
+  const id=Number(route.split('/')[1]);hits.push(id);
+  return {id,genres:[],runtime:id===6?10:90,status:id===5?'In Production':id===7?null:'Released'};};
+ const service=new DirectorFilmography(get,put,art,directors,()=>now),ids=async(scope,releasedOnly)=>(await service.shelf('Director',()=>files,{scope,releasedOnly})).movies.map(f=>f.tmdbId);
+ assert.deepEqual(await ids('all',true),[1,2,6,7]);assert.deepEqual([...hits].sort(),[1,2,5,6,7]);
+ assert.deepEqual(await ids('features',true),[1,2,7]);assert.equal(hits.length,5);
+ assert.deepEqual(await ids('all',false),[1,2,3,4,5,6,7]);assert.equal(hits.length,5);
+ assert.deepEqual(await ids('features',false),[1,2,3,4,5,7]);assert.equal(hits.length,7);
+ now+=120000;assert.deepEqual(await ids('all',true),[1,2,3,6,7]);assert.equal(hits.length,7);
+});
+test('one unavailable detail leaves verified suggestions usable and is retried on a later request',async()=>{
+ const {get,put,art,directors,files}=fixture();put('directorPeople',{101:[{id:1,name:'Director'}]});let unavailable=true;
+ const now=new Date(2026,11,7,12).getTime();put('directorFilmography.1',{saved:now,films:Array.from({length:7},(_,i)=>film(i+1,'Title '+i,'2020-01-01'))});
+ art.api=async route=>{const id=Number(route.split('/')[1]);if(id===1&&unavailable)throw Error('unavailable');return {id,runtime:65,genres:[],status:'Released'}};
+ const service=new DirectorFilmography(get,put,art,directors,()=>now),shelf=()=>service.shelf('Director',()=>files,{scope:'features',releasedOnly:true});
+ const first=await shelf();assert.equal(first.movies.length,6);assert.equal(first.unverified,1);assert.equal(get('directorMovieType.1'),undefined);
+ unavailable=false;const again=await shelf();assert.equal(again.unverified,0);assert.equal(again.movies.length,7);
+});
+test('unavailable feature metadata never passes all credits through as feature films',async()=>{
+ const {get,put,art,directors,files}=fixture();put('directorPeople',{101:[{id:1,name:'Director'}]});
+ put('directorFilmography.1',{saved:10,films:[film(1,'Could be a short',null)]});
+ const s=new DirectorFilmography(get,put,art,directors,()=>1000);
+ await assert.rejects(s.shelf('Director',()=>files,{scope:'features'}),/offline/);
+ assert.equal((await s.shelf('Director',()=>files,{scope:'all'})).movies.length,1);
+});
+test('manual refresh keeps the open shelf usable, coalesces clicks and cannot overwrite a later scope',async()=>{
+ const calls=[],pending=[],lib={profile:{id:'p'},items:[],artwork:{}};
+ const ui=createFilmography((s,opts)=>{calls.push([s,opts]);return new Promise((yes,no)=>pending.push({yes,no}));},()=>{});
+ const response=(...movies)=>({movies:movies.map(id=>film(id,'Movie '+id,null)),director:'A',checkedAt:123,stale:false});
+ ui.refresh();ui.open(null,lib);assert.equal(calls.length,0);
+ const state=ui.open('A',lib,'features');pending[0].yes(response(1));await tick();
+ ui.refresh();ui.refresh();assert.equal(calls.length,2);assert.deepEqual(calls[1],['A',{scope:'features',releasedOnly:true,refresh:true}]);
+ assert.ok(state.refreshing);assert.ok(ui.movie('tmdb-missing:1'));pending[1].yes(response(1,2));await tick();assert.equal(state.notice,'Found 1 new movie.');
+ ui.refresh();pending[2].yes(response(1,2));await tick();assert.match(state.notice,/No new/);
+ ui.refresh();pending[3].no(Error('offline'));await tick();assert.equal(state.error,'offline');assert.ok(ui.movie('tmdb-missing:2'));
+ ui.refresh();const all=ui.open('A',lib,'all');pending[5].yes(response(3));await tick();pending[4].yes(response(9));await tick();
+ assert.equal(all.movies.length,1);assert.ok(ui.movie('tmdb-missing:3'));assert.equal(ui.movie('tmdb-missing:9'),undefined);
+ const future=ui.open('A',lib,'all',false);assert.equal(calls[6][1].releasedOnly,false);
+ pending[6].yes(response(3,4));await tick();assert.equal(future.movies.length,2);
+ ui.refresh();pending[7].yes({...response(3),unverified:1});await tick();assert.equal(future.unverified,1);assert.equal(future.notice,'');
+ ui.open(null,lib);ui.refresh();assert.equal(calls.length,8);
 });

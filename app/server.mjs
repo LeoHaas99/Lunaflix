@@ -201,7 +201,9 @@ const server=http.createServer(async(req,res)=>{
     put('directorIgnored',[]);return json(res,200,{ok:true});
    }
    if(url.pathname==='/api/directors/filmography'){
-    try{return json(res,200,await filmographies.shelf(arg?.shelf,()=>items));}
+    const {scope='all',refresh=false,releasedOnly=false}=arg||{};
+    if(!['all','features'].includes(scope)||typeof refresh!=='boolean'||typeof releasedOnly!=='boolean')return json(res,400,{error:'Choose a valid filmography filter and refresh option.'});
+    try{return json(res,200,await filmographies.shelf(arg?.shelf,()=>items,{scope,refresh,releasedOnly}));}
     catch(e){return json(res,e instanceof DirectorShelfError?400:502,{error:e.message});}
    }
    if(url.pathname==='/api/movies/director-choices')return json(res,200,await directorReview.choices(arg.id,items));
