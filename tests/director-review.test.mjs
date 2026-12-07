@@ -9,11 +9,11 @@ const metadata=Object.fromEntries(Object.entries(matches).map(([k,tmdbId])=>[k,{
 const director=(id,name)=>({id,name,job:'Director'});const credits={1:[director(1,'Ada Lane'),director(1,'Ada Lane'),director(2,'Ben Reed')],2:[director(1,'Ada Lane')],3:[director(2,'Ben Reed')],4:[director(3,'Solo'),{id:1,name:'Ada Lane',job:'Writer'}],8:[director(3,'Solo')],9:[director(9,'Same Name')],10:[director(10,'Same Name')],11:[director(3,'Solo')],12:[director(11,'CON')]};
 const calls=new Map();let offline=false;const art={metadata,async api(url){let id=Number(url.split('/')[1]);calls.set(id,(calls.get(id)||0)+1);await sleep(5);if(offline)throw Error('TMDB is offline');return {crew:credits[id]||[]}}};
 const review=new DirectorReview(get,put,art),read=()=>list;put('directorIgnored',['ignored']);put('directorCache',{11:['Solo']});
-let state=await review.preview(read);assert.equal(calls.size,0);assert.equal(state.eligible,10);assert.equal(state.unmatched,1);assert.equal(state.groups.length,0);
+let state=await review.preview(read);assert.equal(calls.size,0);assert.equal(state.eligible,10);assert.equal(state.unmatched,1);assert.deepEqual(state.groups.map(g=>g.name),['Solo'],'cached solo credit is immediately available for filing');
 await Promise.all([review.preview(read,['a','b','alias']),review.preview(read,['alias','c','solo','nest'])]);assert.equal(calls.get(1),1);assert.equal(calls.has(5),false);
-state=await review.preview(read,['same1','same2','bad','ignored']);assert.deepEqual(state.groups.map(g=>g.name),['Ada Lane','Ben Reed','Solo']);assert.equal(calls.has(8),false);
+state=await review.preview(read,['same1','same2','bad','ignored']);assert.deepEqual(state.groups.map(g=>g.name),['Ada Lane','Ben Reed','CON','Same Name','Same Name','Solo']);assert.equal(calls.has(8),false);
 const ada=state.groups[0];assert.deepEqual(ada.movies.map(m=>m.title),['Alpha','Another version','Bravo']);assert.equal(ada.count,2);
-assert.equal(state.groups[1].count,2);assert.equal(state.groups.some(g=>g.name==='Same Name'),false);
+assert.equal(state.groups[1].count,2);assert.deepEqual(state.groups.filter(g=>g.name==='Same Name').map(g=>g.folder).sort(),['Same Name (TMDB 10)','Same Name (TMDB 9)']);
 offline=true;state=await review.preview(read,['legacy']);assert.equal(state.failed,1);assert.match(state.error,/offline/);assert.equal(state.groups.at(-1).name,'Solo');assert.ok(state.pending.includes('legacy'));
 offline=false;await review.preview(read,['legacy']);state=await review.preview(read);assert.equal(state.pending.length,0);
 list=list.filter(f=>f.groupId!=='b');state=await review.preview(read);assert.equal(state.groups.find(g=>g.name==='Ada Lane')?.count,1,'one co-directed movie qualifies and its versions count once');

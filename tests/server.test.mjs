@@ -45,16 +45,17 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
-      const defaults={status:'unwatched',sort:'oldest'};
+      const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
       const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
       const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
       assert.deepEqual(library.browseDefaults,defaults);
       const friend=(await (await post('profiles/create','main',{name:'Second viewer'})).json()).profile.id;
-      const a={status:'',sort:'newest'},b={status:'watched',sort:'title'};
+      const a={status:'',sort:'newest',showSingleMovieDirectors:true},b={status:'watched',sort:'title',showSingleMovieDirectors:false};
       assert.deepEqual(await (await post('browse-defaults','main',a)).json(),a);
       assert.deepEqual(await read(friend),defaults);
+      assert.deepEqual(await (await post('browse-defaults','main',{status:a.status,sort:a.sort})).json(),a,'an older client preserves the director setting');
       assert.deepEqual(await (await post('browse-defaults',friend,b)).json(),b);
-      for(const invalid of [null,{}, {status:'any',sort:'title'},{status:'watched',sort:'random'}]){
+      for(const invalid of [null,{}, {status:'any',sort:'title'},{status:'watched',sort:'random'},{...a,showSingleMovieDirectors:'false'}]){
         assert.equal((await post('browse-defaults','main',invalid)).status,400);
       }
       child.kill();await done;await start();

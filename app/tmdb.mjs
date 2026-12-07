@@ -83,5 +83,6 @@ export class Artwork {
    }finally{this.job.done++;}
    await sleep(180);
   }
+  if(this.syncDirectors)await this.syncDirectors(this.items(),retry,n=>this.job.total+=n,()=>this.job.done++);
  }
 }

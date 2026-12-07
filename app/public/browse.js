@@ -1,21 +1,21 @@
 import {yearLabel} from './release-dates.js';
 const $=s=>document.querySelector(s);
-const directorNames=g=>(g?.collections||[g?.collection]).filter(n=>n&&n!=='Unsorted').join(' · ');
+const directorNames=g=>(g?.directors||[]).join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
 export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
- const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage');
- let saved={status:status.value,sort:sort.value},loadedProfile=null,saving=false;
+ const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
+ let saved={status:status.value,sort:sort.value,showSingleMovieDirectors:false},loadedProfile=null,saving=false;
  function setStatus(value){
   status.value=value;
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.status===value));
  }
- function applyDefaults(){setStatus(saved.status);sort.value=saved.sort;}
+ function applyDefaults(){setStatus(saved.status);sort.value=saved.sort;single.checked=!!saved.showSingleMovieDirectors;}
  for(const button of buttons)button.onclick=()=>{setStatus(button.dataset.status);redraw();};
  form.onsubmit=async e=>{
   e.preventDefault();if(saving)return;
-  const next={status:fields.status.value,sort:fields.sort.value};
+  const next={status:fields.status.value,sort:fields.sort.value,showSingleMovieDirectors:fields.showSingleMovieDirectors.checked};
   saving=true;for(const control of fields)control.disabled=true;message.textContent='Saving…';
   try{
    saved=await post('browse-defaults',next);applyDefaults();redraw();
@@ -38,8 +38,9 @@ export function connectBrowse(redraw,post){
    if(profileId===loadedProfile||!defaults)return;
    loadedProfile=profileId;saved=defaults;applyDefaults();
   },
-  open(){if(saving)return;fields.status.value=saved.status;fields.sort.value=saved.sort;message.textContent='';},
-  get defaultSort(){return saved.sort;}
+  open(){if(saving)return;fields.status.value=saved.status;fields.sort.value=saved.sort;fields.showSingleMovieDirectors.checked=!!saved.showSingleMovieDirectors;message.textContent='';},
+  get defaultSort(){return saved.sort;},
+  get defaultShowSingles(){return !!saved.showSingleMovieDirectors;}
  };
 }
 function paintFeature(film,groups,library,progressFor,detail){
@@ -64,7 +65,7 @@ let section='',titles=new Map(),catalogue=null,home=null,currentId='';
 function drawPreview(g){
  const art=catalogue.artwork?.[g.id]||{},img=$('#previewImage');
  $('#previewTitle').textContent=g.title;$('#previewTitle').title=g.title;
- const meta=g.kind==='movie'?(section==='collections'?['Movie',yearLabel(g,art)]:[yearLabel(g,art),directorNames(g)||'Film']):['Series',g.files.length+' episodes'];
+ const meta=g.kind==='movie'?(section==='collections'?['Movie',yearLabel(g,art),directorNames(g)]:[yearLabel(g,art),directorNames(g)||'Film']):['Series',g.files.length+' episodes'];
  $('#previewMeta').textContent=meta.filter(Boolean).join(' · ');
  $('#previewBlurb').textContent=art.overview||'';
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}

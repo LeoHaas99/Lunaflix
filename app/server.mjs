@@ -38,10 +38,11 @@ const profiles=new Profiles(get,put,items);
 const pictures=new ProfilePictures(get,put);
 const windowStartup=()=>({desktop:true,tv:true,...get('windowStartup',{})});
 const browseDefaultsKey=profile=>'browseDefaults.'+profile.id;
-const browseDefaults=profile=>get(browseDefaultsKey(profile),{status:'unwatched',sort:'oldest'});
+const browseDefaults=profile=>({status:'unwatched',sort:'oldest',showSingleMovieDirectors:false,...get(browseDefaultsKey(profile),{})});
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
+art.syncDirectors=directorReview.syncCatalogue.bind(directorReview);
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
 const playbackClients=new Set();
@@ -119,8 +120,8 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(),customCollections:get('customCollections',[]),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
-  if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status()});
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items),directorRevision:directorReview.revision,customCollections:get('customCollections',[]),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),directorRevision:directorReview.revision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
    res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':'image/jpeg','Cache-Control':'public, max-age=86400'});return fs.createReadStream(file).pipe(res);
@@ -159,7 +160,8 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/browse-defaults'){
     if(!['','unwatched','watched'].includes(arg?.status)||!['title','newest','oldest'].includes(arg?.sort))
      return json(res,400,{error:'Choose a watched status and a sort order.'});
-    const defaults={status:arg.status,sort:arg.sort};put(browseDefaultsKey(viewer()),defaults);
+    if(arg.showSingleMovieDirectors!==undefined&&typeof arg.showSingleMovieDirectors!=='boolean')return json(res,400,{error:'Choose whether to show directors with one movie.'});
+    const defaults={status:arg.status,sort:arg.sort,showSingleMovieDirectors:arg.showSingleMovieDirectors??browseDefaults(viewer()).showSingleMovieDirectors};put(browseDefaultsKey(viewer()),defaults);
     return json(res,200,defaults);
    }
    if(url.pathname==='/api/window-startup'){
@@ -300,7 +302,11 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,suggestion);
    }
    if(url.pathname==='/api/tmdb/search')return json(res,200,{results:await art.search(arg.groupId,arg.query)});
-   if(url.pathname==='/api/tmdb/select')return json(res,200,{artwork:await art.select(arg.groupId,arg.tmdbId)});
+   if(url.pathname==='/api/tmdb/select'){
+    const artwork=await art.select(arg.groupId,arg.tmdbId);
+    if(artwork.media==='movie')directorReview.lookup(artwork.tmdbId).catch(error=>{art.job.error=error.message;});
+    return json(res,200,{artwork});
+   }
    if(url.pathname==='/api/tmdb/token'){if(typeof arg.token!=='string')return json(res,400,{error:'Enter your Read Access Token.'});await art.saveToken(arg.token);art.start(true);return json(res,200,{ok:true});}
    if(url.pathname==='/api/tmdb/remove'){await art.removeToken();return json(res,200,{ok:true});}
    if(url.pathname==='/api/tmdb/sync'){if(!art.status().configured)return json(res,400,{error:'Add your Read Access Token first.'});art.start(true);return json(res,200,{ok:true});}

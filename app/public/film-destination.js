@@ -39,8 +39,8 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
   const coDirected = credited.length > 1;
   const info = document.createElement('small');
   if (coDirected) info.textContent = 'Co-directed by ' + credited.map(d => d.name).join(' and ') + '. Choose where to keep the file.';
-  else if (credited.length) info.textContent = 'Directed by ' + credited[0].name + (suggested ? '.' : '. Choose a folder or keep Unsorted.');
-  else info.textContent = suggestion.directorNote || 'Choose a folder or keep Unsorted.';
+  else if (credited.length) info.textContent = 'Directed by ' + credited[0].name + (suggested ? '.' : '. Choose a folder or keep the file in the library root.');
+  else info.textContent = suggestion.directorNote || 'Choose a folder or keep the file in the library root.';
 
   const label = document.createElement('label'), select = document.createElement('select');
   label.append('Destination folder', select);
@@ -50,7 +50,7 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
     const prompt = new Option('Choose a destination…', '');
     prompt.disabled = true; select.add(prompt); select.required = true;
   }
-  select.add(new Option('Unsorted (film library root)', 'root'));
+  select.add(new Option('Movie library root', 'root'));
   const group = title => {const el = document.createElement('optgroup'); el.label = title; select.append(el); return el;};
   const choices = credited.filter(d => d.folder);
   if (choices.length) {

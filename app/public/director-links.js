@@ -4,17 +4,36 @@ const fold=s=>s.trim().normalize('NFC').toLowerCase();
 
 // Merge memberships at the title level. Playback, editions, subtitles and watched history
 // still use the original file and title IDs.
-export function includeLinkedDirectors(groups,links={}){
+export function includeLinkedDirectors(groups,links={},credits={}){
  const physical=new Set();
- for(const g of groups)if(g.kind==='movie')for(const folder of g.collections)physical.add(folder);
+ const named=n=>n&&!['loose movies','unsorted','unsortiert'].includes(fold(n));
+ for(const g of groups)if(g.kind==='movie')for(const folder of g.collections.filter(named))physical.add(folder);
  const resolve=directorFolderLookup(physical);
+ const canonical=directorFolderLookup(Object.values(credits).flat().map(d=>d.shelf));
  for(const g of groups){
   if(g.kind!=='movie')continue;
-  for(const name of links[g.id]||[]){
-   const shelf=resolve(name)||name;if(!g.collections.some(n=>fold(n)===fold(shelf)))g.collections.push(shelf);
+  const folders=g.collections.filter(named),extra=links[g.id]||[],cast=credits[g.id]||[];
+  if(cast.length){
+   const explicit=Object.hasOwn(links,g.id),selected=new Set([...folders,...extra].map(n=>fold(resolve(n)||n)));
+   g.directors=[...new Set(cast.map(d=>d.name))];
+   g.collections=[...new Set(cast.filter(d=>!explicit||selected.has(fold(resolve(d.shelf)||d.shelf))).map(d=>d.shelf))];
+  }else{
+   g.collections=[...new Set([...folders,...extra.filter(named)].map(n=>{const name=resolve(n)||n;return canonical(name)||name;}))];
+   g.directors=[...g.collections];
   }
  }
  return groups;
+}
+
+// Several files or library entries for the same TMDB film count as one movie.
+export function directorCounts(groups,artwork={}){
+ const films=new Map();
+ for(const g of groups){
+  if(g.kind!=='movie')continue;
+  const art=artwork[g.id],key=art?.tmdbId&&art.media!=='tv'?'tmdb:'+art.tmdbId:'title:'+g.id;
+  for(const name of g.collections){if(!films.has(name))films.set(name,new Set());films.get(name).add(key);}
+ }
+ return new Map([...films].map(([name,ids])=>[name,ids.size]));
 }
 
 export function connectDirectorChoices(){
@@ -34,7 +53,7 @@ export function connectDirectorChoices(){
   $('#directorChoiceTitle').textContent=title;
   $('#directorChoiceKicker').textContent=moving?'File with a director':'Edit directors';
   $('#directorChoicePathLabel').textContent=moving?'Move file to':'File location';
-  $('#directorChoicePath').textContent=moving?'Filme / '+(folder||'Unsorted'):primary.length?primary.map(f=>'Filme / '+f).join(' · '):'Filme (Unsorted)';
+  $('#directorChoicePath').textContent=moving?'Filme'+(folder?' / '+folder:''):primary.length?primary.map(f=>'Filme / '+f).join(' · '):'Movie library root';
   $('#directorChoiceSave').textContent=moving?'Move movie':'Save changes';
   $('#directorChoiceSave').disabled=!options.tmdbId||(!moving&&!others.length);
   $('#directorChoiceInfo').textContent=others.length?'Checked directors will also show this movie in Lunaflix. They all open the same file.':!options.tmdbId?'Match this movie on TMDB to see its directors.':'There are no additional credited directors to select.';
@@ -42,7 +61,7 @@ export function connectDirectorChoices(){
   for(const d of others){
    const line=document.createElement('label'),check=document.createElement('input'),name=document.createElement('span');
    line.className='director-link-row';check.type='checkbox';check.value=d.key;
-   check.checked=options.selected.includes(d.key)||(moving&&(!options.reviewed||from.has(shelf(d))));
+   check.checked=!options.reviewed||options.selected.includes(d.key)||(moving&&from.has(shelf(d)));
    name.textContent=d.name;line.append(check,name);rows.append(line);
   }
   form.dataset.tmdb=String(options.tmdbId??'');

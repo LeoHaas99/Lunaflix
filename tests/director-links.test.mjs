@@ -8,7 +8,7 @@ const files=[{kind:'movie',groupId:'f1',title:'Fixture Film',relative:'A.mkv'},{
 const art={metadata:{f1:{tmdbId:105,media:'movie'},f2:{tmdbId:106,media:'movie'}},api(){throw Error('Unexpected network lookup')}};
 put('directorPeople',{105:[first,second,third],106:[{id:80,name:'A Solo Director'}]});
 const review=new DirectorReview(get,put,art);
-const list=await review.preview(()=>files);assert.equal(list.groups.length,3);assert.ok(list.groups.every(g=>g.count===1&&g.movies[0].directors.length===3));assert.ok(!list.groups.some(g=>g.name==='A Solo Director'));
+const list=await review.preview(()=>files);assert.equal(list.groups.length,4);assert.ok(list.groups.every(g=>g.count===1));assert.equal(list.groups.filter(g=>g.movies[0].directors.length===3).length,3);assert.ok(list.groups.some(g=>g.name==='A Solo Director'));
 const opt=await review.choices('f1',files);assert.deepEqual(opt.directors.map(d=>d.name),[first.name,second.name,third.name]);assert.deepEqual(opt.folders,[]);
 const keys=opt.directors.slice(1).map(p=>p.key);
 await assert.rejects(review.prepare('f1',{tmdbId:999,selected:keys},files),/match changed/);
@@ -36,4 +36,4 @@ for(let n=0;n<35;n++){
  const filtered=sample(false,[titles[0],titles.at(-2),titles.at(-1)]);assert.deepEqual(filtered.map(p=>p.src),['p-a']);
 }
 assert.ok(sets.size>4);assert.equal(posterOnly.size,3);assert.deepEqual(titles.map(t=>t.id),ids);
-console.log('Passed one-film / three-director choices, solo exclusion, approved links across reloads, opt-out, rematch protection, shared file identity, and stable randomized artwork across 35 visits.');
+console.log('Passed one-film / three-director choices, solo filing, approved links across reloads, opt-out, rematch protection, shared file identity, and stable randomized artwork across 35 visits.');

@@ -36,7 +36,7 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc}){
  const tones=[212,156,34,262,192,14,326,223];
  const seed=[...name].reduce((n,ch)=>(Math.imul(n,31)+ch.codePointAt(0))>>>0,0);
  const images=pictures.map(p=>`<span class="shelf-frame" data-shape="${p.still?'wide':'tall'}"><img data-shelf-image src="${esc(p.src)}"${p.still&&p.poster&&p.poster!==p.src?` data-fallback="${esc(p.poster)}"`:''} loading="lazy" decoding="async" alt=""></span>`).join('');
- const type=collection?'collection':name==='Unsorted'?'':'director',key=collection?'data-collection-id':'data-folder';
+ const type=collection?'collection':'director',key=collection?'data-collection-id':'data-folder';
  return `<button type="button" class="folder-card${collection?' collection-card':''}" ${key}="${esc(id)}" aria-label="Open ${type?type+' ':''}${esc(name)}, ${esc(summary)}">
   <span class="shelf-art" data-art="${treatment}" data-count="${pictures.length}" style="--shelf-hue:${tones[seed%tones.length]}" aria-hidden="true">
    <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'folder'}"></use></svg></span>
@@ -44,8 +44,9 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc}){
  </button>`;
 }
 
-export function folderCard(name,movies,artwork,esc){
- return shelfCard({id:name,name,summary:`${movies.length} ${movies.length===1?'movie':'movies'}`,titles:movies,artwork,esc});
+export function folderCard(name,movies,artwork,esc,total=movies.length){
+ const visible=new Set(movies.map(g=>artwork?.[g.id]?.tmdbId||g.id)).size;
+ return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:movies,artwork,esc});
 }
 
 export function bindShelfArtwork(grid){

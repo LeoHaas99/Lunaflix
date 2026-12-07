@@ -26,12 +26,12 @@ export function connectDirectorReview({post,prepareDirectorMove,refresh,configur
  function summary(){
   const gs=preview.groups,ids=new Set(gs.flatMap(g=>g.movies.map(m=>m.tmdbId)));
   if(gs.length)return many(gs.length,'director')+' · '+many(ids.size,'distinct movie')+'.';
-  return preview.pending.length?'No suggestions in the available credits yet.':preview.eligible?'No shared directors or co-directed films among the remaining unsorted movies.':'No unsorted movies left to review.';
+  return preview.pending.length?'No suggestions in the available credits yet.':preview.eligible?'No director folders to suggest for the remaining loose files.':'No loose movies left to file.';
  }
  async function start(){
   const turn=++generation;preview=null;decisions=new Map();scanning=true;
   if(!dialog.open)dialog.showModal();
-  list.innerHTML='';note.textContent='';retry.hidden=true;status.textContent='Checking unsorted movies…';controls();
+  list.innerHTML='';note.textContent='';retry.hidden=true;status.textContent='Checking loose movie files…';controls();
   let problem='';
   try{
    if(writing)await writing.catch(()=>{});if(!current(turn))return;

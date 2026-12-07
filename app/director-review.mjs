@@ -56,8 +56,6 @@ export function groupDirectorMovies(movies,people,legacy){
  const ready=[];
  for(const {key,name,folder,rows} of groups.values()){
   const movies=[...rows.values()],count=new Set(movies.map(m=>m.tmdbId)).size;
-  // The minimum applies to solo work. Every credited director of a collaboration is a valid filing choice.
-  if(count<2&&!movies.some(m=>m.directors.length>1))continue;
   movies.sort((a,b)=>order.compare(a.title,b.title)||Number(a.year||0)-Number(b.year||0)||a.id.localeCompare(b.id));
   ready.push({key,name,folder,count,movies});
  }
@@ -65,9 +63,9 @@ export function groupDirectorMovies(movies,people,legacy){
  return {groups:ready,eligible:movies.length,unmatched:movies.filter(m=>!m.tmdbId).length,matched:matched.size,pending:[...pending.values()]};
 }
 export class DirectorReview {
- constructor(get,put,art){this.get=get;this.put=put;this.art=art;this.inflight=new Map();}
- async lookup(id){
-  const cached=this.get('directorPeople',{})[id];if(Array.isArray(cached))return cached;
+ constructor(get,put,art){this.get=get;this.put=put;this.art=art;this.inflight=new Map();this.revision=0;}
+ async lookup(id,retryEmpty=false){
+  const cached=this.get('directorPeople',{})[id];if(Array.isArray(cached)&&(cached.length||!retryEmpty))return cached;
   if(this.inflight.has(id))return this.inflight.get(id);
   const work=this.art.api('movie/'+id+'/credits').then(result=>{
    if(!Array.isArray(result.crew))throw Error('TMDB returned incomplete credits. Please retry.');
@@ -79,14 +77,41 @@ export class DirectorReview {
    // Other lookups can finish while this request is in flight. Merge into the latest records.
    this.put('directorPeople',{...this.get('directorPeople',{}),[id]:people});
    this.put('directorCache',{...this.get('directorCache',{}),[id]:people.map(p=>p.name)});
+   this.revision++;
    return people;
   }).finally(()=>this.inflight.delete(id));
   this.inflight.set(id,work);return work;
  }
- links(){
+ catalogue(files){
+  const people=this.get('directorPeople',{}),legacy=this.get('directorCache',{}),records=this.get('movieDirectorLinks',{}),byName=new Map();
+  for(const p of Object.values(people).flat()){
+   if(!p.id||!p.name)continue;const key=nameKey(p.name);if(!byName.has(key))byName.set(key,new Set());byName.get(key).add(p.id);
+  }
+  const result={},byFilm=new Map();
+  for(const {kind,groupId} of files){
+   if(kind!=='movie'||Object.hasOwn(result,groupId))continue;
+   const id=matchedId(this.art.metadata[groupId],records[groupId]);if(!id)continue;
+   const cast=people[id]??legacy[id]?.map(name=>({name}));if(!cast)continue;
+   if(!byFilm.has(id))byFilm.set(id,creditChoices(cast,byName).map(d=>({name:d.name,shelf:d.folder||d.name})));
+   result[groupId]=byFilm.get(id);
+  }
+  return result;
+ }
+ async syncCatalogue(files,retry,onTotal,onDone){
+  const people=this.get('directorPeople',{}),legacy=this.get('directorCache',{}),records=this.get('movieDirectorLinks',{});
+  const ids=new Set(files.filter(f=>f.kind==='movie').map(f=>matchedId(this.art.metadata[f.groupId],records[f.groupId])).filter(id=>{
+   const cached=people[id]??legacy[id];return id&&(!Array.isArray(cached)||(retry&&!cached.length));
+  }));
+  onTotal(ids.size);let failures=0,lastError;
+  for(const id of ids){
+   try{await this.lookup(id,retry);failures=0;}catch(error){lastError=error;if(++failures>=3)break;}finally{onDone();}
+  }
+  if(lastError)throw lastError;
+ }
+ links(includeReviewed=false){
   const result={};
   for(const [group,record] of Object.entries(this.get('movieDirectorLinks',{}))){
-   if(record.tmdbId!==matchedId(this.art.metadata[group],record)||!record.people.length)continue;
+   if(record.tmdbId!==matchedId(this.art.metadata[group],record)||(!includeReviewed&&!record.people.length))continue;
    result[group]=record.people.map(p=>p.folder||p.name);
   }
   return result;
@@ -121,6 +146,7 @@ export class DirectorReview {
   const links=this.get('movieDirectorLinks',{}),previous=links[group];
   if(record.tmdbId!==matchedId(this.art.metadata[group],previous))throw Error('The TMDB match changed. Open the director choices again.');
   this.put('movieDirectorLinks',{...links,[group]:{...record,...(previous?.importMatch&&previous.tmdbId===record.tmdbId?{importMatch:true}:{})}});
+  this.revision++;
  }
  saveImport(group,record){
   const links=this.get('movieDirectorLinks',{}),old=links[group],known=matchedId(this.art.metadata[group],old);
@@ -129,6 +155,7 @@ export class DirectorReview {
   const people=new Map((old?.tmdbId===record.tmdbId?old.people:[]).map(p=>[p.key,p]));
   for(const p of record.people)people.set(p.key,p);
   this.put('movieDirectorLinks',{...links,[group]:{...record,people:[...people.values()]}});
+  this.revision++;
  }
  async preview(readItems,lookup=[]){
   const read=()=>candidates(readItems(),this.art.metadata,this.get('directorIgnored',[]));
