@@ -61,6 +61,11 @@
    <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
    <label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label>
    <div id="collectionDiscoveryFields" hidden>
+    <label class="missing-filter"><input type="checkbox" id="showCollectionTV" aria-controls="collectionTVOptions"> Show TV shows</label>
+    <div class="discovery-options" id="collectionTVOptions" hidden>
+     <label>TV shows to include<select id="collectionTVScope"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
+    </div>
+    <small class="muted">Applies to the whole collection. Your profile remembers this choice.</small>
     <label class="missing-filter"><input type="checkbox" id="missingCollectionMovies" checked> Show titles missing from my library</label>
     <div class="discovery-options" id="collectionDiscoveryOptions">
      <label>Missing movies to show<select id="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
@@ -134,7 +139,7 @@
   <label>Collection type<select id="collectionType"><option value="custom">Custom · handpicked titles</option><option value="linked">Linked actors and studios</option></select></label>
   <section id="collectionSourceFields" aria-labelledby="linkedSourcesHeading" hidden>
    <h3 id="linkedSourcesHeading">Linked actors and studios</h3>
-   <p class="muted">Every link includes movies. Select TV shows for individual actors or studios. A title appears once even if several links match.</p>
+   <p class="muted">A title appears once even if several links match. To include TV shows, open Filters inside the collection.</p>
    <ul id="linkedCollectionSources" class="collection-source-list" aria-label="Linked actors and studios"></ul>
    <div class="collection-source-search">
     <label>Search for<select id="collectionSourceKind"><option value="studio">Studio</option><option value="actor">Actor</option></select></label>

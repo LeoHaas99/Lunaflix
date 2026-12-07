@@ -25,7 +25,7 @@ function creditTitles(rows,tv){
   if(!c)continue;
   const originalTitle=cleanTitle(tv?c.original_name:c.original_title),title=cleanTitle(tv?c.name:c.title)||originalTitle;
   if(!Number.isSafeInteger(c.id)||c.id<1||!title||films.has(c.id))continue;
-  films.set(c.id,{tmdbId:c.id,...(tv?{media:'tv'}:{}),title,originalTitle,releaseDate:validReleaseDate(tv?c.first_air_date:c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
+  films.set(c.id,{tmdbId:c.id,...(tv?{media:'tv',...(Array.isArray(c.genre_ids)?{genreIds:c.genre_ids.filter(Number.isSafeInteger)}:{})}:{}),title,originalTitle,releaseDate:validReleaseDate(tv?c.first_air_date:c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
  }
  return [...films.values()];
 }
