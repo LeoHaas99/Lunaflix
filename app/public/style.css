@@ -88,10 +88,11 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 .import-job-info { font-variant-numeric: tabular-nums; }
 .import-job p { margin: 2px 0; }
 .import-job button { justify-self: start; }
-.poster .watched-ribbon {
- position:absolute; z-index:2; top:1.5em; right:-2.5em; width:10em; height:2em;
- display:grid; place-items:center; transform:rotate(45deg); pointer-events:none;
- background:color-mix(in srgb,var(--accent) 65%,transparent); color:var(--on-accent); box-shadow:0 1px 3px #0003;
- font:750 clamp(10px,.65vw,14px)/1.15 system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase;
+.poster .watched-eye {
+ position:absolute; z-index:2; right:.42em; bottom:.42em; display:grid; place-items:center; pointer-events:none;
+ font-size:clamp(14px,var(--meta,14px),22px); width:1.86em; height:1.64em; border-radius:99px;
+ color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 65%,transparent);
+ background:color-mix(in srgb,var(--on-accent) 92%,transparent); box-shadow:0 1px 3px #0004;
 }
+.watched-eye .icon {width:1em; height:1em; stroke-width:2.1}
 @media (max-width: 940px) { main > header { flex-wrap: wrap; height: auto; padding: 14px 0; gap: 6px; } main > header .search { min-width: 120px; flex: 1 1 160px; } }

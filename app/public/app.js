@@ -27,7 +27,7 @@ async function post(route,body={}){const r=await fetch('/api/'+route,{method:'PO
 function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>library.states[f.id]?.watched ?? false);}
 function poster(g){
  const art=library.artwork?.[g.id];
- const mark=watched(g)?(g.kind==='movie'?'<span class="watched-ribbon" aria-hidden="true">Watched</span>':'<span class="tick">✓</span>'):'';
+ const mark=watched(g)?(g.kind==='movie'?'<span class="watched-eye" aria-hidden="true"><svg class="icon" focusable="false"><use href="/icons.svg#eye"></use></svg></span>':'<span class="tick">✓</span>'):'';
  return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">`:`<span class="year">${esc(g.year||(g.kind==='movie'?'FILM':'SERIES'))}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`}${mark}</div>`;
 }
 function detailDate(g){
