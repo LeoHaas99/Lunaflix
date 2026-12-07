@@ -69,6 +69,24 @@ test('moving or replacing a file transfers saved progress and flags for every vi
 test('names are validated and renaming does not change identity',()=>{
  const x=fixture();assert.throws(()=>x.profiles.add(' guest '));assert.throws(()=>x.profiles.add('   '));x.profiles.rename(x.other,'Living room');assert.equal(x.profiles.get(x.other.id).name,'Living room');
 });
+test('the queued episode survives short exits, including a player exit at zero, and resumes at two minutes',async()=>{
+ const x=fixture(),show={kind:'series',files:items.slice(1,3)},p=x.other;
+ const card=profile=>continueFor(show,x.profiles.view(profile,x.reader.cache).positions);
+ await x.service.ready();await x.service.start(p,items[1]);x.point('ep',1790);await x.close();
+ assert.equal(card(p).file.id,'next');
+ for(const seconds of [0,10,119,120]){
+  await x.service.start(p,items[2]);if(seconds===120)x.reader.cache.next={duration:1800};
+  x.point('next',seconds);await x.close();
+  const result=card(p);assert.equal(result.file.id,'next');assert.equal(!!result.nextUp,seconds<120);
+  assert.equal(result.position,seconds<120?0:seconds);assert.equal(result.rank,p.positions.next.rank);
+  assert.equal(card(x.first),undefined);
+ }
+ await x.service.reset(p,items[2]);assert.equal(card(p),undefined);
+ await x.service.start(p,items[2]);x.point('next',0);await x.close();
+ const restored=new Profiles(x.get,x.put,items);
+ assert.equal(continueFor(show,restored.view(restored.get(p.id),x.reader.cache).positions).nextUp,true);
+ await x.service.reset(p,items[2]);assert.equal(card(p),undefined);
+});
 test('upgrade during playback merges the final legacy position once without changing an explicitly reset title',()=>{
  const x=fixture(),snapshot=(a,b)=>({readable:true,found:true,positions:{f:{position:a,rank:0,duration:6000},ep:{position:b,rank:1,duration:1800}}});
  x.profiles.seed(snapshot(650,300),items,true);

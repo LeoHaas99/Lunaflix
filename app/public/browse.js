@@ -1,4 +1,5 @@
 import {yearLabel} from './release-dates.js';
+import {browseViews,readBrowseDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -6,19 +7,44 @@ export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
- let saved={status:status.value,sort:sort.value,showSingleMovieDirectors:false},loadedProfile=null,saving=false;
+ let saved=readBrowseDefaults(),loadedProfile=null,active=null,saving=false,draft=null,editing='titles';
+ const hints={
+  titles:'Choose how the movie title grid opens.',
+  directors:'Director names stay A–Z. This order applies to the movies inside each director shelf.',
+  series:'Choose how TV shows are listed. Episodes keep their season and episode order.',
+  collections:'Collection names stay A–Z. These defaults apply to the titles inside each collection.'
+ };
  function setStatus(value){
   status.value=value;
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.status===value));
  }
- function applyDefaults(){setStatus(saved.status);sort.value=saved.sort;single.checked=!!saved.showSingleMovieDirectors;}
+ function applyView(){const defaults=saved.views[active||'titles'];setStatus(defaults.status);sort.value=defaults.sort;}
+ function applyDefaults(){applyView();single.checked=saved.showSingleMovieDirectors;}
+ function showEditor(key){
+  editing=key;fields.section.value=key;fields.status.value=draft.views[key].status;fields.sort.value=draft.views[key].sort;
+  fields.showSingleMovieDirectors.checked=draft.showSingleMovieDirectors;
+  $('#browseViewHint').textContent=hints[key];$('#browseDirectorOption').hidden=key!=='directors';
+ }
+ function rememberEditor(){
+  draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
+  draft.showSingleMovieDirectors=fields.showSingleMovieDirectors.checked;
+ }
+ fields.section.onchange=()=>{const selected=fields.section.value;rememberEditor();showEditor(selected);};
  for(const button of buttons)button.onclick=()=>{setStatus(button.dataset.status);redraw();};
  form.onsubmit=async e=>{
-  e.preventDefault();if(saving)return;
-  const next={status:fields.status.value,sort:fields.sort.value,showSingleMovieDirectors:fields.showSingleMovieDirectors.checked};
+  e.preventDefault();if(saving||!draft)return;rememberEditor();
+  const changes={views:{}},profile=loadedProfile;
+  for(const key of browseViews){
+   const a=draft.views[key],b=saved.views[key];if(a.status!==b.status||a.sort!==b.sort)changes.views[key]=a;
+  }
+  if(draft.showSingleMovieDirectors!==saved.showSingleMovieDirectors)changes.showSingleMovieDirectors=draft.showSingleMovieDirectors;
   saving=true;for(const control of fields)control.disabled=true;message.textContent='Saving…';
   try{
-   saved=await post('browse-defaults',next);applyDefaults();redraw();
+   const result=await post('browse-defaults',changes);if(profile!==loadedProfile)return;
+   saved=readBrowseDefaults(result);
+   if(active&&Object.hasOwn(changes.views,active))applyView();
+   if(Object.hasOwn(changes,'showSingleMovieDirectors'))single.checked=saved.showSingleMovieDirectors;
+   draft=structuredClone(saved);showEditor(editing);redraw();
    message.textContent='Browsing defaults saved for this profile.';
   }catch(error){message.textContent=error.message;}
   finally{saving=false;for(const control of fields)control.disabled=false;}
@@ -36,10 +62,12 @@ export function connectBrowse(redraw,post){
   load(profileId,defaults){
    // A scan or playback refresh must preserve temporary filters and unsaved form edits.
    if(profileId===loadedProfile||!defaults)return;
-   loadedProfile=profileId;saved=defaults;applyDefaults();
+   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();
+   draft=structuredClone(saved);showEditor(active||'titles');message.textContent='';
   },
-  open(){if(saving)return;fields.status.value=saved.status;fields.sort.value=saved.sort;fields.showSingleMovieDirectors.checked=!!saved.showSingleMovieDirectors;message.textContent='';},
-  get defaultSort(){return saved.sort;},
+  enter(key){if(active===key)return;active=key;if(active)applyView();},
+  open(){if(saving)return;draft=structuredClone(saved);showEditor(active||'titles');message.textContent='';},
+  get defaultSort(){return saved.views[active||'titles'].sort;},
   get defaultShowSingles(){return !!saved.showSingleMovieDirectors;}
  };
 }
@@ -51,7 +79,8 @@ function paintFeature(film,groups,library,progressFor,detail){
  const title=film?.title||'Your library';
  $('#featureTitle').textContent=title;$('#featureTitle').title=title;
  const meta=film?.kind==='series'?(p?'Season '+(p.file.season??'–')+' · Episode '+(p.file.episode??'–')+(p.file.episodeTitle?' · '+p.file.episodeTitle:''):'Series · '+film.files.length+' episodes'):[yearLabel(film,art),directorNames(film)].filter(Boolean).join(' · ');
- $('#featureMeta').textContent=[meta,p&&!p.nextUp?Math.ceil((p.duration-p.position)/60)+' min left':''].filter(Boolean).join(' · ');
+ const timing=p&&!p.nextUp?(p.duration?Math.ceil((p.duration-p.position)/60)+' min left':Math.floor(p.position/60)+' min in'):'';
+ $('#featureMeta').textContent=[meta,timing].filter(Boolean).join(' · ');
  $('#featureOverview').textContent=film?(art.overview||''):'Your films and series will appear here after your first scan.';
  btn.hidden=!film;$('#surprise').hidden=!groups.some(g=>g.kind==='movie');
  btn.classList.toggle('play',!!p&&!!library.online?.[film?.kind]);

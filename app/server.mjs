@@ -2,6 +2,7 @@ import {PlayerExitMonitor} from './player-exit.mjs';
 import {Profiles} from './profiles.mjs';
 import {ProfilePictures} from './profile-pictures.mjs';
 import {ProfilePlayback} from './profile-playback.mjs';
+import {readBrowseDefaults,updateBrowseDefaults} from './public/browse-defaults.js';
 import {playerRunning} from './watch-confirmations.mjs';
 import {moveMovies} from './moves.mjs';
 import {DirectorReview} from './director-review.mjs';
@@ -38,7 +39,7 @@ const profiles=new Profiles(get,put,items);
 const pictures=new ProfilePictures(get,put);
 const windowStartup=()=>({desktop:true,tv:true,...get('windowStartup',{})});
 const browseDefaultsKey=profile=>'browseDefaults.'+profile.id;
-const browseDefaults=profile=>({status:'unwatched',sort:'oldest',showSingleMovieDirectors:false,...get(browseDefaultsKey(profile),{})});
+const browseDefaults=profile=>readBrowseDefaults(get(browseDefaultsKey(profile),null));
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
@@ -158,11 +159,9 @@ const server=http.createServer(async(req,res)=>{
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    if(url.pathname==='/api/browse-defaults'){
-    if(!['','unwatched','watched'].includes(arg?.status)||!['title','newest','oldest'].includes(arg?.sort))
-     return json(res,400,{error:'Choose a watched status and a sort order.'});
-    if(arg.showSingleMovieDirectors!==undefined&&typeof arg.showSingleMovieDirectors!=='boolean')return json(res,400,{error:'Choose whether to show directors with one movie.'});
-    const defaults={status:arg.status,sort:arg.sort,showSingleMovieDirectors:arg.showSingleMovieDirectors??browseDefaults(viewer()).showSingleMovieDirectors};put(browseDefaultsKey(viewer()),defaults);
-    return json(res,200,defaults);
+    const key=browseDefaultsKey(viewer());let defaults;
+    try{defaults=updateBrowseDefaults(get(key,null),arg);}catch(e){return json(res,400,{error:e.message});}
+    put(key,defaults);return json(res,200,readBrowseDefaults(defaults));
    }
    if(url.pathname==='/api/window-startup'){
     if(!['desktop','tv'].includes(arg.launcher)||typeof arg.fullscreen!=='boolean')return json(res,400,{error:'Choose a launcher and its fullscreen setting.'});
@@ -343,6 +342,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/director-links.js']='director-links.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
+  assets['/browse-defaults.js']='browse-defaults.js';
   if(req.method==='GET' && Object.hasOwn(assets,url.pathname)) {
    const ext=path.extname(assets[url.pathname]);res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.png':'image/png','.webmanifest':'application/manifest+json'})[ext]});
    return res.end(await fsp.readFile(path.join(base,'public',assets[url.pathname])));

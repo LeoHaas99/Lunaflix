@@ -32,7 +32,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
     const png=Buffer.from(await portrait.arrayBuffer());
@@ -46,20 +46,29 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     assert.ok(!r.ok);
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
+      const allViews=({status,sort,showSingleMovieDirectors})=>({status,sort,showSingleMovieDirectors,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
       const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
       const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
-      assert.deepEqual(library.browseDefaults,defaults);
+      assert.deepEqual(library.browseDefaults,allViews(defaults));
       const friend=(await (await post('profiles/create','main',{name:'Second viewer'})).json()).profile.id;
       const a={status:'',sort:'newest',showSingleMovieDirectors:true},b={status:'watched',sort:'title',showSingleMovieDirectors:false};
-      assert.deepEqual(await (await post('browse-defaults','main',a)).json(),a);
-      assert.deepEqual(await read(friend),defaults);
-      assert.deepEqual(await (await post('browse-defaults','main',{status:a.status,sort:a.sort})).json(),a,'an older client preserves the director setting');
-      assert.deepEqual(await (await post('browse-defaults',friend,b)).json(),b);
-      for(const invalid of [null,{}, {status:'any',sort:'title'},{status:'watched',sort:'random'},{...a,showSingleMovieDirectors:'false'}]){
+      assert.deepEqual(await (await post('browse-defaults','main',a)).json(),allViews(a));
+      assert.deepEqual(await read(friend),allViews(defaults));
+      assert.deepEqual(await (await post('browse-defaults','main',{status:a.status,sort:a.sort})).json(),allViews(a),'an older client preserves the director setting');
+      assert.deepEqual(await (await post('browse-defaults',friend,b)).json(),allViews(b));
+      const expected=allViews(a);
+      const changes={directors:{status:'watched',sort:'oldest'},series:{status:'unwatched',sort:'title'}};
+      Object.assign(expected.views,changes);
+      assert.deepEqual(await (await post('browse-defaults','main',{views:changes})).json(),expected);
+      const collection={status:'',sort:'oldest'};expected.views.collections=collection;
+      assert.deepEqual(await (await post('browse-defaults','main',{views:{collections:collection}})).json(),expected);
+      Object.assign(expected,{status:'unwatched',sort:'newest'});expected.views.titles={status:'unwatched',sort:'newest'};
+      assert.deepEqual(await (await post('browse-defaults','main',expected.views.titles)).json(),expected,'an old client cannot overwrite the other views');
+      for(const invalid of [null,{}, {status:'any',sort:'title'},{status:'watched',sort:'random'},{...a,showSingleMovieDirectors:'false'},{views:null},{views:[]},{views:{home:b}},{views:{titles:{sort:'title'}}},{views:{directors:changes.directors,series:{status:'',sort:'bad'}}}]){
         assert.equal((await post('browse-defaults','main',invalid)).status,400);
       }
       child.kill();await done;await start();
-      assert.deepEqual(await read('main'),a);assert.deepEqual(await read(friend),b);
+      assert.deepEqual(await read('main'),expected);assert.deepEqual(await read(friend),allViews(b));
     });
   } finally {
     if(child&&child.exitCode===null){child.kill();await done;}

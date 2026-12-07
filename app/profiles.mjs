@@ -50,6 +50,7 @@ export class Profiles {
   for(const [id,v] of Object.entries(p.positions)){
    const duration=cache[id]?.duration||v.duration||null;
    positions[id]={position:v.position,duration,rank:v.rank,inProgress:inProgress(v.position,duration)};
+   if(v.exitedAtStart)positions[id].exitedAtStart=true;
   }
   return {positions,message:'Saved for '+p.name+' · Updates when MPC-BE closes.',confirmations:p.prompts};
  }
@@ -91,6 +92,8 @@ export class Profiles {
    if(sameRecord(raw,s.before)&&raw.position!==s.start)continue;
    const duration=cache[s.id]?.duration||raw.duration||p.positions[s.id]?.duration||null;
    p.positions[s.id]={rank:s.rank,position:raw.position,duration};
+   // A player exit at 0:00 is distinct from the zero saved by an explicit reset.
+   if(item.kind==='series'&&raw.position===0)p.positions[s.id].exitedAtStart=true;
    this.data.owners[s.id]=p.id;
    if(raw.position!==s.start&&finished({position:raw.position,duration})&&!(p.states[item.id]?.watched??p.states[item.groupId]?.watched)){
     p.prompts.push({id:item.id,key:randomUUID()});
@@ -99,7 +102,10 @@ export class Profiles {
   this.data.sessions=[];this.save();return true;
  }
  reset(p,id){
-  if(p.positions[id])p.positions[id]={...p.positions[id],position:0};
+  if(p.positions[id]){
+   p.positions[id]={...p.positions[id],position:0};
+   delete p.positions[id].exitedAtStart;
+  }
   p.prompts=p.prompts.filter(e=>e.id!==id);this.save();
  }
  acknowledge(p,key,watched,items){

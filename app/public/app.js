@@ -2,6 +2,7 @@ import {viewerHeaders,resolveViewer,showViewer,connectViewers} from './viewers.j
 import {paintCollections,connectCollectionsEditor,folderCard,bindShelfArtwork,enterShelf} from './collections.js';
 import {connectDirectorChoices,includeLinkedDirectors,directorCounts} from './director-links.js';
 import {connectBrowse,renderBanners,bannerPage} from './browse.js';
+import {browseView} from './browse-defaults.js';
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
@@ -67,6 +68,7 @@ function showPageHeading(section,count='',location=''){
  $('.library').setAttribute('aria-labelledby',id);$('#catalogueScroll').setAttribute('aria-labelledby',id);
 }
 function render(){
+ browse.enter(browseView(view,movieLayout));
  const restore=keepFocus($('#grid'));
  try{
   const mixed=view==='collections',home=view==='home',movie=view==='movie';
@@ -118,8 +120,8 @@ function letterboxdLink(g){
 }
 const seasonChoices=new Map(),pendingSeasonMarks=new Set();
 const seasonRequestKey=(profile,group,key)=>JSON.stringify([profile,group,key]);
-function fileRow(g,f){
- const episode=g.kind==='series',progress=library.playback?.positions?.[f.id]?.inProgress,seen=library.states[f.id]?.watched===true;
+function fileRow(g,f,resumeId){
+ const episode=g.kind==='series',progress=f.id===resumeId||library.playback?.positions?.[f.id]?.inProgress,seen=library.states[f.id]?.watched===true;
  const label=episode?[f.episode!=null?String(f.episode).padStart(2,'0'):'',f.episodeTitle||(f.episode!=null?'Episode '+f.episode:'Episode')].filter(Boolean).join(' · '):f.edition||'Original version';
  const id=esc(f.id);
  return `<div class="file-row" data-file="${id}"><div class="row-info"><strong>${esc(label)}</strong><small title="${esc(f.relative)}">${(f.size/1e9).toFixed(1)} GB · ${esc(f.relative)}</small></div>${episode?`<button type="button" class="secondary episode-watched" id="episode-watched-${id}" data-id="${id}" aria-label="Watched, ${esc(label)}" aria-pressed="${seen}">${seen?'✓':'○'}</button>`:''}${episode&&progress?`<button type="button" class="secondary episode-reset" id="episode-reset-${id}" data-id="${id}" aria-label="Reset position for ${esc(label)}">Reset position</button>`:''}<button type="button" class="primary play" id="file-play-${id}" data-id="${id}">${progress?'▶ Continue':'▶ Play'}</button></div>`;
@@ -165,7 +167,7 @@ $('#detailContent').addEventListener('keydown',e=>{
   (e.key==='Home'?items[0]:items[items.length-1]).focus({preventScroll:true});
  }
 });
-function seasonList(g,ordered){
+function seasonList(g,ordered,resumeId){
  const seasons=new Map();
  for(const f of ordered){
   const key=f.season==null?'other':String(f.season);
@@ -177,7 +179,7 @@ function seasonList(g,ordered){
   const complete=seen===total,open=seasonChoices.get(key)??!complete;
   const name=key==='other'?'Other episodes':key==='0'?'Season 0 · Specials':'Season '+key;
   const suffix=esc(key);
-  return `<section class="season-block" data-season="${suffix}"><div class="season-bar"><h3 class="season-heading"><button type="button" class="season-toggle" id="season-toggle-${suffix}" aria-expanded="${open}" aria-controls="season-files-${suffix}"><svg class="icon season-chevron" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg><span class="season-name">${esc(name)}</span><span class="season-count">${complete?'<svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>':''}${seen} of ${total} watched</span></button></h3>${seasonActions(g.id,key,seen,total,name)}</div><div class="season-files" id="season-files-${suffix}"${open?'':' hidden'}>${files.map(f=>fileRow(g,f)).join('')}</div></section>`;
+  return `<section class="season-block" data-season="${suffix}"><div class="season-bar"><h3 class="season-heading"><button type="button" class="season-toggle" id="season-toggle-${suffix}" aria-expanded="${open}" aria-controls="season-files-${suffix}"><svg class="icon season-chevron" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg><span class="season-name">${esc(name)}</span><span class="season-count">${complete?'<svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>':''}${seen} of ${total} watched</span></button></h3>${seasonActions(g.id,key,seen,total,name)}</div><div class="season-files" id="season-files-${suffix}"${open?'':' hidden'}>${files.map(f=>fileRow(g,f,resumeId)).join('')}</div></section>`;
  }).join('')+'</div>';
 }
 async function markSeason(button){
@@ -221,7 +223,7 @@ function detail(id){
  current=id;const ordered=g.files.toSorted((a,b)=>(a.season??Infinity)-(b.season??Infinity)||(a.episode??Infinity)-(b.episode??Infinity)||a.path.localeCompare(b.path));
  const firstFile=ordered[0],p=progressFor(g),openOptions=same&&content.querySelector('.title-options')?.open;
  content.dataset.group=id;content.dataset.viewer=library.profile.id;
- const rows=g.kind==='series'?seasonList(g,ordered):ordered.map(f=>fileRow(g,f)).join('');
+ const rows=g.kind==='series'?seasonList(g,ordered,p?.inProgress?p.file.id:null):ordered.map(f=>fileRow(g,f)).join('');
  $('#detailContent').innerHTML=`${library.artwork?.[g.id]?.backdrop?`<img class="detail-backdrop" src="${esc(library.artwork[g.id].backdrop)}" alt="">`:''}<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.kind==='movie'?g.directors.join(' · '):g.collection)}</div><h2>${esc(g.title)}</h2><p class="muted">${detailDate(g)}${g.kind==='movie'?g.files.length+' available version'+(g.files.length>1?'s':''):g.files.length+' episodes'} ${library.online[g.kind]?'':'· Drive disconnected'}</p><div class="actions">${p?`<button class="primary play" data-id="${p.file.id}">▶ ${p.nextUp?'Play next episode':'Continue'}</button>`:`<button class="primary play" data-id="${firstFile.id}">▶ ${g.kind==='series'?'Play first episode':'Play movie'}</button>`}<button id="toggleWatched" class="secondary">${watched(g)?'✓ Watched':'Mark watched'}</button></div><details class="title-options"${openOptions?' open':''}><summary id="titleMoreOptions">More options</summary><div>${progressFor(g)&&!progressFor(g).nextUp?`<button class="secondary" id="resetProgress">${g.kind==='series'?'Reset this episode’s position':'Reset playback position'}</button>`:''}${g.kind==='movie'?'<button class="secondary" id="moveMovie">Move to folder</button><button class="secondary" id="editDirectors">Edit directors</button>':''}<button class="secondary" id="titleCollection">Add to collection</button>${letterboxdLink(g)}<button id="fixMatch" class="secondary">Fix cover match</button></div></details><p class="muted">${esc(library.artwork?.[g.id]?.overview || '')}</p></div></div>${rows}`;
  if(!dialog.open){dialog.showModal();return;}
  if(menuKey!=null)openSeasonMenu(document.getElementById('season-more-'+menuKey),false);
@@ -533,7 +535,13 @@ refreshStorage();
 
 function progressFor(g){return continueFor(g,library.playback?.positions);}
 function progressLabel(p){return (p.file.kind==='series'?'S'+String(p.file.season??0).padStart(2,'0')+' E'+String(p.file.episode??0).padStart(2,'0')+' · ':'')+(p.nextUp?'Up next':Math.floor(p.position/60)+' min in');}
-function progressMarkup(g){const p=progressFor(g);return p?.nextUp?`<div class="playback-progress"><small>${esc(progressLabel(p))}${p.file.episodeTitle?' · '+esc(p.file.episodeTitle):''}</small></div>`:p?`<div class="playback-progress"><progress max="${p.duration}" value="${p.position}" aria-label="Playback progress"></progress><small>${esc(progressLabel(p))} · ${Math.ceil((p.duration-p.position)/60)} min left</small></div>`:'';}
+function progressMarkup(g){
+ const p=progressFor(g);if(!p)return '';
+ const timed=!p.nextUp&&p.duration>0;
+ const bar=timed?`<progress max="${p.duration}" value="${p.position}" aria-label="Playback progress"></progress>`:'';
+ const extra=timed?Math.ceil((p.duration-p.position)/60)+' min left':p.nextUp?p.file.episodeTitle:'';
+ return `<div class="playback-progress">${bar}<small>${esc(progressLabel(p))}${extra?' · '+esc(extra):''}</small></div>`;
+}
 let playbackRequestBusy=false,playbackRefreshAgain=false;
 async function refreshPlayback(fresh=false){
  if(playbackRequestBusy){if(fresh)playbackRefreshAgain=true;return;}

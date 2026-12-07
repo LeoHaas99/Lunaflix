@@ -69,14 +69,16 @@
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><button class="close" aria-label="Close settings">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div><h2 id="settingsTitle">Settings</h2>
  <section class="display-settings" aria-labelledby="browseDefaultsHeading">
   <h3 id="browseDefaultsHeading">Browsing defaults</h3>
-  <p class="muted">Choose how Movies, Series and titles in collections open for this profile on desktop and TV.</p>
+  <p class="muted">Choose a view to edit its defaults for this profile. You can switch views before saving.</p>
   <form id="browseDefaultsForm">
+   <label>Library view<select name="section" aria-describedby="browseViewHint"><option value="titles">Movies · Titles</option><option value="directors">Movies · Directors</option><option value="series">TV shows</option><option value="collections">Collections</option></select></label>
+   <small class="muted" id="browseViewHint">Choose how the movie title grid opens.</small>
    <div class="panel-fields">
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>
     <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
    </div>
-   <label class="check"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
-   <small class="muted">Applies to the Directors view and director filter. All movies remain available in Titles.</small>
+   <div id="browseDirectorOption" hidden><label class="check"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
+   <small class="muted">Also includes these names in the movie title grid’s director filter.</small></div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>
    <p class="muted" id="browseDefaultsMessage" role="status"></p>
   </form>
