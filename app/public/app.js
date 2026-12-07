@@ -7,7 +7,7 @@ import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {filmDestination} from './film-destination.js';
 import {continueFor} from './continue.js';
-import {dateLabel,sortCatalogue,validReleaseDate} from './release-dates.js';
+import {dateLabel,yearLabel,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleName} from './subtitles.js';
 import {createAppearance} from './theme.js';
 const appearance=createAppearance(post);
@@ -28,7 +28,7 @@ function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>lib
 function poster(g){
  const art=library.artwork?.[g.id];
  const mark=watched(g)?(g.kind==='movie'?'<span class="watched-eye" aria-hidden="true"><svg class="icon" focusable="false"><use href="/icons.svg#eye"></use></svg></span>':'<span class="tick">✓</span>'):'';
- return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">`:`<span class="year">${esc(g.year||(g.kind==='movie'?'FILM':'SERIES'))}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`}${mark}</div>`;
+ return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">`:`<span class="year">${esc(yearLabel(g,art)||(g.kind==='movie'?'FILM':'SERIES'))}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`}${mark}</div>`;
 }
 function detailDate(g){
  const art=library.artwork?.[g.id],date=validReleaseDate(art?.releaseDate);
@@ -98,8 +98,8 @@ function render(){
    showPageHeading(movie?'Movies':mixed?'Collections':'Series',countLabel(list.length,'title'),record?.name||(folderMode?folder:''));
   }
   $('#grid').innerHTML=list.map(g=>{
-   const date=dateLabel(g,library.artwork?.[g.id]);
-   const meta=mixed?(g.kind==='movie'?['Movie',date].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[date,...g.collections].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
+   const year=yearLabel(g,library.artwork?.[g.id]);
+   const meta=mixed?(g.kind==='movie'?['Movie',year].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[year,...g.collections].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
    return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}${g.kind==='movie'&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
   }).join('');
   if(home)renderContinuePages(list);

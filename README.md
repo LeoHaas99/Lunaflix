@@ -10,7 +10,7 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Browsing defaults.** Open **Settings → Browsing defaults** to choose the watched status and sort order for your profile on desktop and TV. They start at **Unwatched** and **Oldest first**. Saving applies them immediately to Movies, Series and titles inside collections. You can change the filters while browsing. **Reset filters** restores your saved choices, and Home keeps its Continue watching order.
 
-**Release dates.** With TMDB connected, Lunaflix saves release dates for films and first air dates for series, including existing matches. **Oldest first** and **Newest first** use those dates. A title with only a year follows dated titles in that year. Titles with no year or date come last.
+**Release dates.** With TMDB connected, Lunaflix saves release dates for films and first air dates for series, including existing matches. Movie cards and browsing previews show the year. Open a title to see its full date when available. **Oldest first** and **Newest first** use the full date. A title with only a year follows dated titles in that year. Titles with no year or date come last.
 
 **Watched films.** A small eye in your theme accent marks the lower-right corner of each watched movie cover. The title and preview keep their usual layout.
 

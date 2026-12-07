@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Artwork} from '../app/tmdb.mjs';
-import {validReleaseDate,dateLabel,sortCatalogue} from '../app/public/release-dates.js';
+import {validReleaseDate,dateLabel,yearLabel,sortCatalogue} from '../app/public/release-dates.js';
 
 test('release dates reject partial and impossible days and display without a time zone shift',()=>{
  for(const value of [undefined,null,1999,'2024','2024-02','0000-01-01','2023-02-29','2024-04-31','2024-9-1','2024-01-01T21:00:00Z']){
@@ -14,6 +14,16 @@ test('release dates reject partial and impossible days and display without a tim
  assert.equal(dateLabel({year:'1998'},{releaseDate:'2024-02-29'}),'29 Feb 2024');
  assert.equal(dateLabel({year:'1998'},{releaseDate:'1998-02-31'}),'1998');
  assert.equal(dateLabel({}), '');
+});
+
+test('browse labels show the matched year and use the library year when a full date is unavailable',()=>{
+ const group={year:'1998'},art={releaseDate:'2024-02-29'};
+ assert.equal(yearLabel(group,art),'2024');
+ assert.equal(dateLabel(group,art),'29 Feb 2024');
+ assert.equal(yearLabel({},art),'2024');
+ assert.equal(yearLabel(group,{releaseDate:'2024-02-30'}),'1998');
+ assert.equal(yearLabel({year:2022}), '2022');
+ assert.equal(yearLabel({}), '');
 });
 
 test('both chronological orders use the release day, with deterministic ties and honest year-only fallbacks',()=>{

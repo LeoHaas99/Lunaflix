@@ -5,6 +5,9 @@ export function validReleaseDate(value){
  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value?value:null;
 }
 const dateFormat=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+export function yearLabel(group,art){
+ return validReleaseDate(art?.releaseDate)?.slice(0,4)||String(group?.year||'');
+}
 export function dateLabel(group,art){
  const date=validReleaseDate(art?.releaseDate);
  return date?dateFormat.format(new Date(date+'T00:00:00Z')):String(group?.year||'');
