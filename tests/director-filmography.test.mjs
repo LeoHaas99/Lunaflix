@@ -69,7 +69,7 @@ test('discovery is idle while off and ignores abandoned requests and old ownersh
  view.open(null,library);pending[2].no(Error('offline'));await tick();assert.equal(draws,1);
  const c=view.open('C',library);pending[3].no(Error('offline'));await tick();assert.equal(c.error,'offline');view.refresh();assert.equal(view.movie('tmdb-missing:52'),undefined);
 });
-test('the title button builds the requested encoded query and omits unknown years',()=>{
+test('the search button builds the encoded title query and omits unknown years',()=>{
  assert.equal(filmSearchURL('Primetime','2026'),'https://thepiratebay.org/search.php?q=Primetime+2026&all=on&search=Pirate+Search&page=0&orderby=');
  for(const [title,year] of [['Café & Co. #2','1995'],['4+1?',null]]){
   const url=new URL(filmSearchURL(title,year));assert.equal(url.searchParams.get('q'),[title,year].filter(Boolean).join(' '));assert.equal(url.origin,'https://thepiratebay.org');

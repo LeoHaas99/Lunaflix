@@ -38,15 +38,26 @@ public static class LunaflixBraveWindow {
  }
 }
 '@
-if ($ValidateOnly) { exit 0 }
-if ([LunaflixBraveWindow]::DesktopName().StartsWith('CodexSandboxDesktop')) { throw 'Reopen Lunaflix from the Windows Start menu, then try the link again.' }
 $link = [Uri]$Url
-if ($link.Scheme -ne 'https' -or $link.Host -notin @('letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org')) { throw 'Unsupported external link.' }
+if (!$link.IsAbsoluteUri -or $link.Scheme -ne 'https' -or $link.UserInfo -or !$link.IsDefaultPort) { throw 'Unsupported external link.' }
+$catalogueSite = $link.Host -in @('letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org')
+$filmSearch = $false
+if ($link.Host -eq 'thepiratebay.org' -and $link.AbsolutePath -ceq '/search.php') {
+ Add-Type -AssemblyName System.Web
+ $query = [System.Web.HttpUtility]::ParseQueryString($link.Query)
+ $filmSearch = ![string]::IsNullOrWhiteSpace($query['q'])
+}
+if (!$catalogueSite -and !$filmSearch) { throw 'Unsupported external link.' }
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
 $startInfo.FileName = $Browser
 $startInfo.Arguments = '"' + $link.AbsoluteUri + '"'
 $startInfo.UseShellExecute = $true
 $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Normal
+if ($ValidateOnly) {
+ [pscustomobject]@{Browser=$startInfo.FileName;Arguments=$startInfo.Arguments} | ConvertTo-Json -Compress
+ exit 0
+}
+if ([LunaflixBraveWindow]::DesktopName().StartsWith('CodexSandboxDesktop')) { throw 'Reopen Lunaflix from the Windows Start menu, then try the link again.' }
 $null = [System.Diagnostics.Process]::Start($startInfo)
 # Brave may forward the URL to a process which was already running.
 for ($attempt=0; $attempt -lt 40; $attempt++) {

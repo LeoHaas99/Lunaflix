@@ -265,8 +265,10 @@ const server=http.createServer(async(req,res)=>{
     }finally{downloads.busy=false;}
    }
    if(url.pathname==='/api/open-external') {
-    const link=new URL(arg.url);
-    if(link.protocol!=='https:'||link.username||link.password||link.port||!['letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link.hostname))throw Error('This external link is not supported.');
+    const link=URL.parse(arg?.url);
+    const catalogueSite=['letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link?.hostname);
+    const filmSearch=link?.hostname==='thepiratebay.org'&&link.pathname==='/search.php'&&link.searchParams.get('q')?.trim();
+    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||filmSearch))return json(res,400,{error:'This external link is not supported.'});
     const candidates=[path.join(process.env.ProgramFiles||'C:\\Program Files','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env.LOCALAPPDATA||'','BraveSoftware','Brave-Browser','Application','brave.exe')];
     const brave=candidates.find(p=>fs.existsSync(p));if(!brave)throw Error('Brave was not found. Install Brave to open external links.');
     await new Promise((resolve,reject)=>{

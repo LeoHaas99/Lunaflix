@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { filmSearchURL } from '../app/public/director-filmography.js';
 
 test('clean startup serves the UI and keeps the catalogue local', async t => {
   const temp = await fs.realpath(os.tmpdir());
@@ -25,8 +26,10 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const socket = createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
     const port = socket.address().port;await new Promise(resolve=>socket.close(resolve));
     const base = 'http://127.0.0.1:'+port;
-    async function start(){
-      child=spawn(process.execPath,[fileURLToPath(new URL('../app/server.mjs',import.meta.url))],{windowsHide:true,stdio:'ignore',env:{...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),APPDATA:dir}});
+    const source=path.dirname(fileURLToPath(new URL('../app/server.mjs',import.meta.url)));
+    async function start(app=source){
+      const env={...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),APPDATA:dir,LOCALAPPDATA:dir};
+      child=spawn(process.execPath,[path.join(app,'server.mjs')],{windowsHide:true,stdio:'ignore',env});
       done=once(child,'exit');let ready=false;
       for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
       assert.ok(ready,'temporary server started');
@@ -74,6 +77,35 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       }
       child.kill();await done;await start();
       assert.deepEqual(await read('main'),expected);assert.deepEqual(await read(friend),allViews(b));
+    });
+    await t.test('missing movie searches reach Brave with their title and year intact',{skip:process.platform!=='win32'},async()=>{
+      child.kill();await done;
+      const app=at('browser-test'),bravePath=path.join('BraveSoftware','Brave-Browser','Application','brave.exe'),userBrave=at(bravePath);
+      await fs.mkdir(app);await fs.mkdir(path.dirname(userBrave),{recursive:true});await fs.writeFile(userBrave,'');
+      for(const name of await fs.readdir(source)){
+        if(name.endsWith('.mjs')||name==='version.txt')await fs.copyFile(path.join(source,name),path.join(app,name));
+      }
+      await fs.cp(path.join(source,'public'),path.join(app,'public'),{recursive:true});
+      // Exercise the real Windows helper up to process creation, without launching a browser or contacting a site.
+      await fs.copyFile(path.join(source,'Open-Brave.ps1'),path.join(app,'Check-Brave.ps1'));
+      await fs.writeFile(path.join(app,'Open-Brave.ps1'),[
+        'param([string]$Browser,[string]$Url)',"$ErrorActionPreference='Stop'",
+        "$info = & (Join-Path $PSScriptRoot 'Check-Brave.ps1') -Browser $Browser -Url $Url -ValidateOnly",
+        'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }',
+        "[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'launch.json'),[string]$info)"
+      ].join('\n'));
+      await start(app);
+      const {token}=await(await fetch(base+'/api/session')).json();
+      const open=url=>fetch(base+'/api/open-external',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({url})});
+      for(const url of [filmSearchURL('The Prestige','2006'),filmSearchURL('Café & Co. #2',null),'https://letterboxd.com/films/','https://www.themoviedb.org/movie/1124']){
+        const response=await open(url);assert.equal(response.status,200,await response.text());
+        const invocation=JSON.parse(await fs.readFile(path.join(app,'launch.json'),'utf8'));
+        assert.ok(invocation.Browser.endsWith(path.sep+bravePath));assert.ok((await fs.stat(invocation.Browser)).isFile());
+        assert.equal(invocation.Arguments,'"'+url+'"');
+      }
+      for(const url of ['not a URL','https://example.org/','https://thepiratebay.org/','https://thepiratebay.org/search.php?q=+++']){
+        assert.equal((await open(url)).status,400,url);
+      }
     });
   } finally {
     if(child&&child.exitCode===null){child.kill();await done;}

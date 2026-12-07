@@ -247,7 +247,7 @@ function detail(id){
  const missing=filmography.movie(id);
  if(missing){
   const g=missing,dialog=$('#missingMovieDialog');
-  $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.directors.join(' · '))}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([dateLabel(g,g.art),'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><p class="muted">Search The Pirate Bay</p><div class="actions"><a class="primary film-search" href="${esc(filmSearchURL(g.title,g.year))}" target="_blank" rel="noopener noreferrer" aria-label="Search The Pirate Bay for ${esc([g.title,g.year].filter(Boolean).join(' '))}">${esc(g.title)}</a></div></div></div>`;
+  $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.directors.join(' · '))}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([dateLabel(g,g.art),'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"><a class="primary film-search" href="${esc(filmSearchURL(g.title,g.year))}" target="_blank" rel="noopener noreferrer" title="Opens in Brave" aria-label="Search The Pirate Bay for ${esc([g.title,g.year].filter(Boolean).join(' '))} in Brave">Search The Pirate Bay</a></div></div></div>`;
   if(!dialog.open)dialog.showModal();return;
  }
  const g=groups.find(g=>g.id===id);if(!g)return;
