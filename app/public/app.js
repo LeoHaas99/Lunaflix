@@ -71,7 +71,7 @@ const collectionFilms=createFilmography((id,options)=>post('collections/filmogra
  if(collectionLinks(c).length&&Array.isArray(result.owned))c.members=[...new Set([...(c.manualMembers||[]),...result.owned])];
 });
 const creditData=createMovieDirectorCredits(id=>post('movies/credit-directors',{tmdbId:id}),(tmdbId,names)=>{
- const id='tmdb-missing:'+tmdbId,g=collectionFilms.movie(id);if(!g)return;
+ const id='tmdb-missing:'+tmdbId,g=collectionFilms.title(id);if(!g)return;
  g.directors=names;
  const meta=$('#grid .missing-movie[data-id="'+id+'"] p');if(meta)meta.textContent=['Movie',g.year,...names].filter(Boolean).join(' · ');
  refreshPreviewDirectors(id);
@@ -79,7 +79,7 @@ const creditData=createMovieDirectorCredits(id=>post('movies/credit-directors',{
 const creditObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
  for(const entry of entries){
   if(!entry.target.isConnected)continue;
-  const id=collectionFilms.movie(entry.target.dataset.id)?.art.tmdbId;if(!id)continue;
+  const movie=collectionFilms.title(entry.target.dataset.id);if(movie?.kind!=='movie')continue;const id=movie.art.tmdbId;
   if(entry.isIntersecting)creditData.show(id);else creditData.hide(id);
  }
 },{root:$('#catalogueScroll')}):null;
@@ -107,30 +107,30 @@ function render(){
   const record=mixed?openCollection():null,overview=mixed&&!record;
   const folderMode=movie&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
   const discover=folderMode&&$('#missingDirectorMovies').checked,allowMissing=discover&&$('#status').value!=='watched';
-  const links=collectionLinks(record),linked=links.length>0,showCollectionMissing=linked&&$('#missingCollectionMovies').checked,includeCollectionMissing=showCollectionMissing&&$('#status').value!=='watched';
+  const links=collectionLinks(record),linked=links.length>0,includeTV=links.some(s=>s.includeTV),showCollectionMissing=linked&&$('#missingCollectionMovies').checked,includeCollectionMissing=showCollectionMissing&&$('#status').value!=='watched';
   const scope=$(linked?'#collectionDiscoveryScope':'#directorDiscoveryScope').value,releasedOnly=$(linked?'#hideUnreleasedCollectionMovies':'#hideUnreleasedDirectorMovies').checked;
   const directorRemote=filmography.open(allowMissing&&folder,library,scope,releasedOnly);
-  const collectionRemote=collectionFilms.open(linked&&record.id,library,scope,releasedOnly,includeCollectionMissing,links.map(sourceKey).join('|'));
+  const collectionRemote=collectionFilms.open(linked&&record.id,library,scope,releasedOnly,includeCollectionMissing,links.map(s=>sourceKey(s)+(s.includeTV?'+tv':'')).join('|'),includeTV);
   const remote=directorRemote||collectionRemote;
   let list=overview?[]:filtered(allowMissing&&folderOverview),shelfLibrary=library,missingCount=0;
-  if(remote?.movies.length){
-   if(linked)for(const g of remote.movies){const names=creditData.known(g.art.tmdbId);if(names!==undefined)g.directors=names;}
+  if(remote?.titles.length){
+   if(linked)for(const g of remote.titles){if(g.kind!=='movie')continue;const names=creditData.known(g.art.tmdbId);if(names!==undefined)g.directors=names;}
    const q=$('#search').value.trim().toLocaleLowerCase();
-   const extra=remote.movies.filter(g=>(!q||[g.title,g.year,...g.directors].join(' ').toLocaleLowerCase().includes(q))&&(!$('#missingCovers').checked||!g.art.poster));
+   const extra=remote.titles.filter(g=>(!q||[g.title,g.year,...g.directors].join(' ').toLocaleLowerCase().includes(q))&&(!$('#missingCovers').checked||!g.art.poster));
    missingCount=extra.length;shelfLibrary={...library,artwork:{...library.artwork,...remote.artwork}};
    list=sortCatalogue([...list,...extra],shelfLibrary.artwork,$('#sort').value);
   }
-  let note=remote?.error||(remote?.refreshing?'Checking TMDB for new movies…':remote?.loading?(linked?'Loading collection credits from TMDB…':'Loading directing credits from TMDB…'):remote?.unverified?'TMDB could not verify '+countLabel(remote.unverified,'title')+'. Refresh to try again.':remote?.stale?'TMDB could not update this list. Showing saved results.':remote?.notice|| ((discover&&folder&&!allowMissing||showCollectionMissing&&!includeCollectionMissing)?'Choose All or Unwatched to include missing movies.':''));
+  let note=remote?.error||(remote?.refreshing?(includeTV?'Checking TMDB for new movies and TV shows…':'Checking TMDB for new movies…'): remote?.loading?(linked?'Loading collection credits from TMDB…':'Loading directing credits from TMDB…'):remote?.unverified?'TMDB could not verify '+countLabel(remote.unverified,'title')+'. Refresh to try again.':remote?.stale?'TMDB could not update this list. Showing saved results.':remote?.notice|| ((discover&&folder&&!allowMissing||showCollectionMissing&&!includeCollectionMissing)?'Choose All or Unwatched to include missing titles.':''));
   if(collectionRemote?.nextOffset!=null&&!remote.loading)note=[note,'More credits are available to check for feature films.'].filter(Boolean).join(' ');
   if(collectionRemote?.unavailableSources?.length)note=[note,'Could not load credits for '+collectionRemote.unavailableSources.join(', ')+'.'].filter(Boolean).join(' ');
   if(collectionRemote?.truncated)note=[note,'TMDB limits each studio search to 10,000 results.'].filter(Boolean).join(' ');
   $('#filmographyStatus').hidden=!note;$('#filmographyStatus').textContent=note;
   const refresh=$('#refreshFilmography');refresh.hidden=!directorRemote;refresh.disabled=!!directorRemote?.loading;
-  const cr=$('#refreshCollectionMovies');cr.hidden=!linked;cr.disabled=!!collectionRemote?.loading;cr.title='Check TMDB for new movies now'+(collectionRemote?.checkedAt?' · Last checked '+new Date(collectionRemote.checkedAt).toLocaleString():'');
+  const cr=$('#refreshCollectionMovies');cr.hidden=!linked;cr.disabled=!!collectionRemote?.loading;cr.title=(includeTV?'Check TMDB for new movies and TV shows now':'Check TMDB for new movies now')+(collectionRemote?.checkedAt?' · Last checked '+new Date(collectionRemote.checkedAt).toLocaleString():'');
   const more=$('#moreCollectionMovies');more.hidden=collectionRemote?.nextOffset==null;more.disabled=!!collectionRemote?.loading;
   refresh.title='Check TMDB for new movies now'+(remote?.checkedAt?' · Last checked '+new Date(remote.checkedAt).toLocaleString():'');
   enterShelf(overview?'collections':folderOverview?'directors':null);
-  const context=JSON.stringify([view,movieLayout,openedCollectionId,folder,$('#search').value,$('#status').value,$('#sort').value,$('#missingCovers').checked,discover,showCollectionMissing,(discover||showCollectionMissing)&&scope,(discover||showCollectionMissing)&&releasedOnly]);
+  const context=JSON.stringify([view,movieLayout,openedCollectionId,folder,$('#search').value,$('#status').value,$('#sort').value,$('#missingCovers').checked,discover,showCollectionMissing,includeTV,(discover||showCollectionMissing)&&scope,(discover||showCollectionMissing)&&releasedOnly]);
   if(context!==browseContext){browseContext=context;resetCataloguePosition();}
   $('main').dataset.section=view;$('#catalogueToolbar').hidden=home;
   $('#gridViewport').classList.toggle('continue-viewport',home);$('#grid').classList.toggle('continue-track',home);$('#grid').style.transform='';
@@ -162,7 +162,10 @@ function render(){
    showPageHeading(movie?'Movies':mixed?'Collections':'Series',count,record?.name||(folderMode?folder:''));
   }
   $('#grid').innerHTML=list.map(g=>{
-   if(g.missing)return `<button class="card missing-movie" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, not in library">${poster(g,true)}<h3>${esc(g.title)}</h3><p>${esc([linked?'Movie':'',g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
+   if(g.missing){
+    const show=g.kind==='series';
+    return `<button class="card missing-title ${show?'missing-show':'missing-movie'}" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, ${show?'TV show, ':''}not in library">${poster(g,true)}<h3>${esc(g.title)}</h3><p>${esc([show?'TV show':linked?'Movie':'',g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
+   }
    const year=yearLabel(g,library.artwork?.[g.id]);
    const meta=mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
    return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}${g.kind==='movie'&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
@@ -170,7 +173,7 @@ function render(){
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
   if(home)renderContinuePages(list);
   $('#empty').hidden=!!list.length;
-  $('#empty').textContent=linked&&!includeCollectionMissing?'No library titles match these filters.':remote?'No movies match these filters.'+(scope==='features'?' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.':'')+(releasedOnly?' Turn off Hide unreleased movies to include upcoming or undated titles.':''):home?'Nothing to continue yet. Start a film or episode and your place will appear here.':record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
+  $('#empty').textContent=linked&&!includeCollectionMissing?'No library titles match these filters.':remote?(includeTV?'No titles match these filters.':'No movies match these filters.')+(scope==='features'?' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.':'')+(releasedOnly?' Turn off '+(linked?'Hide unreleased titles':'Hide unreleased movies')+' to include upcoming or undated titles.':''):home?'Nothing to continue yet. Start a film or episode and your place will appear here.':record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
   if(remote?.loading&&!remote.ready&&!list.length)$('#empty').hidden=true;
  }finally{restore();}
 }
@@ -277,13 +280,15 @@ $('#detailContent').addEventListener('click',e=>{
  document.getElementById(button.getAttribute('aria-controls')).hidden=!open;
 });
 function detail(id){
- const missing=filmography.movie(id)||collectionFilms.movie(id);
+ const missing=filmography.title(id)||collectionFilms.title(id);
  if(missing){
-  const g=missing,dialog=$('#missingMovieDialog'),inCollection=collectionFilms.movie(id)===g;
-  const names=inCollection?creditData.known(g.art.tmdbId):g.directors;
-  $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div id="missingMovieDirectors" class="eyebrow">${esc(names?.length?names.join(' · '):inCollection?(names?'Director unavailable':'Loading director…'):'')}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([dateLabel(g,g.art),'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"><a class="primary film-search" href="${esc(filmSearchURL(g.title,g.year))}" target="_blank" rel="noopener noreferrer" title="Opens in Brave" aria-label="Search The Pirate Bay for ${esc([g.title,g.year].filter(Boolean).join(' '))} in Brave">Search The Pirate Bay</a></div></div></div>`;
+  const g=missing,dialog=$('#missingMovieDialog'),show=g.kind==='series',lookup=!show&&collectionFilms.title(id)===g;
+  const names=lookup?creditData.known(g.art.tmdbId):g.directors;
+  const heading=show?'TV show':names?.length?names.join(' · '):lookup?(names?'Director unavailable':'Loading director…'):'';
+  const date=dateLabel(g,g.art);
+  $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div id="missingMovieDirectors" class="eyebrow">${esc(heading)}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([show&&date?'First aired '+date:date,'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"><a class="primary film-search" href="${esc(filmSearchURL(g.title,g.year))}" target="_blank" rel="noopener noreferrer" title="Opens in Brave" aria-label="Search The Pirate Bay for ${esc([g.title,g.year].filter(Boolean).join(' '))} in Brave">Search The Pirate Bay</a></div></div></div>`;
   if(!dialog.open)dialog.showModal();
-  if(inCollection&&names===undefined){
+  if(lookup&&names===undefined){
    const label=$('#missingMovieDirectors');
    creditData.request(g.art.tmdbId).then(people=>{if(label.isConnected&&dialog.open)label.textContent=people?.length?people.join(' · '):'Director unavailable';});
   }

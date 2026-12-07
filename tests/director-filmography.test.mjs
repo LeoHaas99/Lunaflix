@@ -64,10 +64,10 @@ test('discovery is idle while off and ignores abandoned requests and old ownersh
  const a=view.open('A',library);assert.equal(view.open('A',library),a);view.open('B',library);
  pending[0].yes({movies:[film(51,'Old',null)],director:'A'});await tick();assert.equal(draws,0);
  pending[1].yes({movies:[film(52,'New','2026-01-01')],director:'B'});await tick();assert.equal(draws,1);
- assert.equal(view.movie('tmdb-missing:52').year,'2026');assert.equal(view.movie('tmdb-missing:51'),undefined);
+ assert.equal(view.title('tmdb-missing:52').year,'2026');assert.equal(view.title('tmdb-missing:51'),undefined);
  view.open('B',{...library,items:[item('n','New','2026')]});assert.equal(calls.length,3);
  view.open(null,library);pending[2].no(Error('offline'));await tick();assert.equal(draws,1);
- const c=view.open('C',library);pending[3].no(Error('offline'));await tick();assert.equal(c.error,'offline');view.refresh();assert.equal(view.movie('tmdb-missing:52'),undefined);
+ const c=view.open('C',library);pending[3].no(Error('offline'));await tick();assert.equal(c.error,'offline');view.refresh();assert.equal(view.title('tmdb-missing:52'),undefined);
 });
 test('the search button builds the encoded title query and omits unknown years',()=>{
  assert.equal(filmSearchURL('Primetime','2026'),'https://thepiratebay.org/search.php?q=Primetime+2026&all=on&search=Pirate+Search&page=0&orderby=');
@@ -131,13 +131,13 @@ test('manual refresh keeps the open shelf usable, coalesces clicks and cannot ov
  ui.refresh();ui.open(null,lib);assert.equal(calls.length,0);
  const state=ui.open('A',lib,'features');pending[0].yes(response(1));await tick();
  ui.refresh();ui.refresh();assert.equal(calls.length,2);assert.deepEqual(calls[1],['A',{scope:'features',releasedOnly:true,refresh:true}]);
- assert.ok(state.refreshing);assert.ok(ui.movie('tmdb-missing:1'));pending[1].yes(response(1,2));await tick();assert.equal(state.notice,'Found 1 new movie.');
+ assert.ok(state.refreshing);assert.ok(ui.title('tmdb-missing:1'));pending[1].yes(response(1,2));await tick();assert.equal(state.notice,'Found 1 new movie.');
  ui.refresh();pending[2].yes(response(1,2));await tick();assert.match(state.notice,/No new/);
- ui.refresh();pending[3].no(Error('offline'));await tick();assert.equal(state.error,'offline');assert.ok(ui.movie('tmdb-missing:2'));
+ ui.refresh();pending[3].no(Error('offline'));await tick();assert.equal(state.error,'offline');assert.ok(ui.title('tmdb-missing:2'));
  ui.refresh();const all=ui.open('A',lib,'all');pending[5].yes(response(3));await tick();pending[4].yes(response(9));await tick();
- assert.equal(all.movies.length,1);assert.ok(ui.movie('tmdb-missing:3'));assert.equal(ui.movie('tmdb-missing:9'),undefined);
+ assert.equal(all.titles.length,1);assert.ok(ui.title('tmdb-missing:3'));assert.equal(ui.title('tmdb-missing:9'),undefined);
  const future=ui.open('A',lib,'all',false);assert.equal(calls[6][1].releasedOnly,false);
- pending[6].yes(response(3,4));await tick();assert.equal(future.movies.length,2);
+ pending[6].yes(response(3,4));await tick();assert.equal(future.titles.length,2);
  ui.refresh();pending[7].yes({...response(3),unverified:1});await tick();assert.equal(future.unverified,1);assert.equal(future.notice,'');
  ui.open(null,lib);ui.refresh();assert.equal(calls.length,8);
 });

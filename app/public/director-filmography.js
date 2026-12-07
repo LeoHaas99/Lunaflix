@@ -32,12 +32,16 @@ export function createMovieDirectorCredits(load,received,now=Date.now){
 // Keep temporary TMDB results separate from playable groups and playback history.
 // A late response may only redraw the shelf that requested it.
 export function createFilmography(load,redraw,received=()=>{}){
- let active=null,lastLibrary=null,signature='';
- function footprint(library){
-  if(lastLibrary!==library){
-   lastLibrary=library;
-   signature=JSON.stringify([library.profile.id,library.directorRevision,library.artworkStatus?.configured,
-    library.items.filter(f=>f.kind==='movie').map(f=>[f.groupId,f.title,f.year,library.artwork?.[f.groupId]?.tmdbId])]);
+ let active=null,lastLibrary=null,lastTV=false,signature='';
+ function footprint(library,includeTV){
+  if(lastLibrary!==library||lastTV!==includeTV){
+   lastLibrary=library;lastTV=includeTV;
+   const groups=new Map();
+   for(const f of library.items){
+    if((f.kind!=='movie'&&!(includeTV&&f.kind==='series'))||groups.has(f.groupId))continue;
+    const art=library.artwork?.[f.groupId];groups.set(f.groupId,[f.kind,f.groupId,f.title,f.year,art?.media,art?.tmdbId,art?.releaseDate]);
+   }
+   signature=JSON.stringify([library.profile.id,library.directorRevision,library.artworkStatus?.configured,[...groups.values()]]);
   }
   return signature;
  }
@@ -47,29 +51,30 @@ export function createFilmography(load,redraw,received=()=>{}){
    if(active!==state)return;
    received(state.shelf,result);
    const byId=more?new Map(state.byId):new Map(),artwork=more?{...state.artwork}:{};
-   for(const art of result.movies){
-    const id='tmdb-missing:'+art.tmdbId;
-    byId.set(id,{id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind:'movie',missing:true,directors:result.director?[result.director]:[],art});artwork[id]=art;
+   for(const [kind,credits] of [['movie',result.movies],['series',result.shows||[]]])for(const art of credits){
+    const id=(kind==='series'?'tmdb-missing:tv:':'tmdb-missing:')+art.tmdbId;
+    byId.set(id,{id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind,missing:true,directors:kind==='movie'&&result.director?[result.director]:[],art});artwork[id]=art;
    }
    if(refresh&&!result.stale&&!result.unverified){
     const added=[...byId.keys()].filter(id=>!state.byId.has(id)).length;
-    state.notice=!state.ready?'Filmography refreshed.':added?'Found '+added+' new '+(added===1?'movie.':'movies.'):'Up to date. No new movies.';
+    const noun=state.includeTV?'title':'movie';
+    state.notice=!state.ready?'Credits refreshed.':added?'Found '+added+' new '+noun+(added===1?'.':'s.'):'Up to date. No new '+noun+'s.';
    }
-   Object.assign(state,{ready:true,stale:result.stale,unavailableSources:result.unavailableSources||[],unverified:(more?state.unverified:0)+(result.unverified||0),nextOffset:result.nextOffset??null,truncated:!!result.truncated,checkedAt:result.checkedAt,movies:[...byId.values()],byId,artwork});
+   Object.assign(state,{ready:true,stale:result.stale,unavailableSources:result.unavailableSources||[],unverified:(more?state.unverified:0)+(result.unverified||0),nextOffset:result.nextOffset??null,truncated:!!result.truncated,checkedAt:result.checkedAt,titles:[...byId.values()],byId,artwork});
   }).catch(e=>{state.error=e.message||'Could not load TMDB movie credits.';}).finally(()=>{
    if(active===state){state.loading=false;state.refreshing=false;redraw();}
   });
  }
  return {
-  open(shelf,library,scope='features',releasedOnly=true,showMissing=true,variant=''){
+  open(shelf,library,scope='features',releasedOnly=true,showMissing=true,variant='',includeTV=false){
    if(!shelf){active=null;return null;}
-   const stamp=footprint(library),day=releasedOnly?new Date().toDateString():'';
-   if(active?.shelf===shelf&&active.variant===variant&&active.showMissing===showMissing&&active.scope===scope&&active.releasedOnly===releasedOnly&&active.day===day&&active.stamp===stamp)return active;
-   const state=active={shelf,stamp,scope,releasedOnly,day,showMissing,variant,ready:false,stale:false,checkedAt:null,movies:[],byId:new Map(),artwork:{}};
+   const stamp=footprint(library,includeTV),day=releasedOnly?new Date().toDateString():'';
+   if(active?.shelf===shelf&&active.variant===variant&&active.includeTV===includeTV&&active.showMissing===showMissing&&active.scope===scope&&active.releasedOnly===releasedOnly&&active.day===day&&active.stamp===stamp)return active;
+   const state=active={shelf,stamp,scope,releasedOnly,day,showMissing,variant,includeTV,ready:false,stale:false,checkedAt:null,titles:[],byId:new Map(),artwork:{}};
    request(state,false);
    return state;
   },
-  movie(id){return active?.byId.get(id);},
+  title(id){return active?.byId.get(id);},
   more(){if(active&&!active.loading&&active.nextOffset!=null){request(active,false,true);redraw();}},
   refresh(){if(active&&!active.loading){request(active,true);redraw();}}
  };

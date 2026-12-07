@@ -17,19 +17,27 @@ function directingCredits(response){
  if(!Array.isArray(response?.crew))throw Error('TMDB returned incomplete movie credits. Please retry.');
  return creditMovies(response.crew.filter(c=>c?.job==='Director'));
 }
-export function creditMovies(rows){
+export const creditMovies=rows=>creditTitles(rows,false);
+export const creditSeries=rows=>creditTitles(rows,true);
+function creditTitles(rows,tv){
  const films=new Map();
  for(const c of rows){
   if(!c)continue;
-  const title=cleanTitle(c.title)||cleanTitle(c.original_title);
+  const originalTitle=cleanTitle(tv?c.original_name:c.original_title),title=cleanTitle(tv?c.name:c.title)||originalTitle;
   if(!Number.isSafeInteger(c.id)||c.id<1||!title||films.has(c.id))continue;
-  films.set(c.id,{tmdbId:c.id,title,originalTitle:cleanTitle(c.original_title),releaseDate:validReleaseDate(c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
+  films.set(c.id,{tmdbId:c.id,...(tv?{media:'tv'}:{}),title,originalTitle,releaseDate:validReleaseDate(tv?c.first_air_date:c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
  }
  return [...films.values()];
 }
 export const fileTitleKeys=f=>[...new Set([f.title,queryTitle(f),...f.title.split(/\s+[–—]\s+/)].filter(Boolean).map(titleKey))];
 // A TMDB match wins over a filename. Use a title/year alias only when it identifies one credit.
 export function matchFilmLibrary(credits,files,artwork={},records={}){
+ return matchLibraryCredits(credits,files,artwork,records,'movie');
+}
+export function matchSeriesLibrary(credits,files,artwork={}){
+ return matchLibraryCredits(credits,files,artwork,{},'series');
+}
+function matchLibraryCredits(credits,files,artwork,records,kind){
  const ids=new Set(credits.map(f=>f.tmdbId)),aliases=new Map(),owned=new Set(),groups=new Set(),seen=new Set();
  for(const film of credits){
   if(!film.releaseDate)continue;
@@ -40,11 +48,15 @@ export function matchFilmLibrary(credits,files,artwork={},records={}){
   }
  }
  for(const f of files){
-  if(f.kind!=='movie'||seen.has(f.groupId))continue;
+  if(f.kind!==kind||seen.has(f.groupId))continue;
   seen.add(f.groupId);
-  let id=matchedId(artwork[f.groupId],records[f.groupId]);
-  if(!id&&/^\d{4}$/.test(f.year)&&f.title){
-   const matches=new Set(fileTitleKeys(f).map(k=>aliases.get(f.year+'|'+k)).filter(Boolean));
+  const art=artwork[f.groupId],tv=kind==='series';
+  if(tv&&art?.media&&art.media!=='tv')continue;
+  const folderYear=tv?f.relative?.split(/[\\/]/)[0]?.match(/\((\d{4})\)/)?.[1]:null;
+  const year=tv?(validReleaseDate(art?.releaseDate)?.slice(0,4)||folderYear||f.year):f.year;
+  let id=tv?(Number.isSafeInteger(art?.tmdbId)&&art.tmdbId>0?art.tmdbId:null):matchedId(art,records[f.groupId]);
+  if(!id&&/^\d{4}$/.test(year)&&f.title){
+   const matches=new Set(fileTitleKeys(f).map(k=>aliases.get(year+'|'+k)).filter(Boolean));
    if(matches.size===1)id=[...matches][0];
   }
   if(ids.has(id)){owned.add(id);groups.add(f.groupId);}
@@ -52,6 +64,10 @@ export function matchFilmLibrary(credits,files,artwork={},records={}){
  return {owned:[...groups],missing:credits.filter(f=>!owned.has(f.tmdbId))};
 }
 export function missingFilms(credits,files,artwork,records){return matchFilmLibrary(credits,files,artwork,records).missing;}
+export function localDateKey(time){
+ const d=new Date(time);
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+}
 export class DirectorFilmography {
  constructor(get,put,art,directors,now=Date.now){Object.assign(this,{get,put,art,directors,now});this.pending=new Map();}
  async credits(id,refresh=false){
@@ -91,7 +107,7 @@ export class DirectorFilmography {
   return {director:person.name,...await this.selectMissing(credits,missing,{scope,refresh,releasedOnly})};
  }
  async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false}){
-  const now=new Date(this.now()),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+  const today=localDateKey(this.now());
   const all=missing().filter(f=>(!releasedOnly||(f.releaseDate&&f.releaseDate<=today))&&(scope!=='features'||!shortCollection(f)));
   const candidates=all.slice(offset,offset+limit);
   const accepted=new Set();let stale=credits.stale,checkedAt=credits.saved,unverified=0;

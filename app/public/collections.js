@@ -88,7 +88,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  let mode='create',suggested=null,unavailable=[],saving=false,links=[],matches=[],generation=0,nextPage=null,snapshot=new Set();
  const typeLabel=s=>s.type==='studio'?'Studio':'Actor';
  function drawLinks(){
-  linkedList.innerHTML=links.map(s=>`<li><span><strong>${esc(s.name)}</strong><small>${typeLabel(s)} · TMDB ${s.tmdbId}</small></span><button type="button" class="secondary" data-remove-source="${esc(sourceKey(s))}" aria-label="Remove ${esc(s.name)}, ${typeLabel(s)}, TMDB ${s.tmdbId}">Remove</button></li>`).join('');
+  linkedList.innerHTML=links.map(s=>`<li><span><strong>${esc(s.name)}</strong><small>${typeLabel(s)} · TMDB ${s.tmdbId}</small></span><button type="button" class="secondary" data-remove-source="${esc(sourceKey(s))}" aria-label="Remove ${esc(s.name)}, ${typeLabel(s)}, TMDB ${s.tmdbId}">Remove</button><label class="check collection-tv-choice"><input type="checkbox" data-source-tv="${esc(sourceKey(s))}" aria-label="Include TV shows for ${esc(s.name)}, ${typeLabel(s)}, TMDB ${s.tmdbId}"${s.includeTV?' checked':''}>Include TV shows</label></li>`).join('');
  }
  function drawMatches(){
   const existing=new Set(links.map(sourceKey));
@@ -125,6 +125,10 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
   links.push({type:s.type,tmdbId:s.tmdbId,name:s.name});if(!name.value.trim())name.value=s.name;
   drawLinks();drawMatches();sourceStatus.textContent='Added '+s.name+'. You can search again or save the collection.';query.focus();query.select();
  };
+ linkedList.onchange=e=>{
+  const input=e.target.closest('input[data-source-tv]'),s=input&&links.find(link=>sourceKey(link)===input.dataset.sourceTv);
+  if(s)s.includeTV=input.checked;
+ };
  linkedList.onclick=e=>{
   const key=e.target.closest('button[data-remove-source]')?.dataset.removeSource,i=links.findIndex(m=>sourceKey(m)===key);
   if(i<0)return;const [removed]=links.splice(i,1);drawLinks();drawMatches();sourceStatus.textContent='Removed '+removed.name+'.';
@@ -155,7 +159,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  }
  function populate(){
   const c=record(),all=groups().slice().sort((a,b)=>a.title.localeCompare(b.title)||a.kind.localeCompare(b.kind)),ids=new Set(all.map(g=>g.id)),selected=new Set(c?.manualMembers||c?.members||[]);
-  links=collectionLinks(c).slice();type.value=links.length?'linked':'custom';sourceKind.value=links[0]?.type||'studio';snapshot.clear();clearMatches();drawLinks();showMode();
+  links=collectionLinks(c).map(s=>({...s}));type.value=links.length?'linked':'custom';sourceKind.value=links[0]?.type||'studio';snapshot.clear();clearMatches();drawLinks();showMode();
   unavailable=[...selected].filter(id=>!ids.has(id));
   if(suggested)selected.add(suggested);
   name.value=c?.name||'';search.value='';kind.value='';$('#collectionMessage').textContent='';
@@ -181,7 +185,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
   const btn=$('#collectionsForm button[type=submit]');btn.disabled=true;
   try{
    const members=[...unavailable,...[...rows.querySelectorAll('input:checked')].map(i=>i.value)];
-   const sources=type.value==='linked'?links:[];
+   const sources=type.value==='linked'?links.map(s=>({...s,includeTV:s.includeTV===true})):[];
    if(type.value==='linked'&&!sources.length)throw Error('Add at least one actor or studio, or choose Custom for a handpicked collection.');
    $('#collectionMessage').textContent=sources.length?'Saving collection and checking TMDB credits…':'Saving collection…';
    const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members,sources});

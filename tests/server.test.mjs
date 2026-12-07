@@ -24,6 +24,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     db.prepare('INSERT INTO kv VALUES(?,?)').run('settings',JSON.stringify({movies:at('movies'),series:at('series'),player:at('player/mpc-be64.exe'),fullscreen:false}));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.studio.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'}]}));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.actor.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'},{tmdbId:902,title:'Actor only',releaseDate:'2000-01-01'}]}));
+    for(const [kind,ids] of [['studio',[901,910]],['actor',[901,911]]])db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionTV.'+kind+'.123',JSON.stringify({saved:Date.now(),shows:ids.map(tmdbId=>({media:'tv',tmdbId,title:'Show '+tmdbId,releaseDate:'2005-02-03'}))}));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionMovieDirectors.901',JSON.stringify({saved:Date.now(),names:['Fixture director']}));
     db.close();
     const socket = createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
@@ -47,7 +48,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const library=await(await fetch(base+'/api/library')).json();
     assert.deepEqual(library.items,[]);assert.equal(library.letterboxdProfile,null);
     assert.equal((await fetch(base+'/api/play',{method:'POST',body:'{}'})).status,403);
-    const {token}=await(await fetch(base+'/api/session')).json();
+    let {token}=await(await fetch(base+'/api/session')).json();
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
     await t.test('only manually linked collections gain TMDB discovery and keep their identity on later edits',async()=>{
@@ -70,6 +71,16 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.deepEqual((await(await post('filmography',{id})).json()).movies.map(m=>m.tmdbId),[901,902]);
       assert.equal((await post('save',{id,name:'Unaware client',source:null,members:[]})).status,400);
       assert.deepEqual((await(await post('save',{id,name:'Old client rename',source,members:[]})).json()).collection.sources,[source,actor]);
+      const change=async sources=>(await(await post('save',{id,name:'Per-link TV',sources,members:[]})).json()).collection;
+      assert.equal((await post('save',{id,name:'No bad TV flags',sources:[{...actor,includeTV:1}],members:[]})).status,400);
+      await change([{...source,includeTV:true},actor]);
+      const getShelf=async()=>(await(await post('filmography',{id})).json());
+      assert.deepEqual((await getShelf()).shows.map(s=>s.tmdbId),[901,910]);assert.deepEqual((await getShelf()).movies.map(m=>m.tmdbId),[901,902]);
+      await change([source,{...actor,includeTV:true}]);assert.deepEqual((await getShelf()).shows.map(s=>s.tmdbId),[901,910,911]);
+      child.kill();await done;await start();({token}=await(await fetch(base+'/api/session')).json());
+      const saved=(await(await fetch(base+'/api/library')).json()).customCollections.find(c=>c.id===id);assert.deepEqual(saved.sources,[{...source,includeTV:true},{...actor,includeTV:true}]);
+      await change([{...source,includeTV:false},actor]);assert.deepEqual((await getShelf()).shows.map(s=>s.tmdbId),[901,911]);
+      await change([source,{...actor,includeTV:false}]);assert.equal((await getShelf()).shows,undefined);
       const directors=tmdbId=>fetch(base+'/api/movies/credit-directors',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({tmdbId})});
       assert.deepEqual(await(await directors(901)).json(),{directors:['Fixture director']});
       assert.equal((await directors(-1)).status,400);

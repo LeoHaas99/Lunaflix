@@ -154,6 +154,88 @@ test('feature classification is requested in batches, with no movie-detail looku
  const second=await service.shelf(c,()=>files,{scope:'features',offset:first.nextOffset});assert.equal(second.nextOffset,null);assert.deepEqual(second.movies.map(f=>f.tmdbId),[50,51,52]);
  assert.ok(!calls.some(([r])=>r==='movie/1'));assert.equal(calls.length,52);
 });
+const seriesRow=(id,name,date='2010-04-05')=>({id,name,original_name:name,first_air_date:date,poster_path:'/show.jpg',overview:'A TV series'});
+const tv=s=>({...s,includeTV:true});
+test('TV selection is stored independently on every link and older saves preserve it by type and ID',()=>{
+ const actorB={...actor,tmdbId:52},studioB={...studio,tmdbId:53},saved=[tv(studio),actor,studioB,tv(actorB)];
+ const old={source:saved[0],sources:saved};
+ assert.deepEqual(sourcesForSave({sources:[actorB,studioB,actor,studio]},old),[tv(actorB),studioB,actor,tv(studio)]);
+ assert.deepEqual(sourcesForSave({source:studio},old),saved);
+ assert.deepEqual(sourcesForSave({source:studio},record(tv(studio))),[tv(studio)]);
+ assert.deepEqual(sourcesForSave({sources:[{...studio,includeTV:false},tv(actor),tv(studioB)]},old),[studio,tv(actor),tv(studioB)]);
+ assert.deepEqual(sourcesForSave({sources:[actor,tv(actor)]},null),[tv(actor)]);
+ for(const val of [1,'true',null])assert.throws(()=>sourcesForSave({sources:[{...actor,includeTV:val}]},old),/TV shows/);
+ assert.deepEqual(sourcesForSave({sources:[]},old),[]);
+});
+test('only checked sources fetch TV credits, returning a show once across studios and cast while preserving all movies',async()=>{
+ const studioB={...studio,tmdbId:2,name:'Studio B'},actorB={...actor,tmdbId:3,name:'Actor B'};
+ const {service,art,calls}=setup((route,p)=>{
+  if(route==='discover/movie')return {page:p.page,total_pages:1,results:[row(Number(p.with_companies))]};
+  if(route.endsWith('/movie_credits'))return {cast:[row(Number(route.split('/')[1])+100)]};
+  if(route==='discover/tv'){
+   assert.equal(p.include_null_first_air_dates,'true');assert.equal(p.sort_by,'first_air_date.asc');
+   return {page:p.page,total_pages:2,results:p.page===1?[seriesRow(42,'Shared show'),seriesRow(10+Number(p.with_companies),'Studio show')]:[seriesRow(42,'Other spelling'),seriesRow(77,'Two seasons')]};
+  }
+  if(route.endsWith('/tv_credits'))return {cast:[seriesRow(42,'Shared show'),seriesRow(15+Number(route.split('/')[1]),'Cast show')],crew:[seriesRow(199,'Only produced this show')]};
+  throw Error(route);
+ });
+ const files=[file('localfilm','Unrelated'),file('ep1group','Translated',2010,'series'),file('ep1group','Translated',2010,'series'),file('pintv','Handpicked',2010,'series')];
+ art.metadata.localfilm={media:'movie',tmdbId:42};art.metadata.ep1group={media:'tv',tmdbId:77};
+ const c={...record(studio,['pintv']),sources:[studio,actor,studioB,actorB]};
+ await service.prepare(c.sources,null);const off=await service.shelf(c,()=>files);
+ assert.deepEqual(off.owned,['localfilm']);assert.equal(off.shows,undefined);assert.equal(calls.length,4);
+ const first={...c,sources:[tv(studio),actor,studioB,tv(actorB)]};
+ await service.prepare(first.sources,c);
+ const visible=await service.shelf(first,()=>files);
+ assert.deepEqual(visible.shows.map(m=>m.tmdbId),[42,52,18]);assert.deepEqual(visible.movies.map(m=>m.tmdbId),[142,2,103]);
+ assert.deepEqual(visible.owned,['localfilm','ep1group']);assert.deepEqual(service.describe(first,files).members,['pintv','localfilm','ep1group']);
+ assert.equal(visible.shows[0].media,'tv');assert.equal(visible.shows[0].releaseDate,'2010-04-05');assert.match(visible.shows[0].poster,/show\.jpg$/);
+ assert.deepEqual(calls.filter(([r])=>r==='discover/tv').map(([,p])=>p.with_companies),['42','42']);
+ assert.deepEqual(calls.filter(([r])=>r.endsWith('/tv_credits')).map(([r])=>r),['person/3/tv_credits']);
+ const second={...c,sources:[studio,tv(actor),tv(studioB),actorB]};
+ const next=await service.shelf(second,()=>files);
+ assert.deepEqual(next.shows.map(s=>s.tmdbId).sort((a,b)=>a-b),[12,42,57]);
+ const count=calls.length;const hidden=await service.shelf(second,()=>files,{showMissing:false});assert.deepEqual(hidden.shows,[]);assert.deepEqual(hidden.movies,[]);assert.deepEqual(hidden.owned,next.owned);assert.equal(calls.length,count);
+ const imported=[...files,file('the-show','My folder',2014,'series')];art.metadata['the-show']={media:'tv',tmdbId:42};
+ assert.ok(service.describe(second,imported).members.includes('the-show'));assert.ok(!(await service.shelf(second,()=>imported)).shows.some(s=>s.tmdbId===42));
+ assert.deepEqual(service.describe(c,imported).members,['pintv','localfilm']);
+});
+test('TV first-air dates, feature scope, same-number movie IDs and cached failures stay independent',async()=>{
+ let offline=false;
+ const {service,calls,advance}=setup((r,p)=>{
+  if(r==='discover/movie')return {page:1,total_pages:1,results:[row(7,'Feature'),row(8,'Short')]};
+  if(r==='discover/tv'){
+   if(offline)throw Error('TV unavailable');
+   return {page:1,total_pages:1,results:[seriesRow(7,'Same ID'),seriesRow(8,'Another show'),seriesRow(9,'Upcoming','2099-01-01'),seriesRow(10,'Unknown date','')]};
+  }
+  if(r==='movie/7'||r==='movie/8')return {id:+r.slice(6),genres:[],runtime:r==='movie/7'?90:10,status:'Released'};
+  throw Error(r);
+ });
+ const c=record(tv(studio));
+ const features=await service.shelf(c,()=>[],{scope:'features'});assert.deepEqual(features.movies.map(m=>m.tmdbId),[7]);assert.deepEqual(features.shows.map(s=>s.tmdbId),[7,8]);
+ const all=await service.shelf(c,()=>[],{releasedOnly:false});assert.deepEqual(all.shows.map(s=>s.tmdbId),[7,8,9,10]);
+ assert.deepEqual((await service.shelf(c,()=>[],{scope:'features',offset:48})).shows,[]);
+ advance(8);offline=true;const stale=await service.shelf(c,()=>[]);assert.ok(stale.stale);assert.deepEqual(stale.shows.map(s=>s.tmdbId),[7,8]);
+ const count=calls.length;await service.shelf(record(studio),()=>[],{refresh:true});assert.deepEqual(calls.slice(count).map(([r])=>r),['discover/movie']);
+ const partial=setup((r,p)=>r==='discover/movie'?{page:1,total_pages:1,results:[row(7)]}:Promise.reject(Error('TV down')));
+ assert.ok((await partial.service.shelf(c,()=>[])).unavailableSources[0].includes('TV'));assert.equal((await partial.service.shelf(c,()=>[])).movies.length,1);
+});
+test('series ownership uses TV IDs or unambiguous title and first-air year, one card per series, never a local movie',async()=>{
+ const {service,art}=setup(r=>r.includes('/tv_credits')?{cast:[seriesRow(1,'Show'),seriesRow(2,'Remake'),seriesRow(3,'Remake'),seriesRow(4,'Original name'),seriesRow(5,'Animated')]}:{cast:[]});
+ const files=[file('film','Show'),file('series','Show',2010,'series'),file('series','Show',2011,'series'),file('ambiguous','Remake',2010,'series'),{...file('renamed','Original name',2018,'series'),relative:'Original name (2010)/Season 4/Ep.mkv'},file('wrong','Animated',2010,'series')];
+ art.metadata.film={media:'movie',tmdbId:1};art.metadata.wrong={media:'tv',tmdbId:999};
+ const result=await service.shelf(record(tv(actor)),()=>files);assert.deepEqual(result.owned,['series','renamed']);assert.deepEqual(result.shows.map(s=>s.tmdbId),[2,3,5]);
+});
+test('mixed missing cards keep film and TV IDs distinct, discard old link selections and update after a TV import',async()=>{
+ const pending=[],f=createFilmography((id,opts)=>new Promise(ok=>pending.push({opts,ok})),()=>{});
+ const lib={profile:{id:'main'},items:[],artwork:{}},result={movies:[{tmdbId:1,title:'Movie'}],shows:[{tmdbId:1,media:'tv',title:'My show',releaseDate:'2001-01-01'}],nextOffset:48};
+ const a=f.open('shelf',lib,'features',true,true,'studio:2+tv|actor:1',true);pending[0].ok(result);await tick();assert.equal(a.titles.length,2);
+ assert.equal(f.title('tmdb-missing:1').kind,'movie');assert.equal(f.title('tmdb-missing:tv:1').kind,'series');assert.equal(f.title('tmdb-missing:tv:1').year,'2001');
+ f.more();pending[1].ok({movies:[{tmdbId:2,title:'Page two'}],shows:[]});await tick();assert.equal(a.titles.length,3);
+ f.refresh();const b=f.open('shelf',lib,'features',true,true,'studio:2|actor:1+tv',true);pending[3].ok({movies:[],shows:[]});pending[2].ok(result);await tick();
+ assert.equal(b.titles.length,0);assert.equal(f.title('tmdb-missing:tv:1'),undefined);
+ f.open('shelf',{...lib,items:[file('new','My show',2001,'series')]},'features',true,true,'studio:2|actor:1+tv',true);assert.equal(pending.length,5);
+});
 test('changing a collection source ignores late results and paging never credits the actor as director',async()=>{
  const pending=[],received=[],library={profile:{id:'p'},artwork:{},items:[]};
  const f=createFilmography((id,options)=>new Promise(done=>pending.push({options,done})),()=>{},(id,res)=>received.push(res.sourceName));
@@ -161,5 +243,5 @@ test('changing a collection source ignores late results and paging never credits
  const result=(name,id,nextOffset)=>({sourceName:name,movies:[{tmdbId:id,title:'Example',releaseDate:'2020-10-10'}],nextOffset});
  pending[0].done(result('Wrong',3,null));pending[1].done(result('Current',4,48));await tick();
  f.more();assert.equal(pending[2].options.offset,48);pending[2].done(result('Current',5,null));await tick();
- assert.deepEqual(received,['Current','Current']);assert.equal(s.movies.length,2);assert.deepEqual(f.movie('tmdb-missing:4').directors,[]);assert.equal(f.movie('tmdb-missing:3'),undefined);
+ assert.deepEqual(received,['Current','Current']);assert.equal(s.titles.length,2);assert.deepEqual(f.title('tmdb-missing:4').directors,[]);assert.equal(f.title('tmdb-missing:3'),undefined);
 });

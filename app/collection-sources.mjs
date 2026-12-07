@@ -1,25 +1,29 @@
-import {creditMovies,matchFilmLibrary,fileTitleKeys} from './director-filmography.mjs';
+import {creditMovies,creditSeries,matchFilmLibrary,matchSeriesLibrary,fileTitleKeys,localDateKey} from './director-filmography.mjs';
 import {matchedId,creditedDirectors} from './director-review.mjs';
 import {collectionLinks,sourceKey} from './public/collection-links.js';
 
 const week=7*24*60*60*1000;
 const types=new Set(['actor','studio']);
 const goodId=id=>Number.isSafeInteger(id)&&id>0;
-const key=s=>'collectionFilmography.'+s.type+'.'+s.tmdbId;
+const key=(s,media='movie')=>(media==='tv'?'collectionTV.':'collectionFilmography.')+s.type+'.'+s.tmdbId;
+const feeds=sources=>sources.flatMap(source=>source.includeTV===true?[{source,media:'movie'},{source,media:'tv'}]:[{source,media:'movie'}]);
 const same=(a,b)=>a?.type===b?.type&&a?.tmdbId===b?.tmdbId;
 const unique=values=>[...new Set(values)];
 export class CollectionInputError extends Error {}
-export function collectionSource(value){
+export function collectionSource(value,prior){
  if(value===null)return null;
  if(!types.has(value?.type)||!goodId(value.tmdbId)||typeof value.name!=='string'||!value.name.trim()||value.name.trim().length>250)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
- return {type:value.type,tmdbId:value.tmdbId,name:value.name.trim()};
+ if(Object.hasOwn(value,'includeTV')&&typeof value.includeTV!=='boolean')throw new CollectionInputError('Choose whether to include TV shows for each link.');
+ const includeTV=Object.hasOwn(value,'includeTV')?value.includeTV:prior?.includeTV===true;
+ return {type:value.type,tmdbId:value.tmdbId,name:value.name.trim(),...(includeTV?{includeTV:true}:{})};
 }
 // Read old clients' single-source edits without letting them drop extra links they cannot see.
 export function sourcesForSave(arg,existing){
- const prior=collectionLinks(existing);
+ const prior=collectionLinks(existing),byKey=new Map(prior.map(s=>[sourceKey(s),s]));
+ const normalize=value=>collectionSource(value,value&&byKey.get(sourceKey(value)));
  if(!Object.hasOwn(arg,'sources')){
   if(!Object.hasOwn(arg,'source'))return prior;
-  const first=collectionSource(arg.source);
+  const first=normalize(arg.source);
   if(prior.length>1){
    if(same(first,prior[0]))return prior;
    throw new CollectionInputError('Reload Lunaflix to change the linked actors and studios in this collection.');
@@ -29,16 +33,16 @@ export function sourcesForSave(arg,existing){
  if(!Array.isArray(arg.sources))throw new CollectionInputError('Choose a list of actors and studios.');
  const links=new Map();
  for(const value of arg.sources){
-  const source=collectionSource(value);if(!source)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
-  if(!links.has(sourceKey(source)))links.set(sourceKey(source),source);
+  const source=normalize(value);if(!source)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
+  const k=sourceKey(source);if(!links.has(k))links.set(k,source);else if(source.includeTV)links.get(k).includeTV=true;
  }
  return [...links.values()];
 }
-// Match once against the union, so a filename ambiguous across two sources stays ambiguous.
+// Match separately by media type. A movie and a show can share the same numeric TMDB ID.
 // Another credit may have a poster or release date that the first one did not supply.
-function unionFilms(lists){
+function unionCredits(lists,field){
  const films=new Map();
- for(const list of lists)for(const film of list.films){
+ for(const list of lists)for(const film of list[field]){
   const old=films.get(film.tmdbId);
   if(!old){films.set(film.tmdbId,{...film});continue;}
   for(const field of ['title','originalTitle','releaseDate','overview','poster','backdrop'])if(!old[field]&&film[field])old[field]=film[field];
@@ -96,8 +100,8 @@ export class CollectionSources {
    type,tmdbId:r.id,name:r.name.trim(),detail:type==='actor'?[r.known_for_department,...(r.known_for||[]).slice(0,3).map(f=>f.title||f.name)].filter(Boolean).join(' · '):r.origin_country||''
   })),nextPage:page<Math.min(result.total_pages,500)?page+1:null};
  }
- async catalogue(source,refresh=false){
-  const k=key(source);
+ async catalogue(source,refresh=false,media='movie'){
+  const tv=media==='tv',k=key(source,media);
   if(this.pending.has(k))return this.pending.get(k);
   const cached=this.get(k,null);
   if(!refresh&&cached&&this.now()-cached.saved<week)return {...cached,stale:false};
@@ -105,12 +109,12 @@ export class CollectionSources {
    try{
     let rows=[],truncated=false;
     if(source.type==='actor'){
-     const result=await this.art.api('person/'+source.tmdbId+'/movie_credits',{language:'en-US'});
+     const result=await this.art.api('person/'+source.tmdbId+(tv?'/tv_credits':'/movie_credits'),{language:'en-US'});
      if(!Array.isArray(result?.cast))throw Error('TMDB returned incomplete acting credits. Please retry.');
      rows=result.cast;
     }else{
      const page=async n=>{
-      const r=await this.art.api('discover/movie',{with_companies:String(source.tmdbId),sort_by:'primary_release_date.asc',language:'en-US',page:n});
+      const r=await this.art.api('discover/'+media,{with_companies:String(source.tmdbId),...(tv?{sort_by:'first_air_date.asc',include_null_first_air_dates:'true'}:{sort_by:'primary_release_date.asc'}),language:'en-US',page:n});
       if(r?.page!==n||!Number.isSafeInteger(r.total_pages)||r.total_pages<0||!Array.isArray(r.results))throw Error('TMDB returned an incomplete studio catalogue. Please retry.');
       return r;
      };
@@ -121,14 +125,16 @@ export class CollectionSources {
       for(const r of pages)rows=rows.concat(r.results);
      }
     }
-    const result={films:creditMovies(rows),saved:this.now(),truncated};this.put(k,result);return {...result,stale:false};
+    const result={...(tv?{shows:creditSeries(rows)}:{films:creditMovies(rows)}),saved:this.now(),truncated};this.put(k,result);return {...result,stale:false};
    }catch(e){if(cached)return {...cached,stale:true};throw e;}
   })().finally(()=>this.pending.delete(k));
   this.pending.set(k,task);return task;
  }
  async prepare(sources,existing){
-  const prior=new Set(collectionLinks(existing).map(sourceKey));
-  for(const s of sources)if(!prior.has(sourceKey(s))||!this.get(key(s),null))await this.catalogue(s);
+  const prior=new Set(feeds(collectionLinks(existing)).map(({source,media})=>key(source,media)));
+  for(const {source,media} of feeds(sources)){
+   const k=key(source,media);if(!prior.has(k)||!this.get(k,null))await this.catalogue(source,false,media);
+  }
  }
  async movieDirectors(id){
   if(!goodId(id))throw new CollectionInputError('Choose a valid TMDB movie.');
@@ -156,28 +162,35 @@ export class CollectionSources {
  }
  describe(record,files){
   const links=collectionLinks(record);if(!links.length)return record;
-  const lists=links.map(s=>this.get(key(s),null)).filter(Boolean),owned=this.match(unionFilms(lists),files).owned;
+  const movieLists=links.map(s=>this.get(key(s),null)).filter(Boolean);
+  const owned=this.match(unionCredits(movieLists,'films'),files).owned;
+  if(links.some(s=>s.includeTV)){
+   const tv=links.filter(s=>s.includeTV).map(s=>this.get(key(s,'tv'),null)).filter(Boolean);
+   owned.push(...matchSeriesLibrary(unionCredits(tv,'shows'),files,this.art.metadata).owned);
+  }
   return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
  async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0}={}){
   const links=collectionLinks(record);
   if(!links.length)throw new CollectionInputError('Open a collection with linked actors or studios first.');
   if(![showMissing,releasedOnly,refresh].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0)throw new CollectionInputError('Choose valid collection filters.');
-  const lists=[],unavailableSources=[];let error;
-  // Each source owns its cache. Keep studio pagination bounded even when many links are selected.
-  for(const source of links){
-   try{lists.push(await this.catalogue(source,refresh));}
-   catch(e){error=e;unavailableSources.push(source.name);}
+  const includeTV=links.some(s=>s.includeTV),movies=[],tv=[],unavailableSources=[];let error;
+  // Each source's movie and TV credits expire independently and are reused across collections.
+  for(const {source,media} of feeds(links)){
+   try{(media==='tv'?tv:movies).push(await this.catalogue(source,refresh,media));}
+   catch(e){error=e;unavailableSources.push(source.name+(includeTV?(media==='tv'?' (TV)':' (movies)'):''));}
   }
-  if(!lists.length)throw error;
-  const credits={films:unionFilms(lists),saved:Math.min(...lists.map(c=>c.saved)),stale:lists.every(c=>c.stale)};
-  const match=()=>this.match(credits.films,readItems());
-  let filtered={movies:[],stale:credits.stale,checkedAt:credits.saved,unverified:0};
-  if(showMissing){
-   // All credits already carry release dates. Look up detailed classifications only for
-   // the requested batch of feature candidates, reusing the directors' per-movie cache.
-   filtered=await this.filmographies.selectMissing(credits,()=>match().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?48:Infinity,dateOnly:true});
+  const lists=[...movies,...tv];if(!lists.length)throw error;
+  const checkedAt=Math.min(...lists.map(c=>c.saved)),credits={films:unionCredits(movies,'films'),saved:checkedAt,stale:movies.length>0&&movies.every(c=>c.stale)};
+  const matchMovies=()=>this.match(credits.films,readItems());
+  let filtered={movies:[],stale:credits.stale,checkedAt,unverified:0};
+  if(showMissing&&movies.length){
+   try{filtered=await this.filmographies.selectMissing(credits,()=>matchMovies().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?48:Infinity,dateOnly:true});}
+   catch(e){if(!tv.length)throw e;unavailableSources.push('movie details');}
   }
-  return {...filtered,owned:match().owned,stale:filtered.stale||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
+  const series=tv.length?matchSeriesLibrary(unionCredits(tv,'shows'),readItems(),this.art.metadata):{owned:[],missing:[]};
+  const today=localDateKey(this.now());
+  const shows=showMissing&&offset===0?series.missing.filter(s=>!releasedOnly||(s.releaseDate&&s.releaseDate<=today)):[];
+  return {...filtered,...(includeTV?{shows}:{}),owned:unique([...matchMovies().owned,...series.owned]),stale:filtered.stale||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
  }
 }
