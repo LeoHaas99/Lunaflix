@@ -2,6 +2,16 @@ import {directorFolderLookup} from './film-destination.js';
 const $=s=>document.querySelector(s);
 const fold=s=>s.trim().normalize('NFC').toLowerCase();
 
+export function groupLibrary(files,links,credits){
+ const groups=new Map();
+ for(const f of files){
+  const collection=f.kind==='movie'&&f.collection==='Loose movies'?'':f.collection;
+  if(!groups.has(f.groupId))groups.set(f.groupId,{id:f.groupId,title:f.title,year:f.year,kind:f.kind,files:[],collection,collections:[]});
+  const group=groups.get(f.groupId);group.files.push(f);if(!group.collections.includes(collection))group.collections.push(collection);
+ }
+ return includeLinkedDirectors([...groups.values()],links,credits);
+}
+
 // Merge memberships at the title level. Playback, editions, subtitles and watched history
 // still use the original file and title IDs.
 export function includeLinkedDirectors(groups,links={},credits={}){

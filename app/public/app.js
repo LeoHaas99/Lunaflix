@@ -1,8 +1,9 @@
 import {viewerHeaders,resolveViewer,showViewer,connectViewers} from './viewers.js';
 import {paintCollections,connectCollectionsEditor,folderCard,bindShelfArtwork,enterShelf} from './collections.js';
-import {connectDirectorChoices,includeLinkedDirectors,directorCounts} from './director-links.js';
+import {connectDirectorChoices,groupLibrary,directorCounts} from './director-links.js';
 import {connectBrowse,renderBanners,bannerPage,refreshPreviewDirectors} from './browse.js';
 import {browseView} from './browse-defaults.js';
+import {favoriteCatalog,connectFavorites} from './favorites.js';
 import {collectionLinks,sourceKey} from './collection-links.js';
 import {createFilmography,createMovieDirectorCredits,filmSearchURL} from './director-filmography.js';
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
@@ -20,12 +21,11 @@ let continuePage=0,continueKey='',browseContext='';
 let startupBusy=false;
 function showStartup(p){if(!p||startupBusy)return;document.querySelectorAll('[data-startup]').forEach(b=>b.checked=p[b.dataset.startup]);}
 document.querySelectorAll('[data-startup]').forEach(b=>b.addEventListener('change',async()=>{if(startupBusy)return;startupBusy=true;const fields=[...document.querySelectorAll('[data-startup]')];fields.forEach(x=>x.disabled=true);try{library.windowStartup=await post('window-startup',{launcher:b.dataset.startup,fullscreen:b.checked});}catch(e){toast(e.message);}finally{startupBusy=false;fields.forEach(x=>x.disabled=false);showStartup(library.windowStartup);}}));
-let shelfCounts=new Map();
+let shelfCounts=new Map(),favoriteTargets=favoriteCatalog(),favoriteRevision=0;
 const visibleDirector=name=>$('#singleMovieDirectors').checked||(shelfCounts.get(name)||0)>1;
 let movieLayout='movies',openedCollectionId=null,collectionOverviewQuery='';
 const openCollection=()=>library.customCollections?.find(c=>c.id===openedCollectionId);
 try{movieLayout=localStorage.getItem('reelroom.movieLayout')==='folders'?'folders':'movies';}catch{}
-function fileCollection(f){return f.kind==='movie'?(f.collection==='Loose movies'?'':f.collection):f.collection;}
 const hue=s=>[...s].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4000);}
 async function post(route,body={}){const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j;}
@@ -47,10 +47,14 @@ function detailDate(g){
  if(!date)return g.year?esc(g.year)+' · ':'';
  return (g.kind==='series'?'First aired ':'Released ')+`<time datetime="${date}">${esc(dateLabel(g,art))}</time> · `;
 }
-async function load(){library=await(await fetch('/api/library',{headers:viewerHeaders()})).json();for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);appearance.load(library.appearance);const map=new Map();for(const f of library.items){if(!map.has(f.groupId))map.set(f.groupId,{id:f.groupId,title:f.title,year:f.year,kind:f.kind,files:[],collection:fileCollection(f),collections:[]});const group=map.get(f.groupId);group.files.push(f);if(!group.collections.includes(fileCollection(f)))group.collections.push(fileCollection(f));}groups=includeLinkedDirectors([...map.values()],library.directorLinks,library.movieDirectors);shelfCounts=directorCounts(groups,library.artwork);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();refreshStorage();if(library.scanning)setTimeout(load,1000);}
-function collections(){
- const field=$('#collection'), saved=field.value;
- const names=(view==='movie'?[...shelfCounts.keys()].filter(visibleDirector):[...new Set(groups.filter(g=>g.kind===view).flatMap(g=>g.collections))]).sort((a,b)=>a.localeCompare(b));
+async function load(){
+ const revision=favoriteRevision,next=await(await fetch('/api/library',{headers:viewerHeaders()})).json();
+ // A scan or focus refresh that started before a star click may still be in flight.
+ if(revision!==favoriteRevision&&library?.profile.id===next.profile.id)next.favorites=library.favorites;
+ library=next;for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);appearance.load(library.appearance);groups=groupLibrary(library.items,library.directorLinks,library.movieDirectors);shelfCounts=directorCounts(groups,library.artwork);favoriteTargets=favoriteCatalog(shelfCounts.keys(),library.movieDirectors,library.customCollections);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();refreshStorage();if(library.scanning)setTimeout(load,1000);}
+function collections(preferred){
+ const field=$('#collection'), saved=preferred??field.value;
+ const names=(view==='movie'?[...shelfCounts.keys()].filter(name=>visibleDirector(name)||(movieLayout==='folders'&&name===saved)):[...new Set(groups.filter(g=>g.kind===view).flatMap(g=>g.collections))]).sort((a,b)=>a.localeCompare(b));
  $('#folderFilterLabel').textContent=view==='movie'?'Director':'Folder';
  field.innerHTML=(view==='movie'?'<option value="">All directors</option>':'<option value="">All folders</option>')+names.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');field.value=names.includes(saved)?saved:'';
 }
@@ -75,6 +79,14 @@ const creditData=createMovieDirectorCredits(id=>post('movies/credit-directors',{
  g.directors=names;
  const meta=$('#grid .missing-movie[data-id="'+id+'"] p');if(meta)meta.textContent=['Movie',g.year,...names].filter(Boolean).join(' · ');
  refreshPreviewDirectors(id);
+});
+const favorites=connectFavorites({
+ save:async(change,profile)=>{
+  const result=await post('favorites',change);
+  if(library.profile.id===profile){favoriteRevision++;library.favorites=result.favorites;render();}
+ },
+ open:entry=>navigateTo(entry.type==='director'?'movie':'collections',entry),
+ toast
 });
 const creditObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
  for(const entry of entries){
@@ -106,6 +118,8 @@ function render(){
   if(mixed&&openedCollectionId&&!openCollection()){openedCollectionId=null;$('#search').value=collectionOverviewQuery;}
   const record=mixed?openCollection():null,overview=mixed&&!record;
   const folderMode=movie&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
+  const favorite=record?favoriteTargets.find('collection',record.id):folderMode&&folder?favoriteTargets.director(folder):null;
+  favorites.show(library.favorites||[],favoriteTargets,favorite,library.profile.id);
   const discover=folderMode&&$('#missingDirectorMovies').checked,allowMissing=discover&&$('#status').value!=='watched';
   const links=collectionLinks(record),linked=links.length>0,includeTV=links.some(s=>s.includeTV),showCollectionMissing=linked&&$('#missingCollectionMovies').checked,includeCollectionMissing=showCollectionMissing&&$('#status').value!=='watched';
   const scope=$(linked?'#collectionDiscoveryScope':'#directorDiscoveryScope').value,releasedOnly=$(linked?'#hideUnreleasedCollectionMovies':'#hideUnreleasedDirectorMovies').checked;
@@ -319,13 +333,25 @@ function detail(id){
  }
  restore();
 }
-document.addEventListener('click',async e=>{try{const card=e.target.closest('.card');if(card)detail(card.dataset.id);const nav=e.target.closest('[data-view]');if(nav){window.scrollTo({top:0,behavior:'instant'});if(view==='collections'||nav.dataset.view==='collections')$('#search').value='';openedCollectionId=null;collectionOverviewQuery='';view=nav.dataset.view;document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b===nav);if(b===nav)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});$('#collection').value='';collections();render();}if(e.target.closest('.close'))e.target.closest('dialog').close();const play=e.target.closest('.play');if(play){play.disabled=true;try{const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);const res=await post('play',{id:play.dataset.id,fullscreen:full,launcher:new URL(location.href).searchParams.get('launcher')});toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':'Opening in MPC-BE');await load();}finally{play.disabled=false;}}const ep=e.target.closest('.episode-watched');if(ep){const group=current;await post('state',{id:ep.dataset.id,watched:!library.states[ep.dataset.id]?.watched});await load();if($('#details').open&&current===group)detail(group);}if(e.target.id==='toggleWatched'){const g=groups.find(g=>g.id===current);await post('state',{id:g.id,watched:!watched(g)});await load();if($('#details').open&&current===g.id)detail(g.id);}}catch(err){toast(err.message);}});
+document.addEventListener('click',async e=>{try{const card=e.target.closest('.card');if(card)detail(card.dataset.id);const nav=e.target.closest('[data-view]');if(nav)navigateTo(nav.dataset.view);if(e.target.closest('.close'))e.target.closest('dialog').close();const play=e.target.closest('.play');if(play){play.disabled=true;try{const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);const res=await post('play',{id:play.dataset.id,fullscreen:full,launcher:new URL(location.href).searchParams.get('launcher')});toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':'Opening in MPC-BE');await load();}finally{play.disabled=false;}}const ep=e.target.closest('.episode-watched');if(ep){const group=current;await post('state',{id:ep.dataset.id,watched:!library.states[ep.dataset.id]?.watched});await load();if($('#details').open&&current===group)detail(group);}if(e.target.id==='toggleWatched'){const g=groups.find(g=>g.id===current);await post('state',{id:g.id,watched:!watched(g)});await load();if($('#details').open&&current===g.id)detail(g.id);}}catch(err){toast(err.message);}});
 for(const id of ['search','collection','missingCovers','missingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','missingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','sort'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
 $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='movie'):filtered();const list=pool.filter(g=>!watched(g));const choices=list.length?list:pool;if(choices.length)detail(choices[Math.floor(Math.random()*choices.length)].id);else toast('No titles match your filters.');};
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
 $('#settings').onclick=()=>{browse.open();appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await post('settings',{movies:f.movies.value,series:f.series.value,player:f.player.value,fullscreen:f.fullscreen.checked});$('#settingsDialog').close();await post('scan');await load();toast('Settings saved');}catch(e){toast(e.message);}};
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();$('#search').focus();}});
+function navigateTo(section,shortcut=null){
+ enterShelf(null);window.scrollTo({top:0,behavior:'instant'});
+ if(view==='collections'||section==='collections'||shortcut)$('#search').value='';
+ view=section;collectionOverviewQuery='';openedCollectionId=shortcut?.type==='collection'?shortcut.id:null;
+ if(shortcut?.type==='director')movieLayout='folders';
+ for(const button of document.querySelectorAll('nav [data-view]')){
+  const selected=button.dataset.view===section;button.classList.toggle('active',selected);
+  if(selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+ }
+ collections(shortcut?.type==='director'?shortcut.name:'');render();
+ if(shortcut)($('#grid .card')||$(shortcut.type==='director'?'#folderBack':'#allCollections')).focus({preventScroll:true});
+}
 function renderFolders(list){
  const buckets=new Map();
  for(const g of list)for(const name of g.collections){if(!buckets.has(name))buckets.set(name,[]);buckets.get(name).push(g);}
@@ -339,11 +365,10 @@ document.querySelectorAll('[data-layout]').forEach(button=>button.addEventListen
  enterShelf(null);
  movieLayout=button.dataset.layout;
  try{localStorage.setItem('reelroom.movieLayout',movieLayout);}catch{}
- $('#collection').value='';
+ collections('');
  render();
 }));
-for(const nav of document.querySelectorAll('nav [data-view]'))nav.addEventListener('click',()=>enterShelf(null));
-$('#folderBack').onclick=()=>{const previous=$('#collection').value;$('#collection').value='';render();const target=$('#grid [data-folder="'+CSS.escape(previous)+'"]')||$('#movieLayouts [aria-pressed=true]');target?.focus({preventScroll:true});if(target?.closest('#grid'))target.scrollIntoView({block:'nearest',behavior:'instant'});};
+$('#folderBack').onclick=()=>{const previous=$('#collection').value;collections('');render();const target=$('#grid [data-folder="'+CSS.escape(previous)+'"]')||$('#movieLayouts [aria-pressed=true]');target?.focus({preventScroll:true});if(target?.closest('#grid'))target.scrollIntoView({block:'nearest',behavior:'instant'});};
 document.addEventListener('click',e=>{const folder=e.target.closest('[data-folder]');if(folder){$('#collection').value=folder.dataset.folder;render();($('#grid .card')||$('#folderBack')).focus({preventScroll:true});}});
 function enterCollection(id){
  if(!library.customCollections?.some(c=>c.id===id))return;

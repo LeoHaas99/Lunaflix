@@ -1,5 +1,7 @@
 import {PlayerExitMonitor} from './player-exit.mjs';
 import {Profiles} from './profiles.mjs';
+import {favoriteCatalog,updateFavorites} from './public/favorites.js';
+import {groupLibrary,directorCounts} from './public/director-links.js';
 import {ProfilePictures} from './profile-pictures.mjs';
 import {ProfilePlayback} from './profile-playback.mjs';
 import {readBrowseDefaults,updateBrowseDefaults} from './public/browse-defaults.js';
@@ -42,6 +44,8 @@ const pictures=new ProfilePictures(get,put);
 const windowStartup=()=>({desktop:true,tv:true,...get('windowStartup',{})});
 const browseDefaultsKey=profile=>'browseDefaults.'+profile.id;
 const browseDefaults=profile=>readBrowseDefaults(get(browseDefaultsKey(profile),null));
+const favoritesKey=p=>'shelfFavorites.'+p.id;
+const favoritesFor=p=>get(favoritesKey(p),[]);
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
@@ -125,7 +129,7 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items),directorRevision:directorReview.revision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),directorRevision:directorReview.revision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),directorRevision:directorReview.revision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -162,6 +166,19 @@ const server=http.createServer(async(req,res)=>{
    const limit=['/api/import/jobs','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+   if(url.pathname==='/api/favorites'){
+    const p=viewer(),saved=favoritesFor(p);let catalog,next;
+    if(arg?.starred===true){
+     const records=get('customCollections',[]);
+     if(arg.type==='director'){
+      const credits=directorReview.catalogue(items,true),groups=groupLibrary(items,directorReview.links(true),credits);
+      catalog=favoriteCatalog(directorCounts(groups,art.metadata).keys(),credits,records);
+     }else catalog=favoriteCatalog([],{},records);
+    }
+    try{next=updateFavorites(saved,arg,catalog);}catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
+    if(next.length!==saved.length)put(favoritesKey(p),next);
+    return json(res,200,{favorites:next});
+   }
    if(url.pathname==='/api/browse-defaults'){
     const key=browseDefaultsKey(viewer());let defaults;
     try{defaults=updateBrowseDefaults(get(key,null),arg);}catch(e){return json(res,400,{error:e.message});}
@@ -315,7 +332,12 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,{collection:collectionSources.describe(entry,items)});
    }
    if(url.pathname==='/api/collections/delete') {
-    put('customCollections',get('customCollections',[]).filter(c=>c.id!==arg.id));return json(res,200,{ok:true});
+    put('customCollections',get('customCollections',[]).filter(c=>c.id!==arg.id));
+    for(const p of profiles.list()){
+     const saved=favoritesFor(p),remaining=saved.filter(f=>f.type!=='collection'||f.id!==arg.id);
+     if(remaining.length!==saved.length)put(favoritesKey(p),remaining);
+    }
+    return json(res,200,{ok:true});
    }
    if(url.pathname==='/api/import/folders') {
     const root=arg.kind==='movie'?settings.movies:arg.kind==='series'?settings.series:null;
@@ -370,6 +392,7 @@ const server=http.createServer(async(req,res)=>{
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
   assets['/director-links.js']='director-links.js';
+  assets['/favorites.js']='favorites.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
   assets['/film-destination.js']='film-destination.js';

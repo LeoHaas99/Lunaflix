@@ -287,6 +287,38 @@ html[data-screen=tv] #directorChoices{width:min(31em,91vw)}
 .season-files>.file-row:first-child{border-top:0}
 @media(prefers-reduced-motion:no-preference){.season-chevron{transition:transform .14s ease}}
 
+/* Profile shortcuts share the rail's sizing, accent and remote focus treatment. */
+#favoriteShelf{padding-inline:.65em;min-width:2.5em}
+#favoriteShelf[aria-pressed=true]{color:var(--accent)}
+#favoriteShelf[aria-pressed=true] .icon{fill:currentColor}
+#favoriteSection{display:flex;flex-direction:column;min-width:0;min-height:0;margin-top:1.2em}
+#favoriteHeading{margin:0 .65em .5em}
+.rail #favoriteList{display:grid;gap:2px;margin:0;padding:4px;overflow:auto;min-height:0;max-height:min(35vh,25rem);scrollbar-width:thin;overscroll-behavior:contain}
+.favorite-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-width:0}
+.rail #favoriteList .favorite-link{gap:.5em;padding:.55em .35em}
+.favorite-link span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.favorite-link[aria-current=page]{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.favorite-link[aria-disabled=true]{opacity:.65}
+.rail #favoriteList .favorite-remove{width:1.6em;min-height:1.8em;padding:0;justify-content:center;opacity:0}
+.rail #favoriteList .favorite-row:is(:hover,:focus-within) .favorite-remove{opacity:1}
+@media(hover:none){.rail #favoriteList .favorite-remove{opacity:1}}
+@media(min-width:656px) and (max-width:949px){
+ .rail #favoriteList{padding-inline:2px}
+ .rail #favoriteList .favorite-row{display:flex;flex-direction:column}
+ .rail #favoriteList .favorite-link{display:block;padding:.35em .15em;line-height:1.2}
+ .rail #favoriteList .favorite-link .icon{width:1em;height:1em}
+ .rail #favoriteList .favorite-link span{display:-webkit-box;font-size:11px}
+ .rail #favoriteList .favorite-remove{position:absolute;top:0;right:0;width:18px;min-height:18px;font-size:15px;background:var(--panel)}
+}
+@media(max-width:655px){
+ .rail:has(#favoriteSection:not([hidden])){flex-wrap:wrap}
+ #favoriteSection{order:1;flex-direction:row;align-items:center;gap:.35em;flex:1 1 100%;margin:0;overflow:hidden}
+ #favoriteHeading{display:block;flex:none;margin:0;font-size:9px}
+ .rail #favoriteList{display:flex;min-width:0;gap:.5em;max-height:none}
+ .favorite-row{flex:none;max-width:15em}
+ .rail #favoriteList .favorite-link{min-height:30px}
+ .rail #favoriteList .favorite-link span{display:block;white-space:nowrap;text-overflow:ellipsis}
+}
 /* Shared shelves contain whole titles. Keep the media type visible in both layouts. */
 #collectionActions{display:flex;align-items:center;gap:.6em;flex-wrap:wrap}
 #collectionActions button{width:auto;font-size:var(--ui)}

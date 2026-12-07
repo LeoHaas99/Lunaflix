@@ -8,7 +8,7 @@ const tvLaunch = url.searchParams.get('layout') === 'tv';
 const tv = () => root.dataset.screen === 'tv';
 const visible = el => !!el && !!el.getClientRects().length && !el.closest('[inert],[hidden]') && !el.disabled && (!el.closest('details:not([open])') || el.matches('summary'));
 const all = el => [...el.querySelectorAll(controls)].filter(visible);
-const activeNav = () => $('nav .active');
+const activeNav = () => $('#favoriteList [aria-current=page]')||$('nav [data-view].active');
 const cards = () => [...document.querySelectorAll('#grid .card,#grid .folder-card')].filter(visible);
 let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
 let editor=null, nativeSelect=null, lastKey=0;
@@ -27,7 +27,8 @@ const describe = el => {
 function focus(el,scroll=true) {
  if (!visible(el)) return false;
  el.focus({preventScroll:true});
- if(el.closest('.topbar')) window.scrollTo({top:0,left:0,behavior:'instant'});
+ if(el.closest('#favoriteList'))el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ else if(el.closest('.topbar')) window.scrollTo({top:0,left:0,behavior:'instant'});
  else if(scroll&&catalogue()&&el.closest('#catalogueScroll')){
   const scroller=$('#catalogueScroll'),area=scroller.getBoundingClientRect(),r=el.getBoundingClientRect();
   const above=r.top-area.top-5,below=r.bottom-area.bottom+5;
@@ -183,13 +184,16 @@ function arrows(key){
  if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
  if(dialog){if(!dialog.contains(el))focus(destination(dialog));else if(dialog.id!=='details'||!seasonArrows(el,key))focus(nearest(el,all(dialog),key));return true;}
  if(el.closest('aside')){
+  const row=el.closest('.favorite-row');
+  if(row&&key==='ArrowRight'&&el===row.firstElementChild)return focus(row.lastElementChild);
+  if(row&&key==='ArrowLeft'&&el===row.lastElementChild)return focus(row.firstElementChild);
   if(key==='ArrowRight'){
    if(catalogue()){const from=railReturn&&$('main '+railReturn);focus(visible(from)?from:viewControl());}
    else focus(mainFirst())||focus($('#search'));
    railReturn=null;
   }
   if(key==='ArrowUp'||key==='ArrowDown'){
-   railReturn=null;const list=all($('aside')),i=list.indexOf(el);focus(list[i+(key==='ArrowUp'?-1:1)]);
+   railReturn=null;const list=all($('aside')).filter(b=>!b.matches('.favorite-remove')),i=list.indexOf(row?.firstElementChild||el);focus(list[i+(key==='ArrowUp'?-1:1)]);
   }
   return true;
  }

@@ -39,7 +39,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/collection-links.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/collection-links.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
     const png=Buffer.from(await portrait.arrayBuffer());
@@ -87,6 +87,34 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal((await post('save',{id,name:'Single again',sources:[source],members:[]})).status,200);
       const reverted=(await(await post('save',{id,name:'Manual again',members:[],source:null})).json()).collection;assert.equal(reverted.source,undefined);
       assert.equal((await post('delete',{id})).status,200);
+    });
+    await t.test('shelf favorites persist per profile, honor collection renames and disappear on deletion',async()=>{
+      const api=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const read=async id=>(await(await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).favorites;
+      const friend=(await(await api('profiles/create','main',{name:'Favorites viewer'})).json()).profile.id;
+      const c=(await(await api('collections/save','main',{name:'Favorites fixture',members:[]})).json()).collection;
+      const body={type:'collection',id:c.id,starred:true};
+      assert.deepEqual(await read('main'),[]);assert.deepEqual(await read(friend),[]);
+      assert.equal((await fetch(base+'/api/favorites',{method:'POST',body:JSON.stringify(body)})).status,403);
+      assert.equal((await api('favorites','main',{...body,id:'never existed'})).status,404);
+      assert.equal((await api('favorites','main',{...body,starred:1})).status,400);
+      assert.equal((await api('favorites','main',body)).status,200);await api('favorites','main',body);
+      assert.deepEqual(await read('main'),[{type:'collection',id:c.id,name:c.name}]);assert.deepEqual(await read(friend),[]);
+      await api('favorites',friend,body);await api('favorites','main',{...body,starred:false});assert.equal((await read(friend)).length,1);assert.deepEqual(await read('main'),[]);
+      await api('collections/save','main',{id:c.id,name:'Renamed favorites fixture',members:[]});
+      child.kill();await done;await start();({token}=await(await fetch(base+'/api/session')).json());
+      const library=await(await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':friend}})).json();
+      assert.equal(library.favorites[0].id,library.customCollections.find(x=>x.name==='Renamed favorites fixture').id);
+      await api('favorites','main',body);await api('collections/delete','main',{id:c.id});
+      assert.deepEqual(await read(friend),[]);assert.deepEqual(await read('main'),[]);
+      await fs.mkdir(at('movies/Favorites director'));const film=at('movies/Favorites director/(2001) A film.mkv');await fs.writeFile(film,'fixture');
+      await api('scan','main',{});
+      const director={type:'director',id:'shelf:Favorites director',starred:true};
+      assert.equal((await api('favorites','main',director)).status,200);
+      assert.deepEqual(await read('main'),[{type:'director',id:director.id,name:'Favorites director'}]);assert.deepEqual(await read(friend),[]);
+      await fs.unlink(film);await api('scan','main',{});
+      assert.equal((await api('favorites',friend,director)).status,404);
+      await api('favorites','main',{...director,starred:false});assert.deepEqual(await read('main'),[]);
     });
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
