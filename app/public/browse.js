@@ -9,8 +9,16 @@ export function connectBrowse(redraw,post){
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
  const missing=$('#missingDirectorMovies'),scope=$('#directorDiscoveryScope'),released=$('#hideUnreleasedDirectorMovies');
  const cm=$('#missingCollectionMovies'),cs=$('#collectionDiscoveryScope'),cr=$('#hideUnreleasedCollectionMovies');
+ const ct=$('#showCollectionTV'),cts=$('#collectionTVScope');
  const collectionPrefs=()=>collectionDiscoveryDefaults(saved.collectionDiscovery);
- function applyCollectionDiscovery(){const p=collectionPrefs();cm.checked=p.showMissing;cs.value=p.scope;cr.checked=p.hideUnreleased;}
+ function applyCollectionDiscovery(previous){
+  const p=collectionPrefs();
+  if(!previous||p.showMissing!==previous.showMissing)cm.checked=p.showMissing;
+  if(!previous||p.scope!==previous.scope)cs.value=p.scope;
+  if(!previous||p.hideUnreleased!==previous.hideUnreleased)cr.checked=p.hideUnreleased;
+  if(!previous||p.tv.enabled!==previous.tv.enabled)ct.checked=p.tv.enabled;
+  if(!previous||p.tv.scope!==previous.tv.scope)cts.value=p.tv.scope;
+ }
  let saved=readBrowseDefaults(),loadedProfile=null,active=null,saving=false,draft=null,editing='titles';
  const hints={
   titles:'Choose how the movie title grid opens.',
@@ -33,12 +41,13 @@ export function connectBrowse(redraw,post){
   fields.hideUnreleasedDirectorMovies.checked=draft.hideUnreleasedDirectorMovies;
   const cp=collectionDiscoveryDefaults(draft.collectionDiscovery);
   fields.showMissingCollectionMovies.checked=cp.showMissing;fields.collectionDiscoveryScope.value=cp.scope;fields.hideUnreleasedCollectionMovies.checked=cp.hideUnreleased;
+  fields.showMissingCollectionTV.checked=cp.tv.enabled;fields.collectionTVScope.value=cp.tv.scope;
   $('#browseCollectionOption').hidden=key!=='collections';$('#defaultCollectionDiscoveryOptions').hidden=!cp.showMissing;
   $('#defaultDiscoveryOptions').hidden=!fields.showMissingDirectorMovies.checked;
   $('#browseViewHint').textContent=hints[key];$('#browseDirectorOption').hidden=key!=='directors';
  }
  function rememberEditor(){
-  draft.collectionDiscovery={showMissing:fields.showMissingCollectionMovies.checked,scope:fields.collectionDiscoveryScope.value,hideUnreleased:fields.hideUnreleasedCollectionMovies.checked};
+  draft.collectionDiscovery={showMissing:fields.showMissingCollectionMovies.checked,scope:fields.collectionDiscoveryScope.value,hideUnreleased:fields.hideUnreleasedCollectionMovies.checked,tv:{enabled:fields.showMissingCollectionTV.checked,scope:fields.collectionTVScope.value}};
   draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
   draft.showSingleMovieDirectors=fields.showSingleMovieDirectors.checked;
   draft.showMissingDirectorMovies=fields.showMissingDirectorMovies.checked;
@@ -51,7 +60,7 @@ export function connectBrowse(redraw,post){
  for(const button of buttons)button.onclick=()=>{setStatus(button.dataset.status);redraw();};
  form.onsubmit=async e=>{
   e.preventDefault();if(saving||!draft)return;rememberEditor();
-  const changes={views:{}},profile=loadedProfile;
+  const changes={views:{}},profile=loadedProfile,previousCollection=collectionPrefs();
   for(const key of browseViews){
    const a=draft.views[key],b=saved.views[key];if(a.status!==b.status||a.sort!==b.sort)changes.views[key]=a;
   }
@@ -59,7 +68,7 @@ export function connectBrowse(redraw,post){
   if(draft.showMissingDirectorMovies!==saved.showMissingDirectorMovies)changes.showMissingDirectorMovies=draft.showMissingDirectorMovies;
   if(draft.directorDiscoveryScope!==saved.directorDiscoveryScope)changes.directorDiscoveryScope=draft.directorDiscoveryScope;
   if(draft.hideUnreleasedDirectorMovies!==saved.hideUnreleasedDirectorMovies)changes.hideUnreleasedDirectorMovies=draft.hideUnreleasedDirectorMovies;
-  if(JSON.stringify(draft.collectionDiscovery)!==JSON.stringify(collectionPrefs()))changes.collectionDiscovery=draft.collectionDiscovery;
+  if(JSON.stringify(draft.collectionDiscovery)!==JSON.stringify(previousCollection))changes.collectionDiscovery=draft.collectionDiscovery;
   saving=true;for(const control of fields)control.disabled=true;message.textContent='Saving…';
   try{
    const result=await post('browse-defaults',changes);if(profile!==loadedProfile)return;
@@ -69,7 +78,7 @@ export function connectBrowse(redraw,post){
    if(Object.hasOwn(changes,'showMissingDirectorMovies'))missing.checked=saved.showMissingDirectorMovies;
    if(Object.hasOwn(changes,'directorDiscoveryScope'))scope.value=saved.directorDiscoveryScope;
    if(Object.hasOwn(changes,'hideUnreleasedDirectorMovies'))released.checked=saved.hideUnreleasedDirectorMovies;
-   if(changes.collectionDiscovery)applyCollectionDiscovery();
+   if(changes.collectionDiscovery)applyCollectionDiscovery(previousCollection);
    draft=structuredClone(saved);showEditor(editing);redraw();
    message.textContent='Browsing defaults saved for this profile.';
   }catch(error){message.textContent=error.message;}
@@ -96,6 +105,7 @@ export function connectBrowse(redraw,post){
   get defaultSort(){return saved.views[active||'titles'].sort;},
   get defaultShowSingles(){return !!saved.showSingleMovieDirectors;},
   get collectionDiscovery(){return collectionPrefs();},
+  get collectionTV(){return {enabled:ct.checked,scope:cts.value};},
   get defaultShowMissing(){return saved.showMissingDirectorMovies;},
   get defaultDiscoveryScope(){return saved.directorDiscoveryScope;},
   get defaultHideUnreleased(){return saved.hideUnreleasedDirectorMovies;}

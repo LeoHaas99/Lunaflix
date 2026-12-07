@@ -66,7 +66,7 @@
      <label>Missing movies to show<select id="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
      <label class="missing-filter"><input type="checkbox" id="showCollectionTV" aria-controls="collectionTVOptions"> Show missing TV shows</label>
      <label id="collectionTVOptions" hidden>Missing TV shows to include<select id="collectionTVScope"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
-     <small class="muted">Matching TV shows in your library always appear.</small>
+     <small class="muted">Applies to missing shows across all linked collections. Matching shows you own always appear.</small>
      <label class="missing-filter"><input type="checkbox" id="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
      <small class="muted">Also hides movies and shows without a known release or first air date. Owned titles are unaffected.</small>
     </div>
@@ -123,6 +123,11 @@
     <div class="discovery-options" id="defaultCollectionDiscoveryOptions">
      <label>Missing movies to show<select name="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
      <label class="missing-filter"><input type="checkbox" name="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
+    </div>
+    <label class="missing-filter"><input type="checkbox" name="showMissingCollectionTV" aria-describedby="defaultCollectionTVHint"> Show missing TV shows</label>
+    <div class="discovery-options">
+     <label>Missing TV shows to include<select name="collectionTVScope" aria-describedby="defaultCollectionTVHint"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
+     <small class="muted" id="defaultCollectionTVHint">Used in every linked collection when missing titles are shown. Matching shows you own always appear.</small>
     </div>
    </div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>

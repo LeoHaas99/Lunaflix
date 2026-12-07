@@ -5,8 +5,11 @@ export function browseView(section,movieLayout){
 }
 const validPair=p=>p&&['','unwatched','watched'].includes(p.status)&&['title','oldest','newest'].includes(p.sort);
 const pair=({status,sort})=>({status,sort});
+const tvScopes=['scripted','noTalk','all'];
+export const validCollectionTV=value=>typeof value?.enabled==='boolean'&&tvScopes.includes(value.scope);
 export function collectionDiscoveryDefaults(value){
- return {showMissing:value?.showMissing!==false,scope:value?.scope==='features'?'features':'all',hideUnreleased:value?.hideUnreleased!==false};
+ const tv={enabled:value?.tv?.enabled===true,scope:tvScopes.includes(value?.tv?.scope)?value.tv.scope:'scripted'};
+ return {showMissing:value?.showMissing!==false,scope:value?.scope==='features'?'features':'all',hideUnreleased:value?.hideUnreleased!==false,tv};
 }
 export function readBrowseDefaults(record){
  const fallback=validPair(record)?record:{status:'unwatched',sort:'oldest'};
@@ -25,7 +28,9 @@ export function updateBrowseDefaults(stored,patch){
  if(Object.hasOwn(patch,'collectionDiscovery')){
   const p=patch.collectionDiscovery;
   if(typeof p?.showMissing!=='boolean'||typeof p?.hideUnreleased!=='boolean'||!['features','all'].includes(p.scope))throw new TypeError('Choose valid actor and studio collection defaults.');
-  options.collectionDiscovery=collectionDiscoveryDefaults(p);
+  if(Object.hasOwn(p,'tv')&&!validCollectionTV(p.tv))throw new TypeError('Choose valid defaults for missing TV shows.');
+  // Older clients save the movie controls without sending the TV preference.
+  options.collectionDiscovery=collectionDiscoveryDefaults({...p,tv:p.tv??current.collectionDiscovery?.tv});
  }else if(current.collectionDiscovery)options.collectionDiscovery=current.collectionDiscovery;
  if(!Object.hasOwn(patch,'views')){
   if(!validPair(patch))invalid();

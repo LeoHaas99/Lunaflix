@@ -1,6 +1,7 @@
 import {creditMovies,creditSeries,matchFilmLibrary,matchSeriesLibrary,fileTitleKeys,localDateKey} from './director-filmography.mjs';
 import {matchedId,creditedDirectors} from './director-review.mjs';
-import {collectionTVFilter,collectionLinks,sourceKey,tvScopes} from './public/collection-links.js';
+import {collectionLinks,sourceKey} from './public/collection-links.js';
+import {collectionDiscoveryDefaults,validCollectionTV} from './public/browse-defaults.js';
 
 const week=7*24*60*60*1000;
 const types=new Set(['actor','studio']);
@@ -11,24 +12,18 @@ const talkGenre=10767;
 const same=(a,b)=>a?.type===b?.type&&a?.tmdbId===b?.tmdbId;
 const unique=values=>[...new Set(values)];
 export class CollectionInputError extends Error {}
-export function validateTVFilter(value){
- if(typeof value?.enabled!=='boolean'||!tvScopes.includes(value.scope))throw new CollectionInputError('Choose a valid TV show filter for this collection.');
- return {enabled:value.enabled,scope:value.scope};
-}
-export function collectionSource(value,prior){
+export function collectionSource(value){
  if(value===null)return null;
  if(!types.has(value?.type)||!goodId(value.tmdbId)||typeof value.name!=='string'||!value.name.trim()||value.name.trim().length>250)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
  if(Object.hasOwn(value,'includeTV')&&typeof value.includeTV!=='boolean')throw new CollectionInputError('Choose whether to include TV shows for each link.');
- const includeTV=Object.hasOwn(value,'includeTV')?value.includeTV:prior?.includeTV===true;
- return {type:value.type,tmdbId:value.tmdbId,name:value.name.trim(),...(includeTV?{includeTV:true}:{})};
+ return {type:value.type,tmdbId:value.tmdbId,name:value.name.trim()};
 }
 // Read old clients' single-source edits without letting them drop extra links they cannot see.
 export function sourcesForSave(arg,existing){
- const prior=collectionLinks(existing),byKey=new Map(prior.map(s=>[sourceKey(s),s]));
- const normalize=value=>collectionSource(value,value&&byKey.get(sourceKey(value)));
+ const prior=collectionLinks(existing).map(collectionSource);
  if(!Object.hasOwn(arg,'sources')){
   if(!Object.hasOwn(arg,'source'))return prior;
-  const first=normalize(arg.source);
+  const first=collectionSource(arg.source);
   if(prior.length>1){
    if(same(first,prior[0]))return prior;
    throw new CollectionInputError('Reload Lunaflix to change the linked actors and studios in this collection.');
@@ -38,8 +33,8 @@ export function sourcesForSave(arg,existing){
  if(!Array.isArray(arg.sources))throw new CollectionInputError('Choose a list of actors and studios.');
  const links=new Map();
  for(const value of arg.sources){
-  const source=normalize(value);if(!source)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
-  const k=sourceKey(source);if(!links.has(k))links.set(k,source);else if(source.includeTV)links.get(k).includeTV=true;
+  const source=collectionSource(value);if(!source)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
+  const k=sourceKey(source);if(!links.has(k))links.set(k,source);
  }
  return [...links.values()];
 }
@@ -227,12 +222,10 @@ export class CollectionSources {
   }
   return matches;
  }
- async prepare(sources,existing,files=[],choice){
-  const includeTV=collectionTVFilter(existing||{sources},choice).enabled;
-  const prior=new Set(feeds(collectionLinks(existing),includeTV).map(({source,media})=>key(source,media)));
-  for(const {source,media} of feeds(sources,includeTV)){
-   const k=key(source,media);if(!prior.has(k)||!this.get(k,null))await this.catalogue(source,false,media);
-  }
+ async prepare(sources,existing,files=[]){
+  // Fetch missing TV credits only when a collection is browsed with that filter on.
+  const prior=new Set(collectionLinks(existing).map(sourceKey));
+  for(const source of sources)if(!prior.has(sourceKey(source))||!this.get(key(source),null))await this.catalogue(source);
   if(sources.length)await this.warmOwned(files);
  }
  async movieDirectors(id){
@@ -251,29 +244,29 @@ export class CollectionSources {
   this.pending.set(k,task);return task;
  }
  match(films,files){return matchFilmLibrary(films,files,this.art.metadata,this.get('movieDirectorLinks',{}));}
- describeAll(records,files,choices={}){
+ describeAll(records,files){
   if(!this.ownedSync&&records.some(c=>collectionLinks(c).length))this.ownedSync=this.warmOwned(files).catch(()=>false).finally(()=>{this.ownedSync=null;});
   const prior=this.get('collectionMemberRefs',{}),{refs,result}=resolveHandpicked(records,files,this.art.metadata,this.get('movieDirectorLinks',{}),prior);
   if(JSON.stringify(refs)!==JSON.stringify(prior))this.put('collectionMemberRefs',refs);
   return records.map(record=>{
    const updated=record.members.some(id=>result.has(id))?{...record,members:unique(record.members.map(id=>result.get(id)||id))}:record;
-   return this.describe(updated,files,choices[record.id]);
+   return this.describe(updated,files);
   });
  }
- describe(record,files,choice){
+ describe(record,files){
   const links=collectionLinks(record);if(!links.length)return record;
   const movieLists=links.map(s=>this.get(key(s),null)).filter(Boolean);
   const owned=this.match(unionCredits(movieLists,'films'),files).owned;
   const shows=unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows');
   owned.push(...matchSeriesLibrary(shows,files,this.art.metadata).owned,...this.localMatches(links,files));
-  const baseline=collectionTVFilter(record),tvFilter=collectionTVFilter(record,choice);
-  return {...record,tvFilter,tvFilterChanged:tvFilter.enabled!==baseline.enabled||tvFilter.enabled&&tvFilter.scope!==baseline.scope,manualMembers:record.members,members:unique([...record.members,...owned])};
+  return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
- async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0}={},choice){
+ async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0,tvFilter=collectionDiscoveryDefaults().tv}={}){
   const links=collectionLinks(record);
   if(!links.length)throw new CollectionInputError('Open a collection with linked actors or studios first.');
   if(![showMissing,releasedOnly,refresh].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0)throw new CollectionInputError('Choose valid collection filters.');
-  const filter=collectionTVFilter(record,choice),includeTV=filter.enabled,needTV=includeTV&&showMissing,movies=[],tv=[],unavailableSources=[];let error;
+  if(!validCollectionTV(tvFilter))throw new CollectionInputError('Choose a valid filter for missing TV shows.');
+  const includeTV=tvFilter.enabled,needTV=includeTV&&showMissing,movies=[],tv=[],unavailableSources=[];let error;
   // Each source's movie and TV credits expire independently and are reused across collections.
   for(const {source,media} of feeds(links,needTV)){
    try{(media==='tv'?tv:movies).push(await this.catalogue(source,refresh,media));}
@@ -288,13 +281,13 @@ export class CollectionSources {
    catch(e){if(!tv.length)throw e;unavailableSources.push('movie details');}
   }
   const localOK=await this.warmOwned(readItems());
-  const allShows=unionCredits(tv,'shows'),savedShows=needTV?allShows:unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows'),today=localDateKey(this.now()),needsTypes=includeTV&&showMissing&&filter.scope!=='all';
+  const allShows=unionCredits(tv,'shows'),savedShows=needTV?allShows:unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows'),today=localDateKey(this.now()),needsTypes=includeTV&&showMissing&&tvFilter.scope!=='all';
   const matchSeries=()=>matchSeriesLibrary(allShows,readItems(),this.art.metadata);
   const missingShows=includeTV&&showMissing?matchSeries().missing.filter(s=>!releasedOnly||(s.releaseDate&&s.releaseDate<=today)):[];
   const page=needsTypes?missingShows.slice(offset,offset+48):offset===0?missingShows:[];
-  if(needsTypes)await this.warmTypes(page,filter.scope,refresh);
+  if(needsTypes)await this.warmTypes(page,tvFilter.scope,refresh);
   const series=needTV?matchSeries():matchSeriesLibrary(savedShows,readItems(),this.art.metadata),stillMissing=new Set(series.missing.map(s=>s.tmdbId));
-  const shows=page.filter(s=>stillMissing.has(s.tmdbId)&&this.showAllowed(s,filter.scope));
+  const shows=page.filter(s=>stillMissing.has(s.tmdbId)&&this.showAllowed(s,tvFilter.scope));
   const check=needsTypes?page.filter(s=>!this.isTalk(s,this.typeInfo(s.tmdbId))):[];
   const unknown=check.filter(s=>!this.typeInfo(s.tmdbId)?.type).length;
   const nextTV=needsTypes&&offset+48<missingShows.length?offset+48:null;

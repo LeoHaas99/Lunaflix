@@ -34,7 +34,7 @@ test('actor cast, manual extras, renamed films, current ownership and future dat
  const custom={id:'c',name:'Handpicked',members:['show','offline']};
  assert.equal(service.describe(custom,files),custom);assert.equal(calls.length,0);
  const c={...record(actor,custom.members),includeTV:false};await service.prepare([actor],custom);
- assert.deepEqual(service.describe(c,files),{...c,members:['show','offline','renamed','bilingual'],manualMembers:['show','offline'],tvFilter:{enabled:false,scope:'scripted'},tvFilterChanged:false});
+ assert.deepEqual(service.describe(c,files),{...c,members:['show','offline','renamed','bilingual'],manualMembers:['show','offline']});
  const all=await service.shelf(c,()=>files);assert.deepEqual(all.owned,['renamed','bilingual']);assert.deepEqual(all.movies.map(f=>f.tmdbId),[3]);
  assert.deepEqual((await service.shelf(c,()=>files,{releasedOnly:false})).movies.map(f=>f.tmdbId),[3,4,5]);
  assert.deepEqual((await service.shelf(c,()=>files,{showMissing:false})).movies,[]);
@@ -156,14 +156,13 @@ test('feature classification is requested in batches, with no movie-detail looku
 });
 const seriesRow=(id,name,date='2010-04-05')=>({id,name,original_name:name,first_air_date:date,poster_path:'/show.jpg',overview:'A TV series'});
 const tv=s=>({...s,includeTV:true});
-test('legacy TV flags can be read on older saves without losing linked identities',()=>{
- const actorB={...actor,tmdbId:52},studioB={...studio,tmdbId:53},saved=[tv(studio),actor,studioB,tv(actorB)];
- const old={source:saved[0],sources:saved};
- assert.deepEqual(sourcesForSave({sources:[actorB,studioB,actor,studio]},old),[tv(actorB),studioB,actor,tv(studio)]);
- assert.deepEqual(sourcesForSave({source:studio},old),saved);
- assert.deepEqual(sourcesForSave({source:studio},record(tv(studio))),[tv(studio)]);
- assert.deepEqual(sourcesForSave({sources:[{...studio,includeTV:false},tv(actor),tv(studioB)]},old),[studio,tv(actor),tv(studioB)]);
- assert.deepEqual(sourcesForSave({sources:[actor,tv(actor)]},null),[tv(actor)]);
+test('new and legacy collection saves keep only the actor and studio identities',()=>{
+ const actorB={...actor,tmdbId:52},studioB={...studio,tmdbId:53},old={source:tv(studio),sources:[tv(studio),actor,studioB,tv(actorB)]};
+ assert.deepEqual(sourcesForSave({sources:[actorB,studioB,actor,studio]},old),[actorB,studioB,actor,studio]);
+ assert.deepEqual(sourcesForSave({source:studio},old),[studio,actor,studioB,actorB]);
+ assert.deepEqual(sourcesForSave({source:studio},record(tv(studio))),[studio]);
+ assert.deepEqual(sourcesForSave({sources:[{...studio,includeTV:false},tv(actor),tv(studioB)]},old),[studio,actor,studioB]);
+ assert.deepEqual(sourcesForSave({sources:[actor,tv(actor)]},null),[actor]);
  for(const val of [1,'true',null])assert.throws(()=>sourcesForSave({sources:[{...actor,includeTV:val}]},old),/TV shows/);
  assert.deepEqual(sourcesForSave({sources:[]},old),[]);
 });
@@ -182,18 +181,20 @@ test('one shelf filter covers every actor and studio, combines owned and missing
  const files=[file('owned-film','Local film'),file('episode','Local drama',2010,'series'),file('reality','Local reality',2010,'series'),file('pin','Pinned mini',2010,'series'),file('pin-talk','Pinned chat',2010,'series')];
  for(const [group,id] of [['owned-film',10],['episode',10],['reality',12],['pin',20],['pin-talk',21]])art.metadata[group]={media:group==='owned-film'?'movie':'tv',tmdbId:id};
  const c={...record(studio,['pin','pin-talk']),sources:[studio,actor]},read=()=>files,view=(scope,enabled=true)=>({scope,enabled});
- const off=await service.shelf(c,read,{},view('scripted',false));assert.equal(off.shows,undefined);assert.deepEqual(off.owned,['owned-film','episode','reality']);assert.ok(!calls.some(([r])=>r==='discover/tv'||r.endsWith('/tv_credits')));
- assert.deepEqual(service.describe(c,files,view('scripted',false)).members,['pin','pin-talk','owned-film','episode','reality']);
+ const off=await service.shelf(c,read,{tvFilter:view('scripted',false)});assert.equal(off.shows,undefined);assert.deepEqual(off.owned,['owned-film','episode','reality']);assert.ok(!calls.some(([r])=>r==='discover/tv'||r.endsWith('/tv_credits')));
+ assert.deepEqual(service.describe(c,files).members,['pin','pin-talk','owned-film','episode','reality']);
  const legacy={...c,sources:[tv(studio),actor]};
- const strict=await service.shelf(legacy,read);assert.deepEqual(strict.shows.map(s=>s.tmdbId),[11,15]);assert.deepEqual(strict.owned,off.owned);
+ await service.prepare(legacy.sources,null,files);assert.equal((await service.shelf(legacy,read)).shows,undefined);
+ assert.ok(!calls.some(([r])=>r==='discover/tv'||r.endsWith('/tv_credits')));
+ const strict=await service.shelf(legacy,read,{tvFilter:view('scripted')});assert.deepEqual(strict.shows.map(s=>s.tmdbId),[11,15]);assert.deepEqual(strict.owned,off.owned);
  assert.deepEqual(strict.movies.map(m=>m.tmdbId),[12]);assert.equal(strict.unverified,0);assert.ok(calls.some(([r])=>r==='person/42/tv_credits'));assert.ok(!calls.some(([r])=>r==='tv/13'));
- const summary=service.describe(c,files,view('scripted'));assert.deepEqual(summary.members,['pin','pin-talk','owned-film','episode','reality']);assert.deepEqual(summary.manualMembers,c.members);
+ const summary=service.describe(c,files);assert.deepEqual(summary.members,['pin','pin-talk','owned-film','episode','reality']);assert.deepEqual(summary.manualMembers,c.members);
  const count=calls.length;
- const broad=await service.shelf(c,read,{},view('noTalk'));assert.deepEqual(broad.shows.map(s=>s.tmdbId),[11,15]);assert.ok(broad.owned.includes('reality'));assert.deepEqual(broad.owned,off.owned);
- const all=await service.shelf(c,read,{},view('all'));assert.deepEqual(all.shows.map(s=>s.tmdbId),[11,15,13,14]);assert.deepEqual(all.owned,off.owned);assert.equal(calls.length,count);
+ const broad=await service.shelf(c,read,{tvFilter:view('noTalk')});assert.deepEqual(broad.shows.map(s=>s.tmdbId),[11,15]);assert.ok(broad.owned.includes('reality'));assert.deepEqual(broad.owned,off.owned);
+ const all=await service.shelf(c,read,{tvFilter:view('all')});assert.deepEqual(all.shows.map(s=>s.tmdbId),[11,15,13,14]);assert.deepEqual(all.owned,off.owned);assert.equal(calls.length,count);
  const imported=[...files,file('imported','Different name',2017,'series')];art.metadata.imported={media:'tv',tmdbId:15};
- assert.ok(service.describe(c,imported,view('scripted')).members.includes('imported'));
- const hidden=await service.shelf(c,()=>imported,{showMissing:false},view('scripted'));assert.deepEqual(hidden.shows,[]);assert.ok(hidden.owned.includes('imported'));assert.equal(calls.length,count+1);assert.equal(calls.at(-1)[1].append_to_response,'aggregate_credits');
+ assert.ok(service.describe(c,imported).members.includes('imported'));
+ const hidden=await service.shelf(c,()=>imported,{showMissing:false,tvFilter:view('scripted')});assert.deepEqual(hidden.shows,[]);assert.ok(hidden.owned.includes('imported'));assert.equal(calls.length,count+1);assert.equal(calls.at(-1)[1].append_to_response,'aggregate_credits');
  assert.deepEqual(c.members,['pin','pin-talk']);
 });
 test('series type checks are shared, bounded and skip missing titles when hidden; unknown types are omitted only in scripted mode',async()=>{
@@ -205,7 +206,7 @@ test('series type checks are shared, bounded and skip missing titles when hidden
   const id=+r.slice(3);active++;peak=Math.max(peak,active);try{await tick();if(offline)throw Error('offline');return {id,type:id===3?'':id%2?'Documentary':'Scripted'};}finally{active--;}
  });
  const c=record(actor),files=[file('local','Renamed',2020,'series')],read=()=>files;art.metadata.local={tmdbId:2,media:'tv'};
- const shelf=(scope,options={})=>service.shelf(c,read,options,{enabled:true,scope});
+ const shelf=(scope,options={})=>service.shelf(c,read,{...options,tvFilter:{enabled:true,scope}});
  await shelf('all');assert.ok(!calls.some(([r,p])=>r.startsWith('tv/')&&!p?.append_to_response));
  await shelf('scripted',{showMissing:false});assert.deepEqual(calls.filter(([r])=>r.startsWith('tv/')).map(([r])=>r),['tv/2']);
  const [one,two]=await Promise.all([shelf('scripted'),shelf('noTalk')]);assert.equal(one.unverified,1);assert.ok(!one.shows.some(s=>s.tmdbId===3));assert.equal(two.shows.length,8);
@@ -242,9 +243,9 @@ test('large mixed shelves check TV details in bounded pages and do not repeat mo
   return {id:+r.slice(3),type:'Scripted',genres:[]};
  });
  const c=record(actor),choice={enabled:true,scope:'scripted'};
- const first=await service.shelf(c,()=>[],{},choice);
+ const first=await service.shelf(c,()=>[],{tvFilter:choice});
  assert.equal(first.nextOffset,48);assert.equal(first.shows.length,48);assert.equal(first.movies.length,1);assert.equal(calls.filter(([r])=>r.startsWith('tv/')).length,48);
- const second=await service.shelf(c,()=>[],{offset:first.nextOffset},choice);
+ const second=await service.shelf(c,()=>[],{offset:first.nextOffset,tvFilter:choice});
  assert.equal(second.nextOffset,null);assert.equal(second.shows.length,6);assert.deepEqual(second.movies,[]);assert.equal(new Set([...first.shows,...second.shows].map(s=>s.tmdbId)).size,54);
 });
 test('TV first-air dates, feature scope, same-number movie IDs and cached failures stay independent',async()=>{
@@ -259,20 +260,20 @@ test('TV first-air dates, feature scope, same-number movie IDs and cached failur
   throw Error(r);
  });
  const c=record(tv(studio));
- const withTV=(options={})=>service.shelf(c,()=>[],options,{enabled:true,scope:'all'});
+ const withTV=(options={})=>service.shelf(c,()=>[],{...options,tvFilter:{enabled:true,scope:'all'}});
  const features=await withTV({scope:'features'});assert.deepEqual(features.movies.map(m=>m.tmdbId),[7]);assert.deepEqual(features.shows.map(s=>s.tmdbId),[7,8]);
  const all=await withTV({releasedOnly:false});assert.deepEqual(all.shows.map(s=>s.tmdbId),[7,8,9,10]);
  assert.deepEqual((await withTV({scope:'features',offset:48})).shows,[]);
  advance(8);offline=true;const stale=await withTV();assert.ok(stale.stale);assert.deepEqual(stale.shows.map(s=>s.tmdbId),[7,8]);
  const count=calls.length;await service.shelf(record(studio),()=>[],{refresh:true});assert.deepEqual(calls.slice(count).map(([r])=>r),['discover/movie']);
  const partial=setup((r,p)=>r==='discover/movie'?{page:1,total_pages:1,results:[row(7)]}:Promise.reject(Error('TV down')));
- assert.ok((await partial.service.shelf(c,()=>[])).unavailableSources[0].includes('TV'));assert.equal((await partial.service.shelf(c,()=>[])).movies.length,1);
+ assert.ok((await partial.service.shelf(c,()=>[],{tvFilter:{enabled:true,scope:'all'}})).unavailableSources[0].includes('TV'));assert.equal((await partial.service.shelf(c,()=>[])).movies.length,1);
 });
 test('series ownership uses TV IDs or unambiguous title and first-air year, one card per series, never a local movie',async()=>{
  const {service,art}=setup(r=>r.includes('/tv_credits')?{cast:[seriesRow(1,'Show'),seriesRow(2,'Remake'),seriesRow(3,'Remake'),seriesRow(4,'Original name'),seriesRow(5,'Animated')]}:{cast:[]});
  const files=[file('film','Show'),file('series','Show',2010,'series'),file('series','Show',2011,'series'),file('ambiguous','Remake',2010,'series'),{...file('renamed','Original name',2018,'series'),relative:'Original name (2010)/Season 4/Ep.mkv'},file('wrong','Animated',2010,'series')];
  art.metadata.film={media:'movie',tmdbId:1};art.metadata.wrong={media:'tv',tmdbId:999};
- const result=await service.shelf(record(actor),()=>files,{},{enabled:true,scope:'all'});assert.deepEqual(result.owned,['series','renamed']);assert.deepEqual(result.shows.map(s=>s.tmdbId),[2,3,5]);
+ const result=await service.shelf(record(actor),()=>files,{tvFilter:{enabled:true,scope:'all'}});assert.deepEqual(result.owned,['series','renamed']);assert.deepEqual(result.shows.map(s=>s.tmdbId),[2,3,5]);
 });
 test('mixed missing cards keep film and TV IDs distinct, discard old link selections and update after a TV import',async()=>{
  const pending=[],f=createFilmography((id,opts)=>new Promise(ok=>pending.push({opts,ok})),()=>{});

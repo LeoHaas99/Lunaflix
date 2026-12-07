@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {browseView,readBrowseDefaults,updateBrowseDefaults} from '../app/public/browse-defaults.js';
+import {browseView,collectionDiscoveryDefaults,readBrowseDefaults,updateBrowseDefaults} from '../app/public/browse-defaults.js';
 
 test('each browsing view has its own draft, temporary filters and reset target',async t=>{
  const nodes=new Map(),node=()=>({value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
  const get=s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);};
- const fields=Array.from({length:10},node);
- for(const [i,key] of ['section','status','sort','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies'].entries())fields[key]=fields[i];
+ const keys=['section','status','sort','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
+ const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  globalThis.document={querySelector:get,querySelectorAll:()=>[],addEventListener(){}};
  globalThis.ResizeObserver=class {observe(){}};
@@ -27,7 +27,9 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(get('#defaultDiscoveryOptions').hidden,false);fields.directorDiscoveryScope.value='all';
  fields.sort.value='title';fields.showSingleMovieDirectors.checked=false;edit('series');fields.status.value='unwatched';edit('collections');
  assert.equal(get('#browseCollectionOption').hidden,false);assert.equal(fields.showMissingCollectionMovies.checked,true);
- fields.showMissingCollectionMovies.checked=false;fields.collectionDiscoveryScope.value='features';
+ assert.equal(fields.showMissingCollectionTV.checked,false);assert.equal(fields.collectionTVScope.value,'scripted');
+ fields.showMissingCollectionMovies.checked=false;fields.showMissingCollectionMovies.onchange();assert.equal(get('#defaultCollectionDiscoveryOptions').hidden,true);
+ fields.collectionDiscoveryScope.value='features';fields.showMissingCollectionTV.checked=true;fields.collectionTVScope.value='noTalk';
  fields.status.value='watched';fields.sort.value='title';edit('titles');
  assert.deepEqual([fields.status.value,fields.sort.value],['watched','oldest']);
  control.load('p',initial);await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
@@ -43,10 +45,29 @@ test('each browsing view has its own draft, temporary filters and reset target',
  control.enter(browseView('series'));assert.deepEqual(live(),['unwatched','newest']);
  control.enter(browseView('collections'));assert.deepEqual(live(),['watched','title']);
  assert.equal(get('#missingCollectionMovies').checked,false);assert.equal(get('#collectionDiscoveryScope').value,'features');
+ assert.deepEqual(control.collectionTV,{enabled:true,scope:'noTalk'});assert.deepEqual(control.collectionDiscovery.tv,control.collectionTV);
+ get('#showCollectionTV').checked=false;get('#collectionTVScope').value='all';
+ control.enter('collections');control.load('p',readBrowseDefaults(stored));assert.deepEqual(control.collectionTV,{enabled:false,scope:'all'});
+ control.open();assert.equal(fields.showMissingCollectionTV.checked,true);assert.equal(fields.collectionTVScope.value,'noTalk');
+ fields.collectionDiscoveryScope.value='all';await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
+ assert.deepEqual(control.collectionTV,{enabled:false,scope:'all'},'saving an unrelated option preserves the temporary view');
+ get('#clearFilters').onclick();assert.deepEqual(control.collectionTV,{enabled:true,scope:'noTalk'});
+ get('#collectionTVScope').value='scripted';control.enter('series');control.enter('collections');assert.deepEqual(control.collectionTV,{enabled:true,scope:'noTalk'});
  control.open();edit('titles');fields.sort.value='newest';control.open();assert.equal(fields.section.value,'collections');
  edit('titles');assert.equal(fields.sort.value,'oldest','closing and reopening discards unsaved changes');
  assert.equal(browseView('home'),null);
- control.load('different profile',readBrowseDefaults());assert.deepEqual(live(),['unwatched','oldest']);
+ control.load('different profile',readBrowseDefaults());assert.deepEqual(live(),['unwatched','oldest']);assert.deepEqual(control.collectionTV,{enabled:false,scope:'scripted'});
  assert.equal(get('#missingDirectorMovies').checked,false);
  assert.equal(get('#directorDiscoveryScope').value,'features');assert.equal(get('#hideUnreleasedDirectorMovies').checked,true);
+});
+
+test('collection TV defaults are optional on older clients and validate both preferences',()=>{
+ const options={showMissing:false,scope:'features',hideUnreleased:true},tv={enabled:true,scope:'noTalk'};
+ assert.deepEqual(collectionDiscoveryDefaults(options).tv,{enabled:false,scope:'scripted'});
+ const saved=updateBrowseDefaults(null,{views:{},collectionDiscovery:{...options,tv}});
+ for(const patch of [{views:{}},{views:{},collectionDiscovery:{...options,showMissing:true}},{status:'',sort:'title'}])
+  assert.deepEqual(readBrowseDefaults(updateBrowseDefaults(saved,patch)).collectionDiscovery.tv,tv);
+ for(const bad of [null,{},false,{enabled:1,scope:'all'},{enabled:false,scope:'unknown'}])
+  assert.throws(()=>updateBrowseDefaults(saved,{views:{},collectionDiscovery:{...options,tv:bad}}),/missing TV shows/);
+ assert.deepEqual(readBrowseDefaults(saved).collectionDiscovery,{...options,tv});
 });
