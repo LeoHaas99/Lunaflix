@@ -127,15 +127,21 @@
  <form id="collectionsForm">
   <label id="collectionChooser">Collection<select id="editCollection"><option value="">Create a new collection</option></select></label>
   <label>Name<input id="collectionName" maxlength="100" required autocomplete="off"></label>
-  <label>Collection type<select id="collectionType"><option value="custom">Custom · handpicked titles</option><option value="actor">Actor · acting credits</option><option value="studio">Studio · production credits</option></select></label>
-  <div id="collectionSourceFields" hidden>
-   <label><span id="collectionSourceLabel">Actor on TMDB</span><input id="collectionSourceQuery" type="search" autocomplete="off" maxlength="200"></label>
-   <button type="button" id="findCollectionSource" class="secondary">Search TMDB</button>
-   <label id="collectionSourceChoices" hidden>Choose a match<select id="collectionSourceResults"></select></label>
+  <label>Collection type<select id="collectionType"><option value="custom">Custom · handpicked titles</option><option value="linked">Linked actors and studios</option></select></label>
+  <section id="collectionSourceFields" aria-labelledby="linkedSourcesHeading" hidden>
+   <h3 id="linkedSourcesHeading">Linked actors and studios</h3>
+   <p class="muted">Includes movies from any of these acting or production credits. A movie appears once even when several credits match.</p>
+   <ul id="linkedCollectionSources" class="collection-source-list" aria-label="Linked actors and studios"></ul>
+   <div class="collection-source-search">
+    <label>Search for<select id="collectionSourceKind"><option value="studio">Studio</option><option value="actor">Actor</option></select></label>
+    <label>Name on TMDB<input id="collectionSourceQuery" type="search" autocomplete="off" maxlength="200"></label>
+    <button type="button" id="findCollectionSource" class="secondary">Search TMDB</button>
+   </div>
+   <div id="collectionSourceChoices" hidden><span class="muted">Choose a match to add</span><ul id="collectionSourceResults" class="collection-source-list" aria-label="TMDB matches"></ul></div>
    <button type="button" id="moreCollectionSources" class="secondary" hidden>More matches</button>
    <small id="collectionSourceStatus" class="muted" role="status"></small>
-  </div>
-  <p id="collectionMemberHint" class="muted" hidden>Matching movies are included automatically. You can also keep handpicked titles here.</p>
+  </section>
+  <p id="collectionMemberHint" class="muted" hidden>You can also include handpicked titles from your library.</p>
   <div class="member-tools"><label>Find titles<input id="collectionSearch" type="search" placeholder="Search by title"></label><label>Show<select id="collectionKind"><option value="">Movies and TV shows</option><option value="movie">Movies</option><option value="series">TV shows</option></select></label></div>
   <div id="collectionMembers" role="group" aria-label="Collection members"></div><small id="memberCount" class="muted" aria-live="polite"></small><p id="collectionMessage" class="muted" role="status"></p>
   <div class="actions"><button type="submit" class="primary">Save collection</button><button type="button" class="secondary" id="deleteCollection" hidden>Delete collection</button></div>

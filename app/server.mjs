@@ -7,7 +7,7 @@ import {playerRunning} from './watch-confirmations.mjs';
 import {moveMovies} from './moves.mjs';
 import {DirectorReview,DirectorShelfError} from './director-review.mjs';
 import {DirectorFilmography} from './director-filmography.mjs';
-import {CollectionSources,CollectionInputError,collectionSource} from './collection-sources.mjs';
+import {CollectionSources,CollectionInputError,sourcesForSave} from './collection-sources.mjs';
 import http from 'node:http';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
@@ -282,6 +282,10 @@ const server=http.createServer(async(req,res)=>{
    }
 
    if(url.pathname==='/api/backups/run'){backups.start();return json(res,200,backups.status());}
+   if(url.pathname==='/api/movies/credit-directors'){
+    try{return json(res,200,{directors:await collectionSources.movieDirectors(arg?.tmdbId)});}
+    catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
+   }
    if(url.pathname==='/api/collections/sources'||url.pathname==='/api/collections/filmography'){
     try{
      if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
@@ -300,13 +304,13 @@ const server=http.createServer(async(req,res)=>{
     for(const id of existing?.members||[])valid.add(id);
     if(!Array.isArray(arg.members)||arg.members.some(id=>typeof id!=='string'||!valid.has(id)))return json(res,400,{error:'Choose movies or whole TV shows from your library.'});
     if(saved.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    let source;
-    try{source=collectionSource(Object.hasOwn(arg,'source')?arg.source:existing?.source||null);await collectionSources.prepare(source,existing);}
+    let sources;
+    try{sources=sourcesForSave(arg,existing);await collectionSources.prepare(sources,existing);}
     catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
     const latest=get('customCollections',[]);
     if(existing&&JSON.stringify(existing)!==JSON.stringify(latest.find(c=>c.id===existing.id)))return json(res,409,{error:'This collection changed while you were editing. Reopen it and try again.'});
     if(latest.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],...(source?{source}:{})};
+    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],...(sources.length?{source:sources[0]}:{}),...(sources.length>1?{sources}:{})};
     put('customCollections',[...latest.filter(c=>c.id!==entry.id),entry]);
     return json(res,200,{collection:collectionSources.describe(entry,items)});
    }
@@ -367,6 +371,7 @@ const server=http.createServer(async(req,res)=>{
 
   assets['/director-links.js']='director-links.js';
   assets['/director-filmography.js']='director-filmography.js';
+  assets['/collection-links.js']='collection-links.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';

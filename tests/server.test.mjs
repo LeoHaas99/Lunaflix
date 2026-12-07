@@ -23,6 +23,8 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
     db.prepare('INSERT INTO kv VALUES(?,?)').run('settings',JSON.stringify({movies:at('movies'),series:at('series'),player:at('player/mpc-be64.exe'),fullscreen:false}));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.studio.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'}]}));
+    db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.actor.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'},{tmdbId:902,title:'Actor only',releaseDate:'2000-01-01'}]}));
+    db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionMovieDirectors.901',JSON.stringify({saved:Date.now(),names:['Fixture director']}));
     db.close();
     const socket = createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
     const port = socket.address().port;await new Promise(resolve=>socket.close(resolve));
@@ -36,7 +38,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/collection-links.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
     const png=Buffer.from(await portrait.arrayBuffer());
@@ -61,6 +63,17 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.deepEqual((await(await post('filmography',{id,showMissing:false})).json()).movies,[]);
       assert.equal((await post('filmography',{id,refresh:'yes'})).status,400);
       const legacy=(await(await post('save',{id,name:'New display name',members:[]})).json()).collection;assert.deepEqual(legacy.source,source);
+      const actor={type:'actor',tmdbId:123,name:'Fixture actor'};
+      const mixed=(await(await post('save',{id,name:'Mixed shelf',sources:[source,actor,source],members:[]})).json()).collection;
+      assert.deepEqual(mixed.sources,[source,actor]);assert.deepEqual(mixed.source,source);
+      assert.deepEqual((await(await fetch(base+'/api/library')).json()).customCollections.find(c=>c.id===id).sources,[source,actor]);
+      assert.deepEqual((await(await post('filmography',{id})).json()).movies.map(m=>m.tmdbId),[901,902]);
+      assert.equal((await post('save',{id,name:'Unaware client',source:null,members:[]})).status,400);
+      assert.deepEqual((await(await post('save',{id,name:'Old client rename',source,members:[]})).json()).collection.sources,[source,actor]);
+      const directors=tmdbId=>fetch(base+'/api/movies/credit-directors',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({tmdbId})});
+      assert.deepEqual(await(await directors(901)).json(),{directors:['Fixture director']});
+      assert.equal((await directors(-1)).status,400);
+      assert.equal((await post('save',{id,name:'Single again',sources:[source],members:[]})).status,200);
       const reverted=(await(await post('save',{id,name:'Manual again',members:[],source:null})).json()).collection;assert.equal(reverted.source,undefined);
       assert.equal((await post('delete',{id})).status,200);
     });

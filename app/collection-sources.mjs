@@ -1,5 +1,6 @@
 import {creditMovies,matchFilmLibrary,fileTitleKeys} from './director-filmography.mjs';
-import {matchedId} from './director-review.mjs';
+import {matchedId,creditedDirectors} from './director-review.mjs';
+import {collectionLinks,sourceKey} from './public/collection-links.js';
 
 const week=7*24*60*60*1000;
 const types=new Set(['actor','studio']);
@@ -12,6 +13,37 @@ export function collectionSource(value){
  if(value===null)return null;
  if(!types.has(value?.type)||!goodId(value.tmdbId)||typeof value.name!=='string'||!value.name.trim()||value.name.trim().length>250)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
  return {type:value.type,tmdbId:value.tmdbId,name:value.name.trim()};
+}
+// Read old clients' single-source edits without letting them drop extra links they cannot see.
+export function sourcesForSave(arg,existing){
+ const prior=collectionLinks(existing);
+ if(!Object.hasOwn(arg,'sources')){
+  if(!Object.hasOwn(arg,'source'))return prior;
+  const first=collectionSource(arg.source);
+  if(prior.length>1){
+   if(same(first,prior[0]))return prior;
+   throw new CollectionInputError('Reload Lunaflix to change the linked actors and studios in this collection.');
+  }
+  return first?[first]:[];
+ }
+ if(!Array.isArray(arg.sources))throw new CollectionInputError('Choose a list of actors and studios.');
+ const links=new Map();
+ for(const value of arg.sources){
+  const source=collectionSource(value);if(!source)throw new CollectionInputError('Choose an actor or studio from the TMDB search results.');
+  if(!links.has(sourceKey(source)))links.set(sourceKey(source),source);
+ }
+ return [...links.values()];
+}
+// Match once against the union, so a filename ambiguous across two sources stays ambiguous.
+// Another credit may have a poster or release date that the first one did not supply.
+function unionFilms(lists){
+ const films=new Map();
+ for(const list of lists)for(const film of list.films){
+  const old=films.get(film.tmdbId);
+  if(!old){films.set(film.tmdbId,{...film});continue;}
+  for(const field of ['title','originalTitle','releaseDate','overview','poster','backdrop'])if(!old[field]&&film[field])old[field]=film[field];
+ }
+ return [...films.values()];
 }
 // The scanner's group ID can change with the filename. Remember evidence for handpicked
 // movies so a rename does not silently empty a collection. Ambiguous files stay unavailable.
@@ -94,8 +126,24 @@ export class CollectionSources {
   })().finally(()=>this.pending.delete(k));
   this.pending.set(k,task);return task;
  }
- async prepare(source,existing){
-  if(source&&(!same(source,existing?.source)||!this.get(key(source),null)))await this.catalogue(source);
+ async prepare(sources,existing){
+  const prior=new Set(collectionLinks(existing).map(sourceKey));
+  for(const s of sources)if(!prior.has(sourceKey(s))||!this.get(key(s),null))await this.catalogue(s);
+ }
+ async movieDirectors(id){
+  if(!goodId(id))throw new CollectionInputError('Choose a valid TMDB movie.');
+  const k='collectionMovieDirectors.'+id,cached=this.get(k,null);
+  if(cached&&this.now()-cached.saved<week)return cached.names;
+  const local=this.get('directorPeople',{})[id]?.map(p=>p.name)??this.get('directorCache',{})[id];
+  if(local?.length)return unique(local);
+  if(this.pending.has(k))return this.pending.get(k);
+  const task=(async()=>{
+   try{
+    const names=unique(creditedDirectors(await this.art.api('movie/'+id+'/credits')).map(p=>p.name));
+    this.put(k,{names,saved:this.now()});return names;
+   }catch(e){if(cached)return cached.names;throw e;}
+  })().finally(()=>this.pending.delete(k));
+  this.pending.set(k,task);return task;
  }
  match(films,files){return matchFilmLibrary(films,files,this.art.metadata,this.get('movieDirectorLinks',{}));}
  describeAll(records,files){
@@ -107,14 +155,22 @@ export class CollectionSources {
   });
  }
  describe(record,files){
-  if(!record.source)return record;
-  const cached=this.get(key(record.source),null),owned=cached?this.match(cached.films,files).owned:[];
+  const links=collectionLinks(record);if(!links.length)return record;
+  const lists=links.map(s=>this.get(key(s),null)).filter(Boolean),owned=this.match(unionFilms(lists),files).owned;
   return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
  async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0}={}){
-  if(!record?.source)throw new CollectionInputError('Open an actor or studio collection first.');
+  const links=collectionLinks(record);
+  if(!links.length)throw new CollectionInputError('Open a collection with linked actors or studios first.');
   if(![showMissing,releasedOnly,refresh].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0)throw new CollectionInputError('Choose valid collection filters.');
-  const credits=await this.catalogue(record.source,refresh);
+  const lists=[],unavailableSources=[];let error;
+  // Each source owns its cache. Keep studio pagination bounded even when many links are selected.
+  for(const source of links){
+   try{lists.push(await this.catalogue(source,refresh));}
+   catch(e){error=e;unavailableSources.push(source.name);}
+  }
+  if(!lists.length)throw error;
+  const credits={films:unionFilms(lists),saved:Math.min(...lists.map(c=>c.saved)),stale:lists.every(c=>c.stale)};
   const match=()=>this.match(credits.films,readItems());
   let filtered={movies:[],stale:credits.stale,checkedAt:credits.saved,unverified:0};
   if(showMissing){
@@ -122,6 +178,6 @@ export class CollectionSources {
    // the requested batch of feature candidates, reusing the directors' per-movie cache.
    filtered=await this.filmographies.selectMissing(credits,()=>match().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?48:Infinity,dateOnly:true});
   }
-  return {...filtered,owned:match().owned,sourceName:record.source.name,truncated:!!credits.truncated};
+  return {...filtered,owned:match().owned,stale:filtered.stale||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
  }
 }

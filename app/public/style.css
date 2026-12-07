@@ -104,7 +104,21 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
  color:#fff;background:#242831;border:1px dashed #ccd0d8;
 }
 #collectionSourceFields:not([hidden]) {display:grid;gap:.6em;padding:1em;border:1px solid var(--line);border-radius:8px}
+#collectionSourceFields h3,#collectionSourceFields p {margin:0}
+#collectionSourceFields p,#collectionSourceChoices>span {font-size:var(--meta)}
 #collectionSourceFields button {justify-self:start}
+.collection-source-search {display:flex;flex-wrap:wrap;align-items:end;gap:.6em}
+.collection-source-search label:first-child {flex:0 1 6.5em}
+.collection-source-search label:nth-child(2) {flex:1 1 10em;min-width:0}
+.collection-source-list {list-style:none;margin:0;padding:0;display:grid;gap:.35em}
+.collection-source-list:empty {display:none}
+.collection-source-list li {display:flex;align-items:center;justify-content:space-between;gap:.55em}
+.collection-source-list strong,.collection-source-list small {display:block;overflow-wrap:anywhere;text-align:left}
+.collection-source-list small {color:var(--muted);font-size:.82em}
+#linkedCollectionSources li {padding:.4em .55em;border:1px solid var(--line);border-radius:6px}
+#collectionSourceResults {max-height:12em;overflow:auto;margin-top:.3em}
+#collectionSourceResults button {width:100%;display:flex;align-items:center;justify-content:space-between;gap:.5em;text-align:left}
+#collectionSourceResults button>span:last-child {color:var(--accent);white-space:nowrap}
 #collectionSourceFields select {max-width:100%;min-width:0;width:100%}
 #collectionSourceFields small:empty {display:none}
 #collectionMemberHint {margin:0;font-size:var(--meta)}

@@ -62,6 +62,15 @@ export function groupDirectorMovies(movies,people,legacy){
  ready.sort((a,b)=>order.compare(a.name,b.name)||a.key.localeCompare(b.key));
  return {groups:ready,eligible:movies.length,unmatched:movies.filter(m=>!m.tmdbId).length,matched:matched.size,pending:[...pending.values()]};
 }
+export function creditedDirectors(result){
+ if(!Array.isArray(result?.crew))throw Error('TMDB returned incomplete credits. Please retry.');
+ const seen=new Set(),people=[];
+ for(const c of result.crew){if(c?.job!=='Director')continue;const name=cleanName(c.name);if(!name)continue;
+  const id=Number.isSafeInteger(c.id)&&c.id>0?c.id:null,key=id||nameKey(name);
+  if(!seen.has(key)){seen.add(key);people.push({id,name});}
+ }
+ return people;
+}
 export class DirectorShelfError extends Error {}
 export class DirectorReview {
  constructor(get,put,art){this.get=get;this.put=put;this.art=art;this.inflight=new Map();this.revision=0;}
@@ -69,12 +78,7 @@ export class DirectorReview {
   const cached=this.get('directorPeople',{})[id];if(Array.isArray(cached)&&(cached.length||!retryEmpty))return cached;
   if(this.inflight.has(id))return this.inflight.get(id);
   const work=this.art.api('movie/'+id+'/credits').then(result=>{
-   if(!Array.isArray(result.crew))throw Error('TMDB returned incomplete credits. Please retry.');
-   const seen=new Set(),people=[];
-   for(const c of result.crew){if(c.job!=='Director')continue;const name=cleanName(c.name);if(!name)continue;
-    const id=Number.isSafeInteger(c.id)&&c.id>0?c.id:null,key=id||nameKey(name);
-    if(!seen.has(key)){seen.add(key);people.push({id,name});}
-   }
+   const people=creditedDirectors(result);
    // Other lookups can finish while this request is in flight. Merge into the latest records.
    this.put('directorPeople',{...this.get('directorPeople',{}),[id]:people});
    this.put('directorCache',{...this.get('directorCache',{}),[id]:people.map(p=>p.name)});

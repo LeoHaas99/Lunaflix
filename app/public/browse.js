@@ -130,6 +130,9 @@ function drawPreview(g){
  $('#previewBlurb').textContent=art.overview||'';
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
 }
+export function refreshPreviewDirectors(id){
+ if(section==='collections'&&currentId===id&&titles.get(id)?.missing)drawPreview(titles.get(id));
+}
 function select(id,force=false){
  const g=titles.get(id);
  if(!g||(!force&&id===currentId))return;
