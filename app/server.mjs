@@ -7,6 +7,7 @@ import {playerRunning} from './watch-confirmations.mjs';
 import {moveMovies} from './moves.mjs';
 import {DirectorReview,DirectorShelfError} from './director-review.mjs';
 import {DirectorFilmography} from './director-filmography.mjs';
+import {CollectionSources,CollectionInputError,collectionSource} from './collection-sources.mjs';
 import http from 'node:http';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
@@ -45,6 +46,7 @@ const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
+const collectionSources=new CollectionSources(get,put,art,filmographies);
 art.syncDirectors=directorReview.syncCatalogue.bind(directorReview);
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
@@ -123,7 +125,7 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items),directorRevision:directorReview.revision,customCollections:get('customCollections',[]),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items),directorRevision:directorReview.revision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),directorRevision:directorReview.revision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -280,6 +282,14 @@ const server=http.createServer(async(req,res)=>{
    }
 
    if(url.pathname==='/api/backups/run'){backups.start();return json(res,200,backups.status());}
+   if(url.pathname==='/api/collections/sources'||url.pathname==='/api/collections/filmography'){
+    try{
+     if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
+     const record=get('customCollections',[]).find(c=>c.id===arg.id);
+     if(!record)return json(res,404,{error:'Collection no longer exists.'});
+     return json(res,200,await collectionSources.shelf(record,()=>items,arg));
+    }catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
+   }
    if(url.pathname==='/api/collections/save') {
     const saved=get('customCollections',[]);
     if(typeof arg.name!=='string'||!arg.name.trim()||arg.name.trim().length>100)return json(res,400,{error:'Enter a collection name of up to 100 characters.'});
@@ -290,9 +300,15 @@ const server=http.createServer(async(req,res)=>{
     for(const id of existing?.members||[])valid.add(id);
     if(!Array.isArray(arg.members)||arg.members.some(id=>typeof id!=='string'||!valid.has(id)))return json(res,400,{error:'Choose movies or whole TV shows from your library.'});
     if(saved.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)]};
-    put('customCollections',[...saved.filter(c=>c.id!==entry.id),entry]);
-    return json(res,200,{collection:entry});
+    let source;
+    try{source=collectionSource(Object.hasOwn(arg,'source')?arg.source:existing?.source||null);await collectionSources.prepare(source,existing);}
+    catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
+    const latest=get('customCollections',[]);
+    if(existing&&JSON.stringify(existing)!==JSON.stringify(latest.find(c=>c.id===existing.id)))return json(res,409,{error:'This collection changed while you were editing. Reopen it and try again.'});
+    if(latest.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
+    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],...(source?{source}:{})};
+    put('customCollections',[...latest.filter(c=>c.id!==entry.id),entry]);
+    return json(res,200,{collection:collectionSources.describe(entry,items)});
    }
    if(url.pathname==='/api/collections/delete') {
     put('customCollections',get('customCollections',[]).filter(c=>c.id!==arg.id));return json(res,200,{ok:true});

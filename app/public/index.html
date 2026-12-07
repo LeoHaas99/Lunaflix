@@ -35,7 +35,7 @@
    </div>
    <div id="catalogueToolbar" role="toolbar" aria-label="Catalogue views and filters" hidden>
     <div class="layout-bar" hidden><div id="movieLayouts" role="group" aria-label="Movie view"><button data-layout="movies" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="/icons.svg#film"></use></svg>Titles</button><button data-layout="folders" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/icons.svg#folder"></use></svg>Directors</button></div><button id="folderBack" class="secondary" hidden>← All directors</button><button type="button" id="refreshFilmography" class="header-button" aria-label="Refresh director filmography from TMDB" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 8a7.5 7.5 0 0 1 12.8-2L20 9M4 15l1.7 3A7.5 7.5 0 0 0 18.5 16"/></svg>Refresh</button></div>
-    <div id="collectionActions" hidden><button type="button" id="allCollections" class="secondary" hidden>← All collections</button><button type="button" id="newCollection" class="header-button" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"></use></svg>New collection</button><button type="button" id="editOpenCollection" class="header-button" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg>Edit collection</button></div>
+    <div id="collectionActions" hidden><button type="button" id="allCollections" class="secondary" hidden>← All collections</button><button type="button" id="newCollection" class="header-button" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"></use></svg>New collection</button><button type="button" id="editOpenCollection" class="header-button" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg>Edit collection</button><button type="button" id="refreshCollectionMovies" class="header-button" aria-label="Refresh collection from TMDB" hidden>Refresh</button><button type="button" class="secondary" id="moreCollectionMovies" hidden>Check more feature films</button></div>
     <span class="catalogue-hint" aria-hidden="true"><span class="hint-cards"><kbd>Back</kbd> View controls</span><span class="hint-controls"><kbd>← →</kbd> Browse controls <kbd>OK</kbd> Select</span><span class="hint-header"><kbd>↓</kbd> View controls</span></span>
     <div class="filters" hidden><input id="status" type="hidden" value="unwatched"><div class="watch-switch" role="group" aria-label="Watched status"><button type="button" data-status="" aria-pressed="false">All</button><button type="button" data-status="unwatched" aria-pressed="true">Unwatched</button><button type="button" data-status="watched" aria-pressed="false">Watched</button></div><button id="showFilters" class="header-button" aria-haspopup="dialog" aria-controls="filterDialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#filter"></use></svg><span>Filters</span><small id="filterCount" hidden></small></button></div>
    </div>
@@ -56,6 +56,14 @@
   <div class="filter-checks">
    <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
    <label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label>
+   <div id="collectionDiscoveryFields" hidden>
+    <label class="missing-filter"><input type="checkbox" id="missingCollectionMovies" checked> Show movies missing from my library</label>
+    <div class="discovery-options" id="collectionDiscoveryOptions">
+     <label>Missing titles to show<select id="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
+     <label class="missing-filter"><input type="checkbox" id="hideUnreleasedCollectionMovies" checked> Hide unreleased movies</label>
+     <small class="muted">Also hides movies without a release date. Owned titles are unaffected.</small>
+    </div>
+   </div>
    <label class="missing-filter" id="missingDirectorField" hidden><input type="checkbox" id="missingDirectorMovies"> Show movies missing from my library</label>
    <div class="discovery-options" id="discoveryOptions" hidden>
     <label>Missing titles to show<select id="directorDiscoveryScope" aria-describedby="discoveryScopeHint"><option value="features">Feature films</option><option value="all">All directing credits</option></select></label>
@@ -103,6 +111,13 @@
      <small class="muted" id="defaultReleaseHint">Also hides movies without a release date.</small>
     </div>
    </div>
+   <div id="browseCollectionOption" class="panel-fields filter-checks" hidden>
+    <label class="missing-filter"><input type="checkbox" name="showMissingCollectionMovies" checked> Show missing movies in actor and studio collections</label>
+    <div class="discovery-options" id="defaultCollectionDiscoveryOptions">
+     <label>Missing titles to show<select name="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
+     <label class="missing-filter"><input type="checkbox" name="hideUnreleasedCollectionMovies" checked> Hide unreleased movies</label>
+    </div>
+   </div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>
    <p class="muted" id="browseDefaultsMessage" role="status"></p>
   </form>
@@ -112,6 +127,15 @@
  <form id="collectionsForm">
   <label id="collectionChooser">Collection<select id="editCollection"><option value="">Create a new collection</option></select></label>
   <label>Name<input id="collectionName" maxlength="100" required autocomplete="off"></label>
+  <label>Collection type<select id="collectionType"><option value="custom">Custom · handpicked titles</option><option value="actor">Actor · acting credits</option><option value="studio">Studio · production credits</option></select></label>
+  <div id="collectionSourceFields" hidden>
+   <label><span id="collectionSourceLabel">Actor on TMDB</span><input id="collectionSourceQuery" type="search" autocomplete="off" maxlength="200"></label>
+   <button type="button" id="findCollectionSource" class="secondary">Search TMDB</button>
+   <label id="collectionSourceChoices" hidden>Choose a match<select id="collectionSourceResults"></select></label>
+   <button type="button" id="moreCollectionSources" class="secondary" hidden>More matches</button>
+   <small id="collectionSourceStatus" class="muted" role="status"></small>
+  </div>
+  <p id="collectionMemberHint" class="muted" hidden>Matching movies are included automatically. You can also keep handpicked titles here.</p>
   <div class="member-tools"><label>Find titles<input id="collectionSearch" type="search" placeholder="Search by title"></label><label>Show<select id="collectionKind"><option value="">Movies and TV shows</option><option value="movie">Movies</option><option value="series">TV shows</option></select></label></div>
   <div id="collectionMembers" role="group" aria-label="Collection members"></div><small id="memberCount" class="muted" aria-live="polite"></small><p id="collectionMessage" class="muted" role="status"></p>
   <div class="actions"><button type="submit" class="primary">Save collection</button><button type="button" class="secondary" id="deleteCollection" hidden>Delete collection</button></div>

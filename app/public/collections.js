@@ -73,7 +73,7 @@ export function paintCollections({collections,groups,artwork,query,esc}){
   .sort((a,b)=>a.c.name.localeCompare(b.c.name));
  $('#grid').innerHTML=entries.map(({c,titles})=>{
   const unavailable=c.members.length-titles.length;
-  const summary=[titles.length||!unavailable?collectionSummary(titles):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
+  const summary=[c.source?(c.source.type==='actor'?'Actor':'Studio'):'',titles.length||!unavailable?collectionSummary(titles):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
   return shelfCard({collection:true,id:c.id,name:c.name,summary,titles,artwork,esc});
  }).join('');
  $('#empty').hidden=!!entries.length;
@@ -83,7 +83,47 @@ export function paintCollections({collections,groups,artwork,query,esc}){
 
 export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSaved,onDeleted}){
  const dialog=$('#collectionsDialog'),picker=$('#editCollection'),name=$('#collectionName'),search=$('#collectionSearch'),kind=$('#collectionKind'),rows=$('#collectionMembers');
- let mode='create',suggested=null,unavailable=[],saving=false;
+ const type=$('#collectionType'),query=$('#collectionSourceQuery'),choices=$('#collectionSourceResults'),sourceStatus=$('#collectionSourceStatus');
+ let mode='create',suggested=null,unavailable=[],saving=false,source=null,matches=[],generation=0,nextPage=null,snapshot=new Set();
+ function sourceControls(){
+  const linked=type.value!=='custom';
+  $('#collectionSourceFields').hidden=!linked;$('#collectionMemberHint').hidden=!linked;
+  $('#collectionSourceLabel').textContent=type.value==='studio'?'Production company on TMDB':'Actor on TMDB';
+ }
+ function resetSource(value){
+  generation++;source=value||null;matches=source?[source]:[];nextPage=null;query.value=source?.name||'';
+  choices.replaceChildren(new Option('Choose a TMDB match',''));
+  if(source){choices.add(new Option(source.name+' · TMDB '+source.tmdbId,String(source.tmdbId)));choices.value=String(source.tmdbId);}
+  $('#collectionSourceChoices').hidden=!source;$('#moreCollectionSources').hidden=true;
+  sourceStatus.textContent=source?'Linked to '+source.name+'.':'';
+  $('#findCollectionSource').disabled=false;sourceControls();
+ }
+ async function findSource(more=false){
+  const term=query.value.trim()||name.value.trim();if(!term){sourceStatus.textContent='Enter a name to search.';query.focus();return;}
+  const page=more?nextPage:1;if(!page)return;
+  const stamp=++generation;query.value=term;
+  if(!more){matches=[];source=null;choices.replaceChildren(new Option('Choose a TMDB match',''));$('#collectionSourceChoices').hidden=true;}
+  nextPage=null;$('#moreCollectionSources').hidden=true;$('#findCollectionSource').disabled=true;sourceStatus.textContent='Searching TMDB…';
+  try{
+   const result=await post('collections/sources',{type:type.value,query:term,page});if(stamp!==generation)return;
+   for(const r of result.results){if(matches.some(m=>m.tmdbId===r.tmdbId))continue;matches.push(r);choices.add(new Option([r.name,r.detail,'TMDB '+r.tmdbId].filter(Boolean).join(' · '),String(r.tmdbId)));}
+   nextPage=result.nextPage;$('#moreCollectionSources').hidden=!nextPage;$('#collectionSourceChoices').hidden=!matches.length;
+   sourceStatus.textContent=matches.length?'Choose the matching '+(type.value==='actor'?'actor':'production company')+'.':'No matches. Try another spelling.';
+   if(matches.length)choices.focus();
+  }catch(e){if(stamp===generation)sourceStatus.textContent=e.message;}finally{if(stamp===generation)$('#findCollectionSource').disabled=false;}
+ }
+ choices.onchange=()=>{source=matches.find(r=>String(r.tmdbId)===choices.value)||null;sourceStatus.textContent=source?'Selected '+source.name+'.':'';if(source&&!name.value.trim())name.value=source.name;};
+ query.oninput=()=>{const term=query.value;resetSource(null);query.value=term;};
+ query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findSource();}};
+ $('#findCollectionSource').onclick=()=>findSource();$('#moreCollectionSources').onclick=()=>findSource(true);
+ dialog.addEventListener('close',()=>{generation++;});
+ type.onchange=()=>{
+  const c=record();if(type.value==='custom'&&c?.source){
+   const current=new Set(c.members);
+   for(const input of rows.querySelectorAll('input'))if(current.has(input.value)&&!input.checked){snapshot.add(input.value);input.checked=true;}
+  }else if(snapshot.size){for(const input of rows.querySelectorAll('input'))if(snapshot.has(input.value))input.checked=false;snapshot.clear();}
+  resetSource(type.value===c?.source?.type?c.source:null);update();
+ };
  const record=()=>data().find(c=>c.id===picker.value);
  function update(){
   const q=search.value.trim().toLocaleLowerCase();let visible=0,selected=unavailable.length;
@@ -96,8 +136,9 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
   $('#memberCount').textContent=`${selected} selected`+(unavailable.length?` · ${unavailable.length} unavailable, kept in this collection`:'');
  }
  function populate(){
-  const c=record(),all=groups().slice().sort((a,b)=>a.title.localeCompare(b.title)||a.kind.localeCompare(b.kind)),ids=new Set(all.map(g=>g.id)),selected=new Set(c?.members||[]);
-  unavailable=(c?.members||[]).filter(id=>!ids.has(id));
+  const c=record(),all=groups().slice().sort((a,b)=>a.title.localeCompare(b.title)||a.kind.localeCompare(b.kind)),ids=new Set(all.map(g=>g.id)),selected=new Set(c?.manualMembers||c?.members||[]);
+  type.value=c?.source?.type||'custom';snapshot.clear();resetSource(c?.source);
+  unavailable=[...selected].filter(id=>!ids.has(id));
   if(suggested)selected.add(suggested);
   name.value=c?.name||'';search.value='';kind.value='';$('#collectionMessage').textContent='';
   $('#collectionEditorHeading').textContent=mode==='choose'?'Add to collection':c?'Edit collection':'New collection';
@@ -113,7 +154,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
   picker.innerHTML='<option value="">Create a new collection</option>'+data().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   picker.value=options.collectionId||'';$('#collectionChooser').hidden=mode!=='choose';
   const title=suggested&&groups().find(g=>g.id===suggested);
-  $('#collectionIntro').textContent=title?`“${title.title}” is selected. Choose an existing collection or name a new one.`:'Choose movies and whole TV shows from your library. Their files stay in place.';
+  $('#collectionIntro').textContent=title?`“${title.title}” is selected. Choose an existing collection or name a new one.`:'Choose a handpicked list, an actor or a production company. Your files stay in place.';
   populate();dialog.showModal();(mode==='choose'?picker:name).focus({preventScroll:true});
  }
  picker.onchange=populate;search.oninput=kind.onchange=rows.onchange=update;
@@ -122,7 +163,9 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
   const btn=$('#collectionsForm button[type=submit]');btn.disabled=true;
   try{
    const members=[...unavailable,...[...rows.querySelectorAll('input:checked')].map(i=>i.value)];
-   const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members});
+   if(type.value!=='custom'&&!source){throw Error('Search TMDB and choose the actor or studio to link.');}
+   $('#collectionMessage').textContent=source?'Saving collection and checking TMDB credits…':'Saving collection…';
+   const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members,source:type.value==='custom'?null:source});
    const context=mode;await load();dialog.close();onSaved(collection,context);toast('Collection saved.');
   }catch(err){$('#collectionMessage').textContent=err.message;}finally{saving=false;btn.disabled=false;}
  };

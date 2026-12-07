@@ -15,36 +15,43 @@ function shortCollection(f){
 }
 function directingCredits(response){
  if(!Array.isArray(response?.crew))throw Error('TMDB returned incomplete movie credits. Please retry.');
+ return creditMovies(response.crew.filter(c=>c?.job==='Director'));
+}
+export function creditMovies(rows){
  const films=new Map();
- for(const c of response.crew){
+ for(const c of rows){
+  if(!c)continue;
   const title=cleanTitle(c.title)||cleanTitle(c.original_title);
-  if(c.job!=='Director'||!Number.isSafeInteger(c.id)||c.id<1||!title||films.has(c.id))continue;
+  if(!Number.isSafeInteger(c.id)||c.id<1||!title||films.has(c.id))continue;
   films.set(c.id,{tmdbId:c.id,title,originalTitle:cleanTitle(c.original_title),releaseDate:validReleaseDate(c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
  }
  return [...films.values()];
 }
-export function missingFilms(credits,files,artwork,records){
- const owned=new Set(),unmatched=new Set(),seen=new Set(),aliases=new Map();
- for(const f of files){
-  if(f.kind!=='movie'||seen.has(f.groupId))continue;
-  seen.add(f.groupId);
-  const id=matchedId(artwork[f.groupId],records[f.groupId]);
-  if(id){owned.add(id);continue;}
-  if(!/^\d{4}$/.test(f.year)||!f.title)continue;
-  for(const t of [f.title,queryTitle(f)])if(t)unmatched.add(f.year+'|'+titleKey(t));
- }
+export const fileTitleKeys=f=>[...new Set([f.title,queryTitle(f),...f.title.split(/\s+[–—]\s+/)].filter(Boolean).map(titleKey))];
+// A TMDB match wins over a filename. Use a title/year alias only when it identifies one credit.
+export function matchFilmLibrary(credits,files,artwork={},records={}){
+ const ids=new Set(credits.map(f=>f.tmdbId)),aliases=new Map(),owned=new Set(),groups=new Set(),seen=new Set();
  for(const film of credits){
   if(!film.releaseDate)continue;
-  for(const t of [film.title,film.originalTitle]){
-   if(!t)continue;
+  for(const t of [film.title,film.originalTitle].filter(Boolean)){
    const key=film.releaseDate.slice(0,4)+'|'+titleKey(t);
    if(!aliases.has(key))aliases.set(key,film.tmdbId);
    else if(aliases.get(key)!==film.tmdbId)aliases.set(key,null);
   }
  }
- for(const key of unmatched)if(aliases.get(key))owned.add(aliases.get(key));
- return credits.filter(f=>!owned.has(f.tmdbId));
+ for(const f of files){
+  if(f.kind!=='movie'||seen.has(f.groupId))continue;
+  seen.add(f.groupId);
+  let id=matchedId(artwork[f.groupId],records[f.groupId]);
+  if(!id&&/^\d{4}$/.test(f.year)&&f.title){
+   const matches=new Set(fileTitleKeys(f).map(k=>aliases.get(f.year+'|'+k)).filter(Boolean));
+   if(matches.size===1)id=[...matches][0];
+  }
+  if(ids.has(id)){owned.add(id);groups.add(f.groupId);}
+ }
+ return {owned:[...groups],missing:credits.filter(f=>!owned.has(f.tmdbId))};
 }
+export function missingFilms(credits,files,artwork,records){return matchFilmLibrary(credits,files,artwork,records).missing;}
 export class DirectorFilmography {
  constructor(get,put,art,directors,now=Date.now){Object.assign(this,{get,put,art,directors,now});this.pending=new Map();}
  async credits(id,refresh=false){
@@ -81,10 +88,14 @@ export class DirectorFilmography {
  async shelf(shelf,readItems,{scope='all',refresh=false,releasedOnly=false}={}){
   const person=await this.directors.personForShelf(shelf,readItems()),credits=await this.credits(person.id,refresh);
   const missing=()=>missingFilms(credits.films,readItems(),this.art.metadata,this.get('movieDirectorLinks',{}));
+  return {director:person.name,...await this.selectMissing(credits,missing,{scope,refresh,releasedOnly})};
+ }
+ async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false}){
   const now=new Date(this.now()),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
-  const candidates=missing().filter(f=>(!releasedOnly||(f.releaseDate&&f.releaseDate<=today))&&(scope!=='features'||!shortCollection(f)));
+  const all=missing().filter(f=>(!releasedOnly||(f.releaseDate&&f.releaseDate<=today))&&(scope!=='features'||!shortCollection(f)));
+  const candidates=all.slice(offset,offset+limit);
   const accepted=new Set();let stale=credits.stale,checkedAt=credits.saved,unverified=0;
-  if(scope==='features'||releasedOnly){
+  if(scope==='features'||(releasedOnly&&!dateOnly)){
    // Confirm only unowned candidates, with bounded parallel requests. The same movie's
    // classification can be reused on another shelf. Never cache a failed lookup as a short.
    let next=0,failures=0,issue=null;
@@ -101,6 +112,6 @@ export class DirectorFilmography {
    await Promise.all(Array.from({length:Math.min(4,candidates.length)},worker));
    if(issue&&unverified===candidates.length)throw issue;
   }else for(const f of candidates)accepted.add(f.tmdbId);
-  return {director:person.name,stale,checkedAt,unverified,movies:missing().filter(f=>accepted.has(f.tmdbId))};
+  return {stale,checkedAt,unverified,...(Number.isFinite(limit)?{nextOffset:offset+candidates.length<all.length?offset+candidates.length:null}:{}),movies:missing().filter(f=>accepted.has(f.tmdbId))};
  }
 }

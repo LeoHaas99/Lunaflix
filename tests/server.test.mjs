@@ -22,6 +22,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const db = new DatabaseSync(at('data/library.sqlite'));
     db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
     db.prepare('INSERT INTO kv VALUES(?,?)').run('settings',JSON.stringify({movies:at('movies'),series:at('series'),player:at('player/mpc-be64.exe'),fullscreen:false}));
+    db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.studio.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'}]}));
     db.close();
     const socket = createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
     const port = socket.address().port;await new Promise(resolve=>socket.close(resolve));
@@ -47,6 +48,22 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const {token}=await(await fetch(base+'/api/session')).json();
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
+    await t.test('only manually linked collections gain TMDB discovery and keep their identity on later edits',async()=>{
+      const post=(route,body)=>fetch(base+'/api/collections/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const before=(await(await fetch(base+'/api/library')).json()).customCollections;assert.deepEqual(before,[]);
+      const created=await(await post('save',{name:'My collection',members:[]})).json(),id=created.collection.id;
+      assert.equal((await post('filmography',{id})).status,400);
+      assert.equal((await post('save',{id,name:'Failed edit',source:{type:'actor',name:'Example'},members:[]})).status,400);
+      const source={type:'studio',name:'Example studio',tmdbId:123};
+      const linked=(await(await post('save',{id,name:'My collection',source,members:[]})).json()).collection;
+      assert.deepEqual(linked.source,source);assert.equal(linked.id,id);
+      assert.deepEqual((await(await post('filmography',{id})).json()).movies.map(m=>m.tmdbId),[901]);
+      assert.deepEqual((await(await post('filmography',{id,showMissing:false})).json()).movies,[]);
+      assert.equal((await post('filmography',{id,refresh:'yes'})).status,400);
+      const legacy=(await(await post('save',{id,name:'New display name',members:[]})).json()).collection;assert.deepEqual(legacy.source,source);
+      const reverted=(await(await post('save',{id,name:'Manual again',members:[],source:null})).json()).collection;assert.equal(reverted.source,undefined);
+      assert.equal((await post('delete',{id})).status,200);
+    });
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
       const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});

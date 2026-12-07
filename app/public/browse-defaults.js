@@ -5,11 +5,14 @@ export function browseView(section,movieLayout){
 }
 const validPair=p=>p&&['','unwatched','watched'].includes(p.status)&&['title','oldest','newest'].includes(p.sort);
 const pair=({status,sort})=>({status,sort});
+export function collectionDiscoveryDefaults(value){
+ return {showMissing:value?.showMissing!==false,scope:value?.scope==='features'?'features':'all',hideUnreleased:value?.hideUnreleased!==false};
+}
 export function readBrowseDefaults(record){
  const fallback=validPair(record)?record:{status:'unwatched',sort:'oldest'};
  const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key])?record.views[key]:fallback)]));
  // The flat fields keep already-open older clients working.
- return {...views.titles,views,showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
+ return {...views.titles,views,...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
 }
 export function updateBrowseDefaults(stored,patch){
  const invalid=()=>{throw new TypeError('Choose a valid view, watched status and sort order.');};
@@ -19,6 +22,11 @@ export function updateBrowseDefaults(stored,patch){
  if(patch.directorDiscoveryScope!==undefined&&!['all','features'].includes(patch.directorDiscoveryScope))throw new TypeError('Choose Feature films or All directing credits.');
  if(patch.hideUnreleasedDirectorMovies!==undefined&&typeof patch.hideUnreleasedDirectorMovies!=='boolean')throw new TypeError('Choose whether to hide unreleased movies.');
  const current=readBrowseDefaults(stored),options={showSingleMovieDirectors:patch.showSingleMovieDirectors??current.showSingleMovieDirectors,showMissingDirectorMovies:patch.showMissingDirectorMovies??current.showMissingDirectorMovies,directorDiscoveryScope:patch.directorDiscoveryScope??current.directorDiscoveryScope,hideUnreleasedDirectorMovies:patch.hideUnreleasedDirectorMovies??current.hideUnreleasedDirectorMovies};
+ if(Object.hasOwn(patch,'collectionDiscovery')){
+  const p=patch.collectionDiscovery;
+  if(typeof p?.showMissing!=='boolean'||typeof p?.hideUnreleased!=='boolean'||!['features','all'].includes(p.scope))throw new TypeError('Choose valid actor and studio collection defaults.');
+  options.collectionDiscovery=collectionDiscoveryDefaults(p);
+ }else if(current.collectionDiscovery)options.collectionDiscovery=current.collectionDiscovery;
  if(!Object.hasOwn(patch,'views')){
   if(!validPair(patch))invalid();
   if(!stored?.views)return {...pair(patch),...options};

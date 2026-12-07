@@ -103,6 +103,11 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
  letter-spacing:.01em;text-shadow:none;pointer-events:none;box-shadow:0 1px 5px #0008;
  color:#fff;background:#242831;border:1px dashed #ccd0d8;
 }
+#collectionSourceFields:not([hidden]) {display:grid;gap:.6em;padding:1em;border:1px solid var(--line);border-radius:8px}
+#collectionSourceFields button {justify-self:start}
+#collectionSourceFields select {max-width:100%;min-width:0;width:100%}
+#collectionSourceFields small:empty {display:none}
+#collectionMemberHint {margin:0;font-size:var(--meta)}
 #filmographyStatus {color:var(--muted);font-size:var(--meta);margin:.4em 0}
 #catalogueToolbar .layout-bar {flex-wrap:wrap}
 .filter-checks {display:grid;gap:.28em}
