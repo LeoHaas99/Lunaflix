@@ -95,8 +95,8 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
  background:color-mix(in srgb,var(--on-accent) 92%,transparent); box-shadow:0 1px 3px #0004;
 }
 .watched-eye .icon {width:1em; height:1em; stroke-width:2.1}
-.card.missing-movie .cover {opacity:.82}
-.card.missing-movie:is(:hover,:focus-visible) .cover {opacity:1}
+.card.missing-movie:not(:hover):not(:focus) .poster {filter:grayscale(1)}
+.card.missing-movie:not(:hover):not(:focus) .cover {opacity:.55}
 .poster .availability {
  position:absolute;z-index:2;top:.55em;left:.55em;padding:.3em .64em;border-radius:4px;
  font-size:clamp(11px,calc(var(--meta,14px) * .91),28px);font-weight:650;line-height:1.2;
