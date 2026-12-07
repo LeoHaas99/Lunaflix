@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-test('clean startup serves the UI and keeps the catalogue local', async () => {
+test('clean startup serves the UI and keeps the catalogue local', async t => {
   const temp = await fs.realpath(os.tmpdir());
   const dir = await fs.mkdtemp(path.join(temp, 'lunaflix-server-'));
   const at = name => path.join(dir,name);
@@ -25,10 +25,13 @@ test('clean startup serves the UI and keeps the catalogue local', async () => {
     const socket = createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
     const port = socket.address().port;await new Promise(resolve=>socket.close(resolve));
     const base = 'http://127.0.0.1:'+port;
-    child=spawn(process.execPath,[fileURLToPath(new URL('../app/server.mjs',import.meta.url))],{windowsHide:true,stdio:'ignore',env:{...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),APPDATA:dir}});
-    done=once(child,'exit');let ready=false;
-    for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
-    assert.ok(ready,'temporary server started');
+    async function start(){
+      child=spawn(process.execPath,[fileURLToPath(new URL('../app/server.mjs',import.meta.url))],{windowsHide:true,stdio:'ignore',env:{...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),APPDATA:dir}});
+      done=once(child,'exit');let ready=false;
+      for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
+      assert.ok(ready,'temporary server started');
+    }
+    await start();
     for(const asset of ['/','/app.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
@@ -41,6 +44,22 @@ test('clean startup serves the UI and keeps the catalogue local', async () => {
     const {token}=await(await fetch(base+'/api/session')).json();
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
+    await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
+      const defaults={status:'unwatched',sort:'oldest'};
+      const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
+      const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      assert.deepEqual(library.browseDefaults,defaults);
+      const friend=(await (await post('profiles/create','main',{name:'Second viewer'})).json()).profile.id;
+      const a={status:'',sort:'newest'},b={status:'watched',sort:'title'};
+      assert.deepEqual(await (await post('browse-defaults','main',a)).json(),a);
+      assert.deepEqual(await read(friend),defaults);
+      assert.deepEqual(await (await post('browse-defaults',friend,b)).json(),b);
+      for(const invalid of [null,{}, {status:'any',sort:'title'},{status:'watched',sort:'random'}]){
+        assert.equal((await post('browse-defaults','main',invalid)).status,400);
+      }
+      child.kill();await done;await start();
+      assert.deepEqual(await read('main'),a);assert.deepEqual(await read(friend),b);
+    });
   } finally {
     if(child&&child.exitCode===null){child.kill();await done;}
     const resolved=await fs.realpath(dir);

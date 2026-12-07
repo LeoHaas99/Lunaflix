@@ -37,6 +37,8 @@ const playback=new PlaybackProgress(get,put);
 const profiles=new Profiles(get,put,items);
 const pictures=new ProfilePictures(get,put);
 const windowStartup=()=>({desktop:true,tv:true,...get('windowStartup',{})});
+const browseDefaultsKey=profile=>'browseDefaults.'+profile.id;
+const browseDefaults=profile=>get(browseDefaultsKey(profile),{status:'unwatched',sort:'oldest'});
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
@@ -117,7 +119,7 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(),customCollections:get('customCollections',[]),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(),customCollections:get('customCollections',[]),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status()});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -154,6 +156,12 @@ const server=http.createServer(async(req,res)=>{
    const limit=['/api/import/jobs','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+   if(url.pathname==='/api/browse-defaults'){
+    if(!['','unwatched','watched'].includes(arg?.status)||!['title','newest','oldest'].includes(arg?.sort))
+     return json(res,400,{error:'Choose a watched status and a sort order.'});
+    const defaults={status:arg.status,sort:arg.sort};put(browseDefaultsKey(viewer()),defaults);
+    return json(res,200,defaults);
+   }
    if(url.pathname==='/api/window-startup'){
     if(!['desktop','tv'].includes(arg.launcher)||typeof arg.fullscreen!=='boolean')return json(res,400,{error:'Choose a launcher and its fullscreen setting.'});
     const next={...windowStartup(),[arg.launcher]:arg.fullscreen};put('windowStartup',next);return json(res,200,next);

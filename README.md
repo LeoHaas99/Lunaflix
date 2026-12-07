@@ -8,6 +8,8 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Test.** Run `npm test` on Windows. No package installation is needed.
 
+**Browsing defaults.** Open **Settings → Browsing defaults** to choose the watched status and sort order for your profile on desktop and TV. They start at **Unwatched** and **Oldest first**. Saving applies them immediately to Movies, Series and titles inside collections. You can change the filters while browsing. **Reset filters** restores your saved choices, and Home keeps its Continue watching order.
+
 **Import films.** Open **Import from Downloads**. Enable **Multi-select** to review several films together. Each film has its own destination. With TMDB connected, a confident match with one director selects that director’s folder, including a new folder if needed. For a co-directed film, choose the folder that will hold the file. The other directors are checked under **Also show under**. Leave them checked to list the same copy on their shelves, or uncheck any you want to leave out. You can also choose **Unsorted**, any library folder, or a new folder by name. Subtitles follow their selected film. Replacing a version keeps its current location and listings. Files transfer only after you approve.
 
 For a personal Letterboxd shortcut, pass `-LetterboxdProfile yourname` at install time.

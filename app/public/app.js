@@ -25,7 +25,7 @@ function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';cl
 async function post(route,body={}){const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j;}
 function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>library.states[f.id]?.watched ?? false);}
 function poster(g){const art=library.artwork?.[g.id];return `<div class="poster ${art?.poster?'has-art':''}" style="--h:${hue(g.title)}">${art?.poster?`<img class="cover" src="${esc(art.poster)}" alt="${esc(g.title)} poster" loading="lazy">`:`<span class="year">${esc(g.year||'SERIES')}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`}${watched(g)?'<span class="tick">✓</span>':''}</div>`;}
-async function load(){library=await(await fetch('/api/library',{headers:viewerHeaders()})).json();for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);showStartup(library.windowStartup);appearance.load(library.appearance);const map=new Map();for(const f of library.items){if(!map.has(f.groupId))map.set(f.groupId,{id:f.groupId,title:f.title,year:f.year,kind:f.kind,files:[],collection:fileCollection(f),collections:[]});const group=map.get(f.groupId);group.files.push(f);if(!group.collections.includes(fileCollection(f)))group.collections.push(fileCollection(f));}groups=includeLinkedDirectors([...map.values()],library.directorLinks);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();refreshStorage();if(library.scanning)setTimeout(load,1000);}
+async function load(){library=await(await fetch('/api/library',{headers:viewerHeaders()})).json();for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);appearance.load(library.appearance);const map=new Map();for(const f of library.items){if(!map.has(f.groupId))map.set(f.groupId,{id:f.groupId,title:f.title,year:f.year,kind:f.kind,files:[],collection:fileCollection(f),collections:[]});const group=map.get(f.groupId);group.files.push(f);if(!group.collections.includes(fileCollection(f)))group.collections.push(fileCollection(f));}groups=includeLinkedDirectors([...map.values()],library.directorLinks);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();refreshStorage();if(library.scanning)setTimeout(load,1000);}
 function collections(){
  const field=$('#collection'), saved=field.value;
  const names=[...new Set(groups.filter(g=>g.kind===view).flatMap(g=>g.collections))].sort((a,b)=>a.localeCompare(b));
@@ -42,7 +42,7 @@ function filtered(){
   &&(home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster))
  .sort((a,b)=>home?progressFor(a).rank-progressFor(b).rank:$('#sort').value==='newest'?Number(b.year)-Number(a.year)||a.title.localeCompare(b.title):$('#sort').value==='oldest'?Number(a.year)-Number(b.year)||a.title.localeCompare(b.title):a.title.localeCompare(b.title));
 }
-connectBrowse(()=>library&&render());
+const browse=connectBrowse(()=>library&&render(),post);
 const countLabel=(n,noun)=>`${n} ${noun}${n===1?'':'s'}`;
 function showPageHeading(section,count='',location=''){
  const root=$('#catalogueHeading'),home=view==='home',label=$('#sectionLabel'),trail=$('#sectionLocation'),total=$('#catalogueCount');
@@ -71,7 +71,7 @@ function render(){
   $('#collectionActions').hidden=!mixed;$('#newCollection').hidden=!overview;$('#allCollections').hidden=$('#editOpenCollection').hidden=!record;
   $('#search').placeholder=overview?'Search collections':record?'Search this collection':'Search library';$('#search').setAttribute('aria-label',$('#search').placeholder);
   document.querySelectorAll('[data-layout]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.layout===movieLayout)));
-  const extra=Number(!$('#collectionField').hidden&&!!folder)+Number(!$('#sortField').hidden&&$('#sort').value!=='oldest')+Number($('#missingCovers').checked);
+  const extra=Number(!$('#collectionField').hidden&&!!folder)+Number(!$('#sortField').hidden&&$('#sort').value!==browse.defaultSort)+Number($('#missingCovers').checked);
   $('#filterCount').textContent=extra;$('#filterCount').hidden=!extra;
   $('#grid').classList.toggle('folder-grid',overview||folderOverview);
   $('#playbackMessage').textContent=library.playback?.message||'Reading playback history…';
@@ -228,7 +228,7 @@ document.addEventListener('click',async e=>{try{const card=e.target.closest('.ca
 for(const id of ['search','collection','missingCovers','sort'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
 $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='movie'):filtered();const list=pool.filter(g=>!watched(g));const choices=list.length?list:pool;if(choices.length)detail(choices[Math.floor(Math.random()*choices.length)].id);else toast('No titles match your filters.');};
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
-$('#settings').onclick=()=>{appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
+$('#settings').onclick=()=>{browse.open();appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await post('settings',{movies:f.movies.value,series:f.series.value,player:f.player.value,fullscreen:f.fullscreen.checked});$('#settingsDialog').close();await post('scan');await load();toast('Settings saved');}catch(e){toast(e.message);}};
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();$('#search').focus();}});
 function renderFolders(list){
@@ -566,11 +566,6 @@ function updateContinuePage(){
 $('#continuePrev').onclick=()=>{continuePage--;updateContinuePage();};
 $('#continueNext').onclick=()=>{continuePage++;updateContinuePage();};
 
-document.querySelectorAll('[data-status]').forEach(button=>button.onclick=()=>{
- $('#status').value=button.dataset.status;
- document.querySelectorAll('[data-status]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
- render();
-});
 document.addEventListener('click',async e=>{
  const button=e.target.closest('.episode-reset');if(!button)return;
  const g=groups.find(g=>g.id===current);if(!g)return;

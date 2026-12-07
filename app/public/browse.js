@@ -1,17 +1,45 @@
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.collections||[g?.collection]).filter(n=>n&&n!=='Unsorted').join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
-export function connectBrowse(redraw){
+export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
+ const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
+ const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage');
+ let saved={status:status.value,sort:sort.value},loadedProfile=null,saving=false;
+ function setStatus(value){
+  status.value=value;
+  for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.status===value));
+ }
+ function applyDefaults(){setStatus(saved.status);sort.value=saved.sort;}
+ for(const button of buttons)button.onclick=()=>{setStatus(button.dataset.status);redraw();};
+ form.onsubmit=async e=>{
+  e.preventDefault();if(saving)return;
+  const next={status:fields.status.value,sort:fields.sort.value};
+  saving=true;for(const control of fields)control.disabled=true;message.textContent='Saving…';
+  try{
+   saved=await post('browse-defaults',next);applyDefaults();redraw();
+   message.textContent='Browsing defaults saved for this profile.';
+  }catch(error){message.textContent=error.message;}
+  finally{saving=false;for(const control of fields)control.disabled=false;}
+ };
  $('#libraryTools').onclick=()=>tools.showModal();$('#showFilters').onclick=()=>filters.showModal();
  $('#doneFilters').onclick=()=>filters.close();
- $('#clearFilters').onclick=()=>{$('#collection').value='';$('#sort').value='oldest';$('#missingCovers').checked=false;redraw();};
+ $('#clearFilters').onclick=()=>{$('#collection').value='';$('#missingCovers').checked=false;applyDefaults();redraw();};
  tools.addEventListener('click',e=>{if(e.target.closest('.tool-list :is(button,a)'))tools.close();},true);
  $('#activeImports').onclick=()=>$('#showImportJobs').click();
  $('#letterboxdToggle').onclick=e=>{const b=e.currentTarget,links=$('#letterboxdLinks');links.hidden=!links.hidden;b.setAttribute('aria-expanded',String(!links.hidden));};
  $('.rail .brand').onclick=e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;e.preventDefault();$('nav [data-view="home"]').click();};
  const title=$('#previewTitle'),preview=$('#browsePreview');
  new ResizeObserver(([entry])=>{preview.classList.toggle('wrapped-title',entry.contentRect.height>1.5*parseFloat(getComputedStyle(title).lineHeight));}).observe(title);
+ return {
+  load(profileId,defaults){
+   // A scan or playback refresh must preserve temporary filters and unsaved form edits.
+   if(profileId===loadedProfile||!defaults)return;
+   loadedProfile=profileId;saved=defaults;applyDefaults();
+  },
+  open(){if(saving)return;fields.status.value=saved.status;fields.sort.value=saved.sort;message.textContent='';},
+  get defaultSort(){return saved.sort;}
+ };
 }
 function paintFeature(film,groups,library,progressFor,detail){
  const art=library.artwork?.[film?.id]||{},p=film&&progressFor(film),btn=$('#featureOpen'),img=$('#featureImage');
