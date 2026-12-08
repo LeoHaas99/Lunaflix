@@ -316,7 +316,7 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,{id,media,tmdbId,hidden});
    }
    if(url.pathname==='/api/collections/tv-filter')return json(res,410,{error:'Reload Lunaflix to use the shared Collections filters.'});
-   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/filmography'].includes(url.pathname)){
+   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/filmography','/api/collections/seasons'].includes(url.pathname)){
     try{
      if(url.pathname.endsWith('/movie-search'))return json(res,200,await collectionSources.searchMovies(arg.query,arg.page,arg.year));
      if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
@@ -328,6 +328,10 @@ const server=http.createServer(async(req,res)=>{
      const controller=new AbortController(),cancel=()=>controller.abort();
      res.once('close',cancel);
      try{
+      if(url.pathname.endsWith('/seasons')){
+       const result=await collectionSources.seasonDates(record,items,arg.tmdbIds,controller.signal);
+       if(!res.destroyed)return json(res,200,result);return;
+      }
       const result=await collectionSources.shelf(record,()=>items,{showMissing:defaults.showMissing,releasedOnly:defaults.hideUnreleased,scope:defaults.scope,tvFilter:defaults.tv,...arg,excluded:arg.showHidden===true?undefined:hiddenTitles.exclusions(p.id,record.id)},controller.signal);
       if(!res.destroyed)return json(res,200,result);
      }finally{res.off('close',cancel);}
@@ -427,6 +431,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
   assets['/collection-picks.js']='collection-picks.js';
+  assets['/collection-seasons.js']='collection-seasons.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';

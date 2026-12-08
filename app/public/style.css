@@ -97,6 +97,8 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 .watched-eye .icon {width:1em; height:1em; stroke-width:2.1}
 .card.missing-title:not(:hover):not(:focus) .poster {filter:grayscale(1)}
 .card.missing-title:not(:hover):not(:focus) .cover {opacity:.55}
+.poster .season-badge {position:absolute;bottom:.55em;left:.55em;z-index:2;padding:.22em .48em;border-radius:4px;background:var(--panel,#1c222b);color:var(--accent);border:1px solid var(--accent);font-size:clamp(11px,calc(var(--meta,14px) * .92),28px);font-weight:700;line-height:1.15;letter-spacing:.02em;text-shadow:none;pointer-events:none}
+#splitSeasonsField:not([hidden]) {display:flex;align-items:center;gap:.65em}
 .poster .availability {
  position:absolute;z-index:2;top:.55em;left:.55em;padding:.3em .64em;border-radius:4px;
  font-size:clamp(11px,calc(var(--meta,14px) * .91),28px);font-weight:650;line-height:1.2;

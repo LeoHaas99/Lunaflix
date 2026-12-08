@@ -57,6 +57,7 @@
  <div class="panel-fields">
   <label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label>
   <label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
+  <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons"> Show TV seasons separately</label>
   <div class="filter-checks">
    <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
    <label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label>
@@ -123,6 +124,7 @@
     </div>
    </div>
    <div id="browseCollectionOption" class="panel-fields filter-checks" hidden>
+    <label id="defaultSplitSeasonsField" class="missing-filter" hidden><input type="checkbox" name="splitCollectionSeasons"> Show TV seasons separately when sorting oldest first</label>
     <label class="missing-filter"><input type="checkbox" name="showMissingCollectionMovies" checked> Show missing titles in actor and studio collections</label>
     <div class="discovery-options" id="defaultCollectionDiscoveryOptions">
      <label>Missing movies to show<select name="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>

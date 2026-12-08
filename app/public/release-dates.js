@@ -12,7 +12,7 @@ export function dateLabel(group,art){
  const date=validReleaseDate(art?.releaseDate);
  return date?dateFormat.format(new Date(date+'T00:00:00Z')):String(group?.year||'');
 }
-const byTitle=(a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id);
+const byTitle=(a,b)=>a.title.localeCompare(b.title)||(a.seriesId&&a.seriesId===b.seriesId?(Number.isInteger(a.season)?a.season:Infinity)-(Number.isInteger(b.season)?b.season:Infinity):0)||a.id.localeCompare(b.id);
 export function sortCatalogue(groups,artwork,sort){
  if(sort!=='oldest'&&sort!=='newest')return groups.slice().sort(byTitle);
  const direction=sort==='oldest'?1:-1;

@@ -5,7 +5,7 @@ import {browseView,collectionDiscoveryDefaults,readBrowseDefaults,updateBrowseDe
 test('each browsing view has its own draft, temporary filters and reset target',async t=>{
  const nodes=new Map(),node=()=>({value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
  const get=s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);};
- const keys=['section','status','sort','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
+ const keys=['section','status','sort','splitCollectionSeasons','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  globalThis.document={querySelector:get,querySelectorAll:()=>[],addEventListener(){}};
@@ -27,6 +27,7 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(get('#defaultDiscoveryOptions').hidden,false);fields.directorDiscoveryScope.value='all';
  fields.sort.value='title';fields.showSingleMovieDirectors.checked=false;edit('series');fields.status.value='unwatched';edit('collections');
  assert.equal(get('#browseCollectionOption').hidden,false);assert.equal(fields.showMissingCollectionMovies.checked,true);
+ assert.equal(fields.splitCollectionSeasons.checked,false);fields.sort.value='oldest';fields.sort.onchange();assert.equal(get('#defaultSplitSeasonsField').hidden,false);fields.splitCollectionSeasons.checked=true;
  assert.equal(fields.showMissingCollectionTV.checked,false);assert.equal(fields.collectionTVScope.value,'scripted');
  fields.showMissingCollectionMovies.checked=false;fields.showMissingCollectionMovies.onchange();assert.equal(get('#defaultCollectionDiscoveryOptions').hidden,true);
  fields.collectionDiscoveryScope.value='features';fields.showMissingCollectionTV.checked=true;fields.collectionTVScope.value='noTalk';
@@ -43,7 +44,7 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(get('#directorDiscoveryScope').value,'all');assert.equal(get('#hideUnreleasedDirectorMovies').checked,false);
  assert.equal(get('#missingDirectorMovies').checked,true);
  control.enter(browseView('series'));assert.deepEqual(live(),['unwatched','newest']);
- control.enter(browseView('collections'));assert.deepEqual(live(),['watched','title']);
+ control.enter(browseView('collections'));assert.deepEqual(live(),['watched','title']);assert.equal(get('#splitCollectionSeasons').checked,true);
  assert.equal(get('#missingCollectionMovies').checked,false);assert.equal(get('#collectionDiscoveryScope').value,'features');
  assert.deepEqual(control.collectionTV,{enabled:true,scope:'noTalk'});assert.deepEqual(control.collectionDiscovery.tv,control.collectionTV);
  get('#showCollectionTV').checked=false;get('#collectionTVScope').value='all';
@@ -57,7 +58,7 @@ test('each browsing view has its own draft, temporary filters and reset target',
  edit('titles');assert.equal(fields.sort.value,'oldest','closing and reopening discards unsaved changes');
  assert.equal(browseView('home'),null);
  control.load('different profile',readBrowseDefaults());assert.deepEqual(live(),['unwatched','oldest']);assert.deepEqual(control.collectionTV,{enabled:false,scope:'scripted'});
- assert.equal(get('#missingDirectorMovies').checked,false);
+ assert.equal(get('#missingDirectorMovies').checked,false);assert.equal(get('#splitCollectionSeasons').checked,false);
  assert.equal(get('#directorDiscoveryScope').value,'features');assert.equal(get('#hideUnreleasedDirectorMovies').checked,true);
 });
 

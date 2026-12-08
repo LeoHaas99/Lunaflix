@@ -15,7 +15,7 @@ export function readBrowseDefaults(record){
  const fallback=validPair(record)?record:{status:'unwatched',sort:'oldest'};
  const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key])?record.views[key]:fallback)]));
  // The flat fields keep already-open older clients working.
- return {...views.titles,views,...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
+ return {...views.titles,views,...(record?.splitCollectionSeasons===true?{splitCollectionSeasons:true}:{}),...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
 }
 export function updateBrowseDefaults(stored,patch){
  const invalid=()=>{throw new TypeError('Choose a valid view, watched status and sort order.');};
@@ -24,7 +24,9 @@ export function updateBrowseDefaults(stored,patch){
  if(patch.showMissingDirectorMovies!==undefined&&typeof patch.showMissingDirectorMovies!=='boolean')throw new TypeError('Choose whether to show movies missing from your library.');
  if(patch.directorDiscoveryScope!==undefined&&!['all','features'].includes(patch.directorDiscoveryScope))throw new TypeError('Choose Feature films or All directing credits.');
  if(patch.hideUnreleasedDirectorMovies!==undefined&&typeof patch.hideUnreleasedDirectorMovies!=='boolean')throw new TypeError('Choose whether to hide unreleased movies.');
+ if(Object.hasOwn(patch,'splitCollectionSeasons')&&typeof patch.splitCollectionSeasons!=='boolean')throw new TypeError('Choose whether to show TV seasons separately.');
  const current=readBrowseDefaults(stored),options={showSingleMovieDirectors:patch.showSingleMovieDirectors??current.showSingleMovieDirectors,showMissingDirectorMovies:patch.showMissingDirectorMovies??current.showMissingDirectorMovies,directorDiscoveryScope:patch.directorDiscoveryScope??current.directorDiscoveryScope,hideUnreleasedDirectorMovies:patch.hideUnreleasedDirectorMovies??current.hideUnreleasedDirectorMovies};
+ if(patch.splitCollectionSeasons??current.splitCollectionSeasons)options.splitCollectionSeasons=true;
  if(Object.hasOwn(patch,'collectionDiscovery')){
   const p=patch.collectionDiscovery;
   if(typeof p?.showMissing!=='boolean'||typeof p?.hideUnreleased!=='boolean'||!['features','all'].includes(p.scope))throw new TypeError('Choose valid actor and studio collection defaults.');

@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {setImmediate as tick} from 'node:timers/promises';
+import {CollectionSources} from '../app/collection-sources.mjs';
+import {CollectionSeasons,validSeasonIds} from '../app/collection-seasons.mjs';
+import {collectionSeasonCards,createSeasonLoader,seasonPlayback,seasonShows} from '../app/public/collection-seasons.js';
+import {sortCatalogue} from '../app/public/release-dates.js';
+import {readBrowseDefaults,updateBrowseDefaults} from '../app/public/browse-defaults.js';
+
+test('oldest-first seasons interleave with films by day and keep only playable local episodes',()=>{
+ const files=[{id:'e2',season:2},{id:'e1',season:1},{id:'e1b',season:1},{id:'e10',season:10},{id:'e4',season:4},{id:'special',season:0},{id:'unknown',season:null}];
+ const show={id:'show',kind:'series',title:'A show',year:'2010',files},film={id:'film',kind:'movie',title:'Film',year:'2011',files:[]};
+ const art={show:{tmdbId:5,poster:'art',releaseDate:'2010-01-01'},film:{releaseDate:'2011-04-05'}};
+ const seasons=[{number:1,airDate:'2011-04-01'},{number:2,airDate:'2011-04-10'},{number:3,airDate:'2012-05-05'}];
+ const split=collectionSeasonCards([show,film],art,()=>seasons);
+ const sorted=sortCatalogue(split,{...art,...Object.fromEntries(split.filter(g=>g.seriesId).map(g=>[g.id,g.art]))},'oldest');
+ assert.deepEqual(sorted.map(g=>g.id),['season:show:1','film','season:show:2','season:show:0','season:show:4','season:show:10','season:show:other']);
+ assert.deepEqual(sorted[0].files.map(f=>f.id),['e1','e1b']);assert.equal(sorted[0].art.poster,'art');assert.equal(sorted.at(-1).year,'');
+ assert.equal(show.files,files);assert.equal(art.show.releaseDate,'2010-01-01');
+ assert.deepEqual(seasonShows([show,show,film,{...show,id:'unmatched'}],art),[5]);
+});
+
+test('the S1 finale keeps S2E1 as Up Next on Home and in either season until two minutes of playback',()=>{
+ const finale={id:'fin',season:1,episode:13},premiere={id:'next',season:2,episode:1};
+ const show={kind:'series',files:[premiere,finale,{id:'later',season:2,episode:2}]};
+ const positions={fin:{rank:1,position:1795,duration:1800}};
+ assert.equal(seasonPlayback(show,[finale],positions).next.id,'next');
+ assert.equal(seasonPlayback(show,[premiere],positions).here.nextUp,true);
+ positions.next={rank:0,position:10,duration:1800};assert.equal(seasonPlayback(show,[finale],positions).next.id,'next');
+ assert.equal(seasonPlayback(show,[premiere],positions).here.nextUp,true);
+ positions.next={rank:0,position:120,duration:1800,inProgress:true};
+ assert.equal(seasonPlayback(show,[premiere],positions).here.inProgress,true);
+ assert.ok(!seasonPlayback(show,[finale],positions).next);
+ assert.ok(!seasonPlayback({...show,files:[finale]},[finale],{fin:positions.fin}).next);
+});
+test('missing seasons respect release filters, skip specials, and keep the show if season metadata is unavailable',()=>{
+ const g={id:'missing',kind:'series',missing:true,title:'Missing',art:{tmdbId:9,releaseDate:'2018-01-01'}};
+ const seasons=[{number:0,airDate:'2018-01-01'},{number:1,airDate:'2018-12-01'},{number:2,airDate:'2090-01-01'},{number:3,airDate:null}];
+ const split=(rows,on)=>collectionSeasonCards([g],{},()=>rows,{releasedOnly:on,today:'2025-01-01'});
+ assert.deepEqual(split(seasons,true).map(g=>g.season),[1]);assert.deepEqual(split(seasons,false).map(g=>g.season),[1,2,3]);
+ assert.deepEqual(split(seasons.slice(2),true),[]);assert.equal(split(null,true)[0],g);assert.equal(split([],true)[0],g);
+ assert.deepEqual(seasonShows([g],{}),[9]);
+});
+
+test('season dates reuse type and owned-credit requests, restrict IDs to the open collection and share in-flight work',async()=>{
+ const store=new Map(),calls=[],art={metadata:{local:{media:'tv',tmdbId:13}},api:async(route,p)=>{
+  calls.push(route);await tick();const id=Number(route.split('/')[1]);return {id,type:'Scripted',production_companies:[],aggregate_credits:{cast:[]},seasons:[{season_number:1,air_date:'2001-05-01'},{season_number:2,air_date:'2001-02-30'}]};
+ }};
+ const s=new CollectionSources((k,d)=>store.get(k)??d,(k,v)=>store.set(k,v),art,null);
+ const files=[{kind:'series',groupId:'local'}],hand={id:'c',members:['local']},linked={id:'l',members:[],source:{type:'studio',tmdbId:12,name:'Studio'}};
+ store.set('collectionTV.studio.12',{shows:[{tmdbId:33},{tmdbId:44}]});
+ const [local,batch]=await Promise.all([s.fetchLocal(13),s.seasonDates(hand,files,[13,999])]);assert.equal(local,true);assert.deepEqual(Object.keys(batch.rows),['13']);assert.deepEqual(calls,['tv/13']);
+ assert.equal(batch.rows[13].seasons[1].airDate,null);
+ await Promise.all([s.fetchType(33),s.seasonDates(linked,files,[33,33,44])]);assert.deepEqual(calls.sort(),['tv/13','tv/33','tv/44']);
+ const s2=new CollectionSources((k,d)=>store.get(k)??d,(k,v)=>store.set(k,v),art,null);
+ assert.deepEqual((await s2.seasonDates(linked,files,[33])).rows[33].seasons[0],{number:1,airDate:'2001-05-01'});assert.equal(calls.length,3);
+ for(const v of [[],[0],['1'],Array(9).fill(1)])assert.equal(validSeasonIds(v),false);
+});
+test('stale season dates remain usable offline and failed lookups are backed off',async()=>{
+ let now=100,calls=0;const store=new Map(),s=new CollectionSeasons((k,d)=>store.get(k)??d,(k,v)=>store.set(k,v),()=>now);
+ s.remember(7,{id:7,seasons:[{season_number:2,air_date:null},{season_number:2,air_date:'2009-01-15'},{season_number:-1,air_date:null}]});
+ s.remember(7,{id:88,seasons:[]});now+=8*86400000;
+ const load=async()=>{calls++;throw Error('Offline');};const r=await s.batch([7],load);assert.equal(r.rows[7].stale,true);assert.deepEqual(r.rows[7].seasons,[{number:2,airDate:'2009-01-15'}]);await s.batch([7],load);assert.equal(calls,1);
+});
+test('browser loads seasons in bounded batches only while enabled and ignores a canceled shelf',async()=>{
+ const calls=[],tickets=[];let paints=0;
+ const l=createSeasonLoader((s,ids,signal)=>{calls.push([s,ids,signal]);return new Promise(resolve=>tickets.push(resolve));},()=>paints++,()=>50);
+ const ids=Array.from({length:10},(_,i)=>i+1),response=ids=>({rows:Object.fromEntries(ids.map(id=>[id,{seasons:[],expires:1000}]))});
+ l.set(null,ids);assert.equal(calls.length,0);l.set('c',ids);assert.equal(calls[0][1].length,8);
+ tickets.shift()(response(ids.slice(0,8)));await tick();assert.deepEqual(calls[1][1],[9,10]);
+ l.set(null);assert.equal(calls[1][2].aborted,true);tickets.shift()(response([9,10]));await tick();assert.equal(l.read(9),null);
+ l.set('other',[2,9]);assert.deepEqual(calls[2][1],[9]);tickets.shift()(response([9]));await tick();assert.deepEqual(l.read(9),[]);assert.equal(paints,2);
+});
+test('collection season display defaults off and can be saved or cleared without changing the other view defaults',()=>{
+ const base=readBrowseDefaults();assert.ok(!base.splitCollectionSeasons);
+ const saved=updateBrowseDefaults(base,{views:{},splitCollectionSeasons:true});
+ assert.equal(readBrowseDefaults(saved).splitCollectionSeasons,true);assert.deepEqual(readBrowseDefaults(saved).views,base.views);
+ assert.equal(updateBrowseDefaults(saved,{views:{}}).splitCollectionSeasons,true);
+ assert.ok(!readBrowseDefaults(updateBrowseDefaults(saved,{views:{},splitCollectionSeasons:false})).splitCollectionSeasons);
+ assert.throws(()=>updateBrowseDefaults(saved,{views:{},splitCollectionSeasons:'yes'}));
+});

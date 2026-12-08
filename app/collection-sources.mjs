@@ -1,4 +1,5 @@
 import {creditMovies,creditSeries,isFeatureFilm,matchFilmLibrary,matchSeriesLibrary,fileTitleKeys,localDateKey} from './director-filmography.mjs';
+import {CollectionSeasons,validSeasonIds} from './collection-seasons.mjs';
 import {matchedId,creditedDirectors} from './director-review.mjs';
 import {collectionLinks,sourceKey} from './public/collection-links.js';
 import {collectionDiscoveryDefaults,validCollectionTV} from './public/browse-defaults.js';
@@ -95,6 +96,7 @@ export class CollectionSources {
  constructor(get,put,art,filmographies,now=Date.now){
   Object.assign(this,{get,put,art,filmographies,now});this.pending=new Map();this.catalogues=new Map();this.studioPages=new Map();
   this.tvTypes=new Map();this.typeRetry=new Map();this.typeWaiters=[];this.activeTypes=0;this.typeBackoff=0;
+  this.seasons=new CollectionSeasons(get,put,now);
   this.tvRevision=0;this.ownedSync=null;this.ownedRetry=new Map();this.localCredits=new Map();
  }
  async search(type,query,page=1){
@@ -204,6 +206,7 @@ export class CollectionSources {
    try{
     const r=await this.art.api('tv/'+id,{language:'en-US'});
     if(r?.id!==id)throw Error('Incomplete series details.');
+    this.seasons.remember(id,r);
     const type=typeof r.type==='string'?r.type.trim():'';
     const info={type,talk:type==='Talk Show'||r.genres?.some(g=>g.id===talkGenre)===true,saved:this.now()};
     this.put(k,info);this.tvTypes.set(id,info);this.typeRetry.delete(id);return true;
@@ -245,6 +248,7 @@ export class CollectionSources {
    try{
     const r=await this.art.api('tv/'+id,{append_to_response:'aggregate_credits',language:'en-US'});
     if(r?.id!==id||!Array.isArray(r.production_companies)||!Array.isArray(r.aggregate_credits?.cast))throw Error('Incomplete TV credits.');
+    this.seasons.remember(id,r);
     const ids=rows=>unique(rows.map(row=>row?.id).filter(goodId));
     const info={actors:ids(r.aggregate_credits.cast),studios:ids(r.production_companies),saved:this.now()};
     this.put(k,info);this.localCredits.set(id,info);this.ownedRetry.delete(id);this.tvRevision++;return true;
@@ -274,6 +278,19 @@ export class CollectionSources {
    if(info&&(info.actors.some(id=>actors.has(id))||info.studios.some(id=>studios.has(id))))matches.push(group);
   }
   return matches;
+ }
+ async seasonDates(record,files,ids,signal){
+  if(!validSeasonIds(ids))throw new CollectionInputError('Choose up to eight shows in this collection.');
+  const links=collectionLinks(record),known=new Set(links.flatMap(s=>(this.get(key(s,'tv'),null)?.shows||[]).map(s=>s.tmdbId)));
+  const owned=new Set([...record.members,...this.localMatches(links,files)]);
+  for(const [group,tmdbId] of this.localShows(files))if(owned.has(group))known.add(tmdbId);
+  const allowed=unique(ids).filter(id=>known.has(id));
+  return this.seasons.batch(allowed,async id=>{
+   // An owned-credit request may already be downloading these very seasons.
+   const ownedRequest=this.pending.get('collectionOwnedTV.'+id);
+   if(ownedRequest){await ownedRequest;const c=this.get(this.seasons.key(id),null);if(c&&this.now()-c.saved<week)return;}
+   await this.fetchType(id);
+  },signal);
  }
  async prepare(sources,existing,files=[]){
   // Fetch missing TV credits only when a collection is browsed with that filter on.
