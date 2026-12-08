@@ -493,6 +493,18 @@ $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
 $('#settings').onclick=()=>{browse.open();appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await post('settings',{movies:f.movies.value,series:f.series.value,player:f.player.value,fullscreen:f.fullscreen.checked});$('#settingsDialog').close();await post('scan');await load();toast('Settings saved');}catch(e){toast(e.message);}};
+$('#phoneAccess').onclick=async()=>{
+ const status=$('#phoneAccessStatus');
+ if(status.textContent){status.textContent='';return;}
+ try{
+  const response=await fetch('/api/phone-access');
+  if(!response.ok)throw Error();
+  const {enabled,url,code}=await response.json();
+  if(!$('#settingsDialog').open)return;
+  status.textContent=enabled?`On your home Wi-Fi, open ${url} and enter ${code}.`:'Phone access is off on this PC.';
+ }catch{status.textContent='Could not load phone access settings.';}
+};
+$('#settingsDialog').addEventListener('close',()=>{$('#phoneAccessStatus').textContent='';});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();$('#search').focus();}});
 function navigateTo(section,shortcut=null){
  enterShelf(null);window.scrollTo({top:0,behavior:'instant'});
@@ -825,11 +837,22 @@ let playbackRequestBusy=false,playbackRefreshAgain=false;
 async function refreshPlayback(fresh=false){
  if(playbackRequestBusy){if(fresh)playbackRefreshAgain=true;return;}
  playbackRequestBusy=true;
- try{const r=await fetch('/api/progress'+(fresh?'?fresh=1':''),{headers:viewerHeaders()});if(!r.ok)return;const next=await r.json();if(library&&JSON.stringify(next)!==JSON.stringify(library.playback)){library.playback=next;render();if($('#details').open)detail(current);}showWatchedPrompt(next.confirmations||[]);}catch{}
+ try{
+  const headers=viewerHeaders();
+  const r=await fetch('/api/progress'+(fresh?'?fresh=1':''),{headers});
+  if(!r.ok||headers['X-Lunaflix-Profile']!==viewerHeaders()['X-Lunaflix-Profile'])return;
+  const {states,...next}=await r.json();
+  if(library?.profile.id===headers['X-Lunaflix-Profile']&&
+     (JSON.stringify(next)!==JSON.stringify(library.playback)||JSON.stringify(states)!==JSON.stringify(library.states))){
+   library.playback=next;library.states=states;render();if($('#details').open)detail(current);
+  }
+  showWatchedPrompt(next.confirmations||[]);
+ }catch{}
  finally{playbackRequestBusy=false;if(playbackRefreshAgain){playbackRefreshAgain=false;refreshPlayback(true);}}
 }
 refreshPlayback();setInterval(()=>refreshPlayback(),15000);
 const playbackEvents=new EventSource('/api/playback-events');
+playbackEvents.addEventListener('history-changed',()=>refreshPlayback(true));
 playbackEvents.addEventListener('player-closed',()=>{refreshPlayback(true);setTimeout(()=>refreshPlayback(true),1000);});
 let lastViewerRefresh=0;
 window.addEventListener('focus',()=>{

@@ -8,6 +8,14 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Test.** Run `npm test` on Windows. No package installation is needed.
 
+**Watch on your phone at home.** Run `ipconfig` on the Windows PC and find the IPv4 address of its home Ethernet or Wi-Fi adapter. From the repository, run `.\Install.cmd -PhoneAddress 192.168.1.114` with that address. Keep the same `-InstallDir` if you installed Lunaflix somewhere custom. The installer prints the phone URL and access code. Restart the installed server with `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Lunaflix\Launch.ps1" -Restart` or substitute your custom installation path.
+
+Connect your phone to your home Wi-Fi, open the phone URL in Safari or Chrome and enter the access code. You can find both again under **Settings → Phone access** on the PC. If Windows Firewall blocks the connection, allow inbound TCP port 47832 for Lunaflix's Node executable from the home subnet on the home network adapter. Keep the PC awake with your library drive connected. Phone access uses HTTP on your home network. Use it on trusted Wi-Fi and leave router port forwarding off. To turn off phone access, run `.\Install.cmd -DisablePhoneAccess` and restart the server.
+
+Choose the same viewer profile you use on the PC. The phone saves progress every 15 seconds and when playback pauses or closes. Resume positions and watched confirmations are shared with desktop and TV.
+
+For MKV, AVI and other files your phone browser can't play directly, install [FFmpeg Essentials](https://www.gyan.dev/ffmpeg/builds/) and pass its executable path to the installer with `-PhoneFFmpeg "C:\path\to\ffmpeg.exe"`. The first play prepares an MP4 copy with stereo audio, which can take a few minutes for a movie. Lunaflix keeps one prepared copy in its data folder and leaves your media files untouched. Phone playback doesn't include embedded or external subtitle tracks.
+
 **Browsing defaults.** In **Settings → Browsing defaults**, select **Movies · Titles**, **Movies · Directors**, **TV shows** or **Collections**. Each view has its own watched filter and sort order. You can edit several views before saving. An existing profile starts with its previous choices in all four views. New profiles start with **Unwatched** and **Oldest first**. Director and collection names stay alphabetical. Their sort order applies to the titles inside each shelf. While browsing, **Reset filters** restores the current view’s defaults.
 
 **Continue watching.** If you leave a queued TV episode before two minutes, it stays on Home as **Up next**. At two minutes it becomes **Resume** with your saved position. Sampling a new show or resetting an episode’s position still leaves it off Home. Movie playback is unchanged.

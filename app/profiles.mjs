@@ -76,7 +76,18 @@ export class Profiles {
   try{this.save();}catch(error){p.states=oldStates;p.prompts=oldPrompts;throw error;}
   return [...ids];
  }
- startTime(p,id,cache){const v=p.positions[id];if(!v)return 0;return finished({...v,duration:cache[id]?.duration||v.duration})?0:v.position;}
+ startTime(p,id,cache){const v=p.positions[id];if(!v)return 0;return v.completed||finished({...v,duration:cache[id]?.duration||v.duration})?0:v.position;}
+ recordBrowserPlayback(p,item,position,duration,ended,stopped){
+  const previous=p.positions[item.id];
+  const completed=ended||((stopped||previous?.completed)&&finished({position,duration}));
+  p.positions[item.id]={position,duration,rank:this.rank(),completed:!!completed};
+  p.states[item.id]={...p.states[item.id],lastPlayed:new Date().toISOString()};
+  if(completed&&!previous?.completed&&!(p.states[item.id]?.watched??p.states[item.groupId]?.watched)
+      &&!p.prompts.some(entry=>entry.id===item.id)){
+   p.prompts.push({id:item.id,key:randomUUID()});
+  }
+  this.save();
+ }
  started(p,item,start,before){
   this.data.sessions=this.data.sessions.filter(s=>s.id!==item.id);
   p.prompts=p.prompts.filter(e=>e.id!==item.id);
@@ -88,6 +99,7 @@ export class Profiles {
   for(const s of this.data.sessions){
    const p=this.get(s.profileId),raw=snapshot.positions[s.id],item=items.find(f=>f.id===s.id);
    if(!item||!samePath(raw?.historyPath,s.path))continue;
+   if(p.positions[s.id]?.rank<s.rank)continue;
    // An unchanged native entry may still belong to whoever watched this file previously.
    if(sameRecord(raw,s.before)&&raw.position!==s.start)continue;
    const duration=cache[s.id]?.duration||raw.duration||p.positions[s.id]?.duration||null;
@@ -105,6 +117,7 @@ export class Profiles {
   if(p.positions[id]){
    p.positions[id]={...p.positions[id],position:0};
    delete p.positions[id].exitedAtStart;
+   delete p.positions[id].completed;
   }
   p.prompts=p.prompts.filter(e=>e.id!==id);this.save();
  }

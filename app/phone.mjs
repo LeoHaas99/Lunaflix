@@ -1,0 +1,193 @@
+import http from 'node:http';
+import {execFile} from 'node:child_process';
+import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
+import {open, readFile, rm, stat} from 'node:fs/promises';
+import {isIPv4} from 'node:net';
+import path from 'node:path';
+import {pipeline} from 'node:stream/promises';
+import {promisify} from 'node:util';
+
+const privateIP = address => isIPv4(address) &&
+ /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
+const digest = value => createHash('sha256').update(value).digest();
+const run = promisify(execFile);
+const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm', '.mov':'video/quicktime', '.mkv':'video/x-matroska'};
+const posterPath = /^\/artwork\/movie-\d+-poster\.(jpg|png)$|^\/artwork\/tv-\d+-poster\.(jpg|png)$/;
+const assets = {
+ '/':['phone.html','text/html; charset=utf-8'],
+ '/phone.js':['phone.js','text/javascript; charset=utf-8'],
+ '/phone.css':['phone.css','text/css; charset=utf-8'],
+ '/icon-192.png':['icon-192.png','image/png'],
+};
+
+function json(res,status,value){
+ res.writeHead(status,{'Content-Type':'application/json'});
+ res.end(JSON.stringify(value));
+}
+
+async function readJSON(req){
+ let body='';
+ for await(const chunk of req){
+  body+=chunk;
+  if(body.length>4096)throw Error('Request too large.');
+ }
+ return JSON.parse(body);
+}
+
+async function streamVideo(req,res,file,type){
+ const handle=await open(file,'r').catch(()=>null);
+ if(!handle)return json(res,404,{error:'This video is unavailable. Check the media drive.'});
+ try{
+  const {size}=await handle.stat();
+  let start=0,end=size-1;
+  if(req.headers.range){
+   const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+   if(range?.[1]) {
+    start=Number(range[1]);
+    if(range[2])end=Math.min(end,Number(range[2]));
+   }else if(range?.[2]){
+    start=Math.max(0,size-Number(range[2]));
+   }
+   if(!range||(!range[1]&&!range[2])||start>end){
+    res.writeHead(416,{'Content-Range':`bytes */${size}`}).end();
+    return;
+   }
+   res.setHeader('Content-Range',`bytes ${start}-${end}/${size}`);
+  }
+  res.writeHead(req.headers.range?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1});
+  if(req.method==='HEAD'||size===0)return res.end();
+  await pipeline(handle.createReadStream({start,end,autoClose:false}),res);
+ }finally{await handle.close();}
+}
+
+export function createPhoneServer({host,password,publicDir,data,items,artwork,profiles,cache,ready,onProgress,ffmpeg}){
+ const secret=digest(password);
+ const session=randomBytes(32).toString('hex');
+ const preparedFile=path.join(data,'phone-prepared.mp4');
+ let preparation, preparedReaders=0;
+
+ async function prepare(item,retry){
+  const info=await stat(item.path);
+  const key=`${item.path}|${info.size}|${info.mtimeMs}`;
+  if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
+  if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
+  const current=preparation={key,id:item.id,state:'pending'};
+  void (async()=>{
+   try{
+    await rm(preparedFile,{force:true});
+    await run(ffmpeg,[
+     '-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-i',item.path,
+     '-map','0:V:0','-map','0:a:0?','-vf',"scale=-2:'trunc(min(720,ih)/2)*2'",
+     '-c:v','libx264','-preset','ultrafast','-crf','23','-pix_fmt','yuv420p','-threads','2',
+     '-c:a','aac','-ac','2','-b:a','128k','-movflags','+faststart',preparedFile,
+    ],{windowsHide:true,timeout:60*60*1000});
+    current.state='ready';
+   }catch{
+    await rm(preparedFile,{force:true}).catch(()=>{});
+    current.state='failed';
+   }
+  })();
+  return current;
+ }
+
+ return http.createServer(async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https://image.tmdb.org/t/p/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  try{
+   const authority=`${host}:${req.socket.localPort}`;
+   const origin=`http://${authority}`;
+   if(req.headers.host!==authority||!(privateIP(req.socket.remoteAddress)||req.socket.remoteAddress==='127.0.0.1'))
+    return json(res,403,{error:'Use the home Wi-Fi address.'});
+   const url=new URL(req.url,origin);
+   const route=url.pathname;
+   if(req.method==='GET'&&Object.hasOwn(assets,route)){
+    const [name,type]=assets[route];
+    const contents=await readFile(path.join(publicDir,name));
+    res.writeHead(200,{'Content-Type':type}).end(contents);
+    return;
+   }
+   if(req.method==='POST'&&req.headers.origin!==origin)return json(res,403,{error:'Invalid request origin.'});
+   if(req.method==='POST'&&route==='/api/login'){
+    const {password}=await readJSON(req);
+    if(typeof password!=='string'||!timingSafeEqual(secret,digest(password)))return json(res,401,{error:'Incorrect phone access code.'});
+    res.setHeader('Set-Cookie',`lunaflix_phone=${session}; Path=/; HttpOnly; SameSite=Strict`);
+    return json(res,200,{ok:true});
+   }
+   if(!req.headers.cookie?.split(';').some(value=>value.trim()===`lunaflix_phone=${session}`))
+    return json(res,401,{error:'Enter the phone access code.'});
+   if(req.method==='GET'&&route==='/api/catalogue'){
+    const catalog=items().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,path:file})=>({
+     id,groupId,kind,title,year,season,episode,episodeTitle,edition,poster:artwork()[groupId]?.poster,
+     playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
+     prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
+    }));
+    return json(res,200,{items:catalog,profiles:profiles.list(),conversion:!!ffmpeg});
+   }
+   if(req.method==='GET'&&posterPath.test(route)){
+    const contents=await readFile(path.join(data,'artwork',path.basename(route))).catch(()=>null);
+    if(!contents)return json(res,404,{error:'Poster unavailable.'});
+    return res.writeHead(200,{'Content-Type':route.endsWith('.png')?'image/png':'image/jpeg'}).end(contents);
+   }
+   const match=/^\/video\/([a-f0-9]{24})$/.exec(route);
+   if(match&&req.method==='POST'&&ffmpeg){
+    const item=items().find(file=>file.id===match[1]);
+    if(!item)return json(res,404,{error:'Title unavailable.'});
+    const {retry}=await readJSON(req);
+    const {state}=await prepare(item,retry===true);
+    return json(res,200,{state});
+   }
+   if(match&&(req.method==='GET'||req.method==='HEAD')){
+    const item=items().find(file=>file.id===match[1]);
+    if(url.searchParams.has('prepared')){
+     if(!item||preparation?.id!==item.id||preparation.state!=='ready')
+      return json(res,404,{error:'The phone copy is unavailable.'});
+     preparedReaders++;
+     try{return await streamVideo(req,res,preparedFile,'video/mp4');}
+     finally{preparedReaders--;}
+    }
+    const type=item&&videoTypes[path.extname(item.path).toLowerCase()];
+    if(!type)return json(res,404,{error:'This video format is unavailable.'});
+    return await streamVideo(req,res,item.path,type);
+   }
+   if(route==='/api/history'&&['GET','POST'].includes(req.method)){
+    await ready();
+    const profileId=req.headers['x-lunaflix-profile'];
+    if(!profiles.list().some(profile=>profile.id===profileId))return json(res,400,{error:'Choose a viewer profile.'});
+    const profile=profiles.get(profileId);
+    const library=items();
+    if(req.method==='POST'){
+     const {id,position,duration,ended,stopped,key,watched}=await readJSON(req);
+     if(typeof key==='string'){
+      profiles.acknowledge(profile,key,watched,library);
+     }else{
+      const item=library.find(file=>file.id===id);
+      if(!item||!Number.isFinite(position)||!Number.isFinite(duration)||duration<=0||position<0||position>duration)
+       return json(res,400,{error:'Invalid playback position.'});
+      profiles.recordBrowserPlayback(profile,item,Math.floor(position),Math.ceil(duration),ended===true,stopped===true);
+     }
+     onProgress();
+    }
+    return json(res,200,{states:profile.states,...profiles.view(profile,cache())});
+   }
+   return json(res,404,{error:'Page not found.'});
+  }catch{
+   if(!res.headersSent&&!res.destroyed)json(res,400,{error:'The request could not be completed.'});
+   else res.destroy();
+  }
+ });
+}
+
+export function startPhoneServer(options){
+ const {host,port,password}=options;
+ if(!host)return;
+ if(!privateIP(host)||!Number.isInteger(port)||port<1024||port>65535||typeof password!=='string'||password.length<20){
+  console.error('Phone access needs a private IPv4 address, a valid port and an access code of at least 20 characters.');
+  return;
+ }
+ const server=createPhoneServer(options);
+ server.on('error',error=>console.error('Phone access could not start:',error.message));
+ server.listen(port,host,()=>console.log(`Lunaflix on home Wi-Fi: http://${host}:${port}`));
+ return server;
+}

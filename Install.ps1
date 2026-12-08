@@ -6,6 +6,9 @@ param(
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Lunaflix'),
   [string]$DataDir,
   [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$LetterboxdProfile,
+  [ValidatePattern('^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$')][string]$PhoneAddress,
+  [string]$PhoneFFmpeg,
+  [switch]$DisablePhoneAccess,
   [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
@@ -100,6 +103,24 @@ if ($Restore) {
 $config = [ordered]@{dataDirectory=$DataDir;backupDirectory=$BackupFolder}
 if ($LetterboxdProfile) { $config.letterboxdProfile=$LetterboxdProfile }
 elseif ($previous.letterboxdProfile) { $config.letterboxdProfile=$previous.letterboxdProfile }
+if (!$DisablePhoneAccess) {
+  if ($PhoneAddress) {
+    $phoneIP = [Net.IPAddress]::Parse($PhoneAddress)
+    if ($phoneIP.ToString() -ne $PhoneAddress) { throw 'Enter the full IPv4 address of your PC on home Wi-Fi.' }
+    $password = $previous.phone.password
+    if (!$password) {
+      $bytes = New-Object byte[] 18
+      $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+      try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+      $password = [Convert]::ToBase64String($bytes)
+    }
+    $config.phone = @{host=$PhoneAddress;password=$password}
+  } elseif ($previous.phone) { $config.phone = $previous.phone }
+  if ($config.phone) {
+    if ($PhoneFFmpeg) { $config.phone.ffmpeg = (Get-Item -LiteralPath $PhoneFFmpeg).FullName }
+    elseif ($previous.phone.ffmpeg) { $config.phone.ffmpeg = $previous.phone.ffmpeg }
+  }
+}
 [IO.File]::WriteAllText($configPath,($config | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
 if (!$NoShortcut) {
   $start = [Environment]::GetFolderPath('Programs')
@@ -111,4 +132,8 @@ if (!$NoShortcut) {
   $shortcut.Save()
 }
 Write-Output "Installed Lunaflix in $InstallDir."
+if ($PhoneAddress -and $config.phone) {
+  Write-Output "Phone address: http://${PhoneAddress}:47832"
+  Write-Output "Phone access code: $($config.phone.password)"
+}
 if ($Restore) { Write-Output "Restored $($snapshot.Name). Reconnect your drive and TMDB in Settings." }

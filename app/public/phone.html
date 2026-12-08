@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#131812">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/phone.css">
+  <script type="module" src="/phone.js"></script>
+  <title>Lunaflix</title>
+</head>
+<body>
+  <main>
+    <header><h1>Lunaflix</h1><select id="profile" aria-label="Viewer profile" hidden></select></header>
+    <form id="login" hidden>
+      <label for="password">Phone access code</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <button>Unlock library</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="library" aria-label="Library" hidden>
+      <div class="filters">
+        <input id="search" type="search" placeholder="Search your library" aria-label="Search your library">
+        <select id="kind" aria-label="Title type"><option value="">All titles</option><option value="movie">Movies</option><option value="series">TV shows</option></select>
+      </div>
+      <div id="prompts"></div>
+      <div id="grid"></div>
+    </section>
+    <dialog id="detail" aria-labelledby="title">
+      <button id="close" class="close" type="button" aria-label="Close title">×</button>
+      <h2 id="title"></h2>
+      <p id="player-status" role="status"></p>
+      <video id="video" controls playsinline hidden></video>
+      <div id="files"></div>
+    </dialog>
+  </main>
+</body>
+</html>

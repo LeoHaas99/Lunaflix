@@ -13,6 +13,7 @@ import {CollectionSources,CollectionInputError,sourcesForSave} from './collectio
 import {hasCollectionTMDB} from './public/collection-links.js';
 import {HiddenCollectionTitles} from './hidden-titles.mjs';
 import http from 'node:http';
+import {startPhoneServer} from './phone.mjs';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
@@ -134,6 +135,10 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(': connected\n\n');playbackClients.add(res);res.on('close',()=>playbackClients.delete(res));return;
   }
   if(req.method==='GET' && url.pathname==='/api/window-startup')return json(res,200,windowStartup());
+  if(req.method==='GET' && url.pathname==='/api/phone-access'){
+   if(!phoneServer?.listening)return json(res,200,{enabled:false});
+   return json(res,200,{enabled:true,url:`http://${install.phone.host}:47832`,code:install.phone.password});
+  }
   if(req.method==='GET' && url.pathname==='/api/profiles')return json(res,200,{profiles:viewers()});
   if(req.method==='GET' && url.pathname.startsWith('/api/profiles/')){
    const match=/^\/api\/profiles\/(main|[a-f0-9-]{36})\/photo\/([a-f0-9]{24})$/.exec(url.pathname);
@@ -141,7 +146,10 @@ const server=http.createServer(async(req,res)=>{
    if(!image)return json(res,404,{error:'Profile picture not found.'});
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
-  if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
+  if(req.method==='GET' && url.pathname==='/api/progress'){
+   await sessions.ready();const profile=viewer();
+   return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
+  }
   if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
@@ -483,6 +491,12 @@ const server=http.createServer(async(req,res)=>{
 server.requestTimeout=0;
 server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!items.length) await scan();else if(art.status().configured)art.start();});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
+const phoneServer=startPhoneServer({
+ host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
+ publicDir:path.join(base,'public'),data,items:itemsWithEditionLabels,artwork:()=>art.metadata,
+ profiles,cache:()=>playback.cache,ready:()=>sessions.ready(),
+ onProgress:()=>{for(const client of playbackClients)client.write('event: history-changed\ndata: {}\n\n');},
+});
 backups.start();
 setInterval(()=>backups.start(),60*60*1000).unref();
 // Check for reconnects without continually rescanning the HDD.
