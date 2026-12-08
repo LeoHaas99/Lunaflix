@@ -52,6 +52,48 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     let {token}=await(await fetch(base+'/api/session')).json();
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
+    await t.test('release labels survive scans and keep movie groups, file IDs and collection membership', async () => {
+      const post = (route, body = {}) => fetch(base+'/api/'+route, {
+        method:'POST', headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},
+        body:JSON.stringify(body),
+      });
+      const snapshot = async () => (await fetch(base+'/api/library')).json();
+      const plain = at('movies/(2001) Edition fixture.mp4');
+      const extended = at('movies/(2001) Edition fixture Extended 1080p.mkv');
+      const added = at('movies/(2001) Other fixture Extended 1080p.mkv');
+      await fs.writeFile(plain,'first');
+      await fs.writeFile(extended,'second');
+      await post('scan');
+      const original = (await snapshot()).items;
+      const first = original.find(f=>f.path === plain), second = original.find(f=>f.path === extended);
+      assert.ok(first && second);
+      assert.equal(first.groupId,second.groupId);
+      const collection = await post('collections/save',{name:'Edition fixture',members:[first.groupId]});
+      assert.equal(collection.status,200);
+      const labels = [{id:first.id,label:'Original HD transfer'}, {id:second.id,label:'Remastered HD transfer'}];
+      assert.equal((await post('movies/edition-labels',{labels})).status,200);
+      assert.equal((await post('movies/edition-labels',{labels:[{id:first.id,label:'wrong'},{id:'absent',label:'wrong'}]})).status,400);
+      await fs.writeFile(added,'second');
+      await post('scan');
+      const after = await snapshot();
+      assert.equal(after.items.find(f=>f.path===added).edition,'Extended 1080p');
+      for (const change of labels) {
+        const file = after.items.find(f=>f.id === change.id);
+        assert.deepEqual(file,{...original.find(f=>f.id === change.id),edition:change.label});
+      }
+      const shelf = after.customCollections.find(c=>c.name === 'Edition fixture');
+      assert.deepEqual(shelf.members,[first.groupId]);
+      await fs.writeFile(plain,'replacement with a different size');
+      await post('scan');
+      assert.equal((await snapshot()).items.find(f=>f.id===first.id).edition,'');
+      assert.equal((await post('movies/edition-labels',{labels:[{id:second.id,label:''}]})).status,200);
+      assert.equal((await snapshot()).items.find(f=>f.id===second.id).edition,'Extended 1080p');
+      await post('collections/delete',{id:shelf.id});
+      await fs.unlink(plain);
+      await fs.unlink(extended);
+      await fs.unlink(added);
+      await post('scan');
+    });
     await t.test('TV Shows can request season dates only for shows in its own library',async()=>{
       const url=base+'/api/series/seasons',headers={Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'};
       const post=tmdbIds=>fetch(url,{method:'POST',headers,body:JSON.stringify({tmdbIds})});

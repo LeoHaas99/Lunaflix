@@ -40,6 +40,16 @@ const get=(k,def)=>{const r=db.prepare('SELECT value FROM kv WHERE key=?').get(k
 const put=(k,v)=>db.prepare('INSERT OR REPLACE INTO kv VALUES (?,?)').run(k,JSON.stringify(v));
 let settings=get('settings',{movies:'E:\\Filme',series:'E:\\Serien',player:'C:\\Program Files\\MPC-BE\\mpc-be64.exe',fullscreen:true});
 let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
+// Edition labels are library metadata. Keep scanned file and group identities intact.
+function itemsWithEditionLabels() {
+  const labels = get('movieEditionLabels', {});
+  return items.map(file => {
+    const saved = labels[file.id];
+    return file.kind === 'movie' && saved && saved.size === file.size
+      ? { ...file, edition: saved.label }
+      : file;
+  });
+}
 const playback=new PlaybackProgress(get,put);
 const profiles=new Profiles(get,put,items);
 const pictures=new ProfilePictures(get,put);
@@ -132,7 +142,7 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -228,6 +238,19 @@ const server=http.createServer(async(req,res)=>{
     try{return json(res,200,await filmographies.shelf(arg?.shelf,()=>items,{scope,refresh,releasedOnly}));}
     catch(e){return json(res,e instanceof DirectorShelfError?400:502,{error:e.message});}
    }
+   if (url.pathname === '/api/movies/edition-labels') {
+     if (!Array.isArray(arg?.labels)) return json(res,400,{error:'Provide a list of movie version labels.'});
+     const labels = get('movieEditionLabels', {});
+     for (const change of arg.labels) {
+       const file = items.find(item => item.id === change?.id && item.kind === 'movie');
+       if (!file || typeof change.label !== 'string') return json(res,400,{error:'Choose a movie file and a text label.'});
+       const label = change.label.trim();
+       if (label) labels[file.id] = { label, size: file.size };
+       else delete labels[file.id];
+     }
+     put('movieEditionLabels', labels);
+     return json(res,200,{ok:true});
+   }
    if(url.pathname==='/api/movies/director-choices')return json(res,200,await directorReview.choices(arg.id,items));
    if(url.pathname==='/api/movies/director-links'){
     const record=await directorReview.prepare(arg.id,arg.directors,items);
@@ -249,7 +272,19 @@ const server=http.createServer(async(req,res)=>{
     try{
      const record=arg.directors===undefined?null:await directorReview.prepare(arg.id,arg.directors,items);
      const result=await moveMovies(settings.movies,files,arg.folder),aliases=get('movedPaths',{});
-     for(const f of result.files){const old=mediaId(f.from),next=mediaId(f.to);if(old===next)continue;profiles.move(old,next,f.to);if(playback.cache[old])playback.cache[next]=playback.cache[old];for(const key of Object.keys(aliases))if(aliases[key]===f.from)aliases[key]=f.to;aliases[f.from]=f.to;}
+     const labels = get('movieEditionLabels', {});
+     for (const f of result.files) {
+       const old = mediaId(f.from), next = mediaId(f.to);
+       if (old === next) continue;
+       profiles.move(old,next,f.to);
+       if (playback.cache[old]) playback.cache[next] = playback.cache[old];
+       if (labels[old]) labels[next] = labels[old];
+       else delete labels[next];
+       delete labels[old];
+       for (const key of Object.keys(aliases)) if (aliases[key] === f.from) aliases[key] = f.to;
+       aliases[f.from] = f.to;
+     }
+     put('movieEditionLabels', labels);
      put('mediaDurations',playback.cache);put('movedPaths',aliases);playback.aliases=aliases;playback.last=0;
      let warning='';
      if(record){try{directorReview.save(arg.id,record);}catch(e){warning='Movie moved. Director listings were not saved. '+e.message;}}

@@ -268,11 +268,68 @@ function letterboxdLink(g){
 }
 const seasonChoices=new Map(),pendingSeasonMarks=new Set();
 const seasonRequestKey=(profile,group,key)=>JSON.stringify([profile,group,key]);
+function movieVersionHeading(id, label) {
+  return `<form class="version-name" data-file="${id}">
+    <strong>${esc(label)}</strong>
+    <input type="text" aria-label="Version name" autocomplete="off" hidden>
+    <button type="submit" class="version-action" title="Edit version name" aria-label="Edit version name, ${esc(label)}"><svg class="icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg></button>
+  </form>`;
+}
+function editVersionName(form, editing) {
+  const name = form.querySelector('strong'), input = form.querySelector('input'), button = form.querySelector('button');
+  name.hidden = editing;
+  input.hidden = !editing;
+  button.title = editing ? 'Save version name' : 'Edit version name';
+  button.setAttribute('aria-label',button.title+', '+name.textContent);
+  button.querySelector('use').setAttribute('href',editing ? '/icons.svg#check' : '/icons.svg#edit');
+  if (editing) {
+    input.value = name.textContent;
+    input.focus();
+    input.select();
+  } else if ($('#details').open && (form.contains(document.activeElement) || document.activeElement === document.body)) {
+    button.focus({preventScroll:true});
+  }
+}
+$('#detailContent').addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.matches('.version-name')) return;
+  event.preventDefault();
+  const input = form.querySelector('input'), button = form.querySelector('button');
+  if (input.hidden) { editVersionName(form,true); return; }
+  if (input.readOnly) return;
+  input.readOnly = true;
+  button.setAttribute('aria-disabled','true');
+  try {
+    await post('movies/edition-labels',{labels:[{id:form.dataset.file,label:input.value}]});
+    await load();
+    if (form.isConnected) {
+      const file = library.items.find(f=>f.id === form.dataset.file);
+      form.querySelector('strong').textContent = file?.edition || 'Original version';
+      editVersionName(form,false);
+    }
+  } catch (err) {
+    toast(err.message);
+    if (form.isConnected && $('#details').open) input.focus();
+  } finally {
+    input.readOnly = false;
+    button.removeAttribute('aria-disabled');
+  }
+});
+// Handle the editor keys before the TV remote's dialog navigation.
+window.addEventListener('keydown', event => {
+  const input = event.target;
+  if (event.isComposing || !input.matches?.('.version-name input') || !['Enter','Escape'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (input.readOnly || event.repeat) return;
+  if (event.key === 'Enter') input.form.requestSubmit();
+  else editVersionName(input.form,false);
+},true);
 function fileRow(g,f,resumeId){
  const episode=g.kind==='series',progress=f.id===resumeId||library.playback?.positions?.[f.id]?.inProgress,seen=library.states[f.id]?.watched===true;
  const label=episode?[f.episode!=null?String(f.episode).padStart(2,'0'):'',f.episodeTitle||(f.episode!=null?'Episode '+f.episode:'Episode')].filter(Boolean).join(' · '):f.edition||'Original version';
  const id=esc(f.id);
- return `<div class="file-row" data-file="${id}"><div class="row-info"><strong>${esc(label)}</strong><small title="${esc(f.relative)}">${(f.size/1e9).toFixed(1)} GB · ${esc(f.relative)}</small></div>${episode?`<button type="button" class="secondary episode-watched" id="episode-watched-${id}" data-id="${id}" aria-label="Watched, ${esc(label)}" aria-pressed="${seen}">${seen?'✓':'○'}</button>`:''}${episode&&progress?`<button type="button" class="secondary episode-reset" id="episode-reset-${id}" data-id="${id}" aria-label="Reset position for ${esc(label)}">Reset position</button>`:''}<button type="button" class="primary play" id="file-play-${id}" data-id="${id}">${progress?'▶ Continue':'▶ Play'}</button></div>`;
+ return `<div class="file-row" data-file="${id}"><div class="row-info">${episode ? '<strong>'+esc(label)+'</strong>' : movieVersionHeading(id,label)}<small title="${esc(f.relative)}">${(f.size/1e9).toFixed(1)} GB · ${esc(f.relative)}</small></div>${episode?`<button type="button" class="secondary episode-watched" id="episode-watched-${id}" data-id="${id}" aria-label="Watched, ${esc(label)}" aria-pressed="${seen}">${seen?'✓':'○'}</button>`:''}${episode&&progress?`<button type="button" class="secondary episode-reset" id="episode-reset-${id}" data-id="${id}" aria-label="Reset position for ${esc(label)}">Reset position</button>`:''}<button type="button" class="primary play" id="file-play-${id}" data-id="${id}">${progress?'▶ Continue':'▶ Play'}</button></div>`;
 }
 function seasonActions(groupId,key,seen,total,name){
  const pending=pendingSeasonMarks.has(seasonRequestKey(library.profile.id,groupId,key));
@@ -394,6 +451,8 @@ function detail(id,wholeShow=false){
  id=card?.seriesId||id;
  const g=groups.find(g=>g.id===id);if(!g)return;
  const dialog=$('#details'),content=$('#detailContent'),same=dialog.open&&content.dataset.group===id&&content.dataset.viewer===library.profile.id;
+ // A focus or artwork refresh must preserve an in-progress version rename.
+ if (same && content.querySelector('.version-name input:not([hidden])')) return;
  const active=document.activeElement,restore=keepFocus(content),focusKey=same&&content.contains(active)?active.closest('.season-block')?.dataset.season:null;
  const menuKey=same?activeSeasonMenu()?.closest('.season-block')?.dataset.season:null;
  if(!same||wholeShow||card&&card.id!==detailSeason?.id){seasonChoices.clear();detailSeason=wholeShow?null:card||null;}

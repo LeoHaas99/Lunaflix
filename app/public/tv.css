@@ -392,3 +392,11 @@ main[data-section=collections] .grid.folder-grid{--tile-min:max(246px,calc(var(-
  #movieLayouts button{padding-inline:.5em;min-height:2.25em;gap:.3em}
  #catalogueToolbar .filters{gap:6px}
 }
+
+.file-row .version-name {display:flex;align-items:center;gap:.2em;margin:0;min-width:0}
+.version-name strong {min-width:0;overflow-wrap:anywhere}
+.version-name input {box-sizing:border-box;min-width:0;width:clamp(12rem,37ch,100%);max-width:calc(100% - 2em);padding:.18em .4em;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text);font:inherit}
+.file-row .version-action {display:inline-grid;place-items:center;flex:none;width:1.6em;height:1.6em;min-width:24px;min-height:24px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
+.version-action .icon {width:.85em;height:.85em;stroke-width:1.8}
+.version-action:is(:hover,:focus-visible),.version-name:has(input:not([hidden])) .version-action {color:var(--accent)}
+.version-action[aria-disabled=true] {opacity:.55;cursor:wait}
