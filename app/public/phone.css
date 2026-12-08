@@ -26,6 +26,15 @@ dialog h2 { margin: 0 3rem 1rem 0; }
 video { width: 100%; max-height: 55dvh; background: black; }
 #files { display: grid; gap: .5rem; margin-top: .75rem; }
 #files button { text-align: left; }
+#continue { margin: .5rem 0 1.5rem; }
+#continue h2 { margin: 0 0 .65rem; }
+#continue-empty { color: #b2bdac; margin: 0; }
+#continue-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(9rem, 42%); gap: .75rem; overflow-x: auto; padding: .25rem .25rem .6rem; }
+#continue-list:empty { display: none; }
+#player-actions { margin-top: .6rem; }
+#player-actions:empty { display: none; }
+.secondary { background: transparent; color: inherit; }
+#preparing { width: 100%; accent-color: #d9ecac; }
 .prompt { border: 1px solid #54624c; border-radius: .55rem; padding: .75rem; margin-top: 1rem; }
 .prompt p { margin-top: 0; }
 .prompt button { margin: .2rem .4rem .2rem 0; }

@@ -49,7 +49,8 @@ export class Profiles {
   const positions={};
   for(const [id,v] of Object.entries(p.positions)){
    const duration=cache[id]?.duration||v.duration||null;
-   positions[id]={position:v.position,duration,rank:v.rank,inProgress:inProgress(v.position,duration)};
+   positions[id]={position:v.position,duration,rank:v.rank,inProgress:!v.completed&&inProgress(v.position,duration)};
+   if(v.completed)positions[id].completed=true;
    if(v.exitedAtStart)positions[id].exitedAtStart=true;
   }
   return {positions,message:'Saved for '+p.name+' · Updates when MPC-BE closes.',confirmations:p.prompts};

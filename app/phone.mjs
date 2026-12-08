@@ -17,6 +17,7 @@ const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone.css':['phone.css','text/css; charset=utf-8'],
+ '/continue.js':['continue.js','text/javascript; charset=utf-8'],
  '/icon-192.png':['icon-192.png','image/png'],
 };
 
@@ -64,6 +65,7 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
  const secret=digest(password);
  const session=randomBytes(32).toString('hex');
  const preparedFile=path.join(data,'phone-prepared.mp4');
+ const ffprobe=ffmpeg&&path.join(path.dirname(ffmpeg),'ffprobe'+path.extname(ffmpeg));
  let preparation, preparedReaders=0;
 
  async function prepare(item,retry){
@@ -75,10 +77,19 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
   void (async()=>{
    try{
     await rm(preparedFile,{force:true});
+    const probe=await run(ffprobe,[
+     '-v','error','-protocol_whitelist','file','-select_streams','V:0',
+     '-show_entries','stream=codec_name,pix_fmt,width,height,level','-of','json',item.path,
+    ],{windowsHide:true,timeout:5000}).then(({stdout})=>JSON.parse(stdout).streams?.[0]).catch(()=>null);
+    const canCopy=probe?.codec_name==='h264'&&probe.pix_fmt==='yuv420p'&&
+     probe.width<=1920&&probe.height<=1080&&probe.level>0&&probe.level<=42;
+    const videoOptions=canCopy?['-c:v','copy']:[
+     '-vf',"scale=-2:'trunc(min(720,ih)/2)*2'",
+     '-c:v','libx264','-preset','ultrafast','-crf','23','-pix_fmt','yuv420p','-threads','2',
+    ];
     await run(ffmpeg,[
      '-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-i',item.path,
-     '-map','0:V:0','-map','0:a:0?','-vf',"scale=-2:'trunc(min(720,ih)/2)*2'",
-     '-c:v','libx264','-preset','ultrafast','-crf','23','-pix_fmt','yuv420p','-threads','2',
+     '-map','0:V:0','-map','0:a:0?',...videoOptions,
      '-c:a','aac','-ac','2','-b:a','128k','-movflags','+faststart',preparedFile,
     ],{windowsHide:true,timeout:60*60*1000});
     current.state='ready';

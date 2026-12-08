@@ -12,7 +12,7 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 Connect your phone to your home Wi-Fi, open the phone URL in Safari or Chrome and enter the access code. You can find both again under **Settings → Phone access** on the PC. If Windows Firewall blocks the connection, allow inbound TCP port 47832 for Lunaflix's Node executable from the home subnet on the home network adapter. Keep the PC awake with your library drive connected. Phone access uses HTTP on your home network. Use it on trusted Wi-Fi and leave router port forwarding off. To turn off phone access, run `.\Install.cmd -DisablePhoneAccess` and restart the server.
 
-Choose the same viewer profile you use on the PC. The phone saves progress every 15 seconds and when playback pauses or closes. Resume positions and watched confirmations are shared with desktop and TV.
+Choose the same viewer profile you use on the PC. **Continue watching** appears above the library search. It shows movies and episodes you can resume and the next episode of a show when one is available. The phone saves progress every 15 seconds and when playback pauses or closes. Resume positions and watched confirmations are shared with desktop and TV.
 
 For MKV, AVI and other files your phone browser can't play directly, install [FFmpeg Essentials](https://www.gyan.dev/ffmpeg/builds/) and pass its executable path to the installer with `-PhoneFFmpeg "C:\path\to\ffmpeg.exe"`. The first play prepares an MP4 copy with stereo audio, which can take a few minutes for a movie. Lunaflix keeps one prepared copy in its data folder and leaves your media files untouched. Phone playback doesn't include embedded or external subtitle tracks.
 

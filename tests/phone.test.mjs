@@ -6,19 +6,23 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer} from '../app/phone.mjs';
+import {continueFor} from '../app/public/continue.js';
 import {Profiles} from '../app/profiles.mjs';
 
 test('phone access protects the library, supports video seeking and shares viewer history',async t=>{
  const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-phone-'));
  t.after(()=>rm(data,{recursive:true,force:true}));
  const item={id:'0123456789abcdef01234567',groupId:'film',kind:'movie',title:'Film',path:path.join(data,'film.mp4')};
+ const episode={...item,id:'1123456789abcdef01234567',groupId:'show',kind:'series',season:1,episode:1};
+ const nextEpisode={...episode,id:'2123456789abcdef01234567',episode:2};
+ const files=[item,episode,nextEpisode];
  await writeFile(item.path,'0123456789');
- const profiles=new Profiles((_,fallback)=>fallback,()=>{},[item]);
+ const profiles=new Profiles((_,fallback)=>fallback,()=>{},files);
  const guest=profiles.add('Guest');
  const password='phone fixture access code';
  const server=createPhoneServer({
   host:'127.0.0.1',password,publicDir:fileURLToPath(new URL('../app/public/',import.meta.url)),data,
-  items:()=>[item],artwork:()=>({}),profiles,cache:()=>({}),ready:async()=>{},onProgress:()=>{},
+  items:()=>files,artwork:()=>({}),profiles,cache:()=>({}),ready:async()=>{},onProgress:()=>{},
  });
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
@@ -26,6 +30,7 @@ test('phone access protects the library, supports video seeking and shares viewe
  const base='http://127.0.0.1:'+server.address().port;
  const post=(route,body,headers={})=>fetch(base+route,{method:'POST',headers:{Origin:base,...headers},body:JSON.stringify(body)});
  assert.equal((await fetch(base)).status,200);
+ assert.equal((await fetch(base+'/continue.js')).status,200);
  assert.equal((await fetch(base+'/api/catalogue')).status,401);
  assert.equal((await post('/api/login',{password},{Origin:'http://example.com'})).status,403);
  assert.equal((await post('/api/login',{password:'wrong'})).status,401);
@@ -50,4 +55,9 @@ test('phone access protects the library, supports video seeking and shares viewe
  const {states}=await (await post('/api/history',{key:confirmations[0].key,watched:true},headers)).json();
  assert.equal(states.film.watched,true);
  assert.equal(profiles.get().states.film,undefined);
+ const watchedEpisode=await post('/api/history',{id:episode.id,position:90,duration:90,ended:true},headers);
+ const {positions}=await watchedEpisode.json();
+ const next=continueFor({kind:'series',files:[episode,nextEpisode]},positions);
+ assert.equal(next?.file.id,nextEpisode.id);
+ assert.equal(next.nextUp,true);
 });

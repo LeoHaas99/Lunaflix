@@ -1,5 +1,5 @@
 const resumeAfter=120;
-const finished=p=>p?.duration>0&&p.position>=resumeAfter&&p.duration-p.position<=Math.max(120,p.duration*.05);
+const finished=p=>p?.completed||p?.duration>0&&p.position>=resumeAfter&&p.duration-p.position<=Math.max(120,p.duration*.05);
 function nextEpisode(files,{season,episode}){
  if(season==null||episode==null)return;
  return files.filter(f=>f.season!=null&&f.episode!=null&&(f.season>season||f.season===season&&f.episode>episode)).sort((a,b)=>a.season-b.season||a.episode-b.episode)[0];
