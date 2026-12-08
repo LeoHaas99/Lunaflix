@@ -10,6 +10,8 @@ import {moveMovies} from './moves.mjs';
 import {DirectorReview,DirectorShelfError} from './director-review.mjs';
 import {DirectorFilmography} from './director-filmography.mjs';
 import {CollectionSources,CollectionInputError,sourcesForSave} from './collection-sources.mjs';
+import {collectionLinks} from './public/collection-links.js';
+import {HiddenCollectionTitles} from './hidden-titles.mjs';
 import http from 'node:http';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
@@ -50,6 +52,7 @@ const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const directorReview=new DirectorReview(get,put,art);
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
+const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
 art.syncDirectors=directorReview.syncCatalogue.bind(directorReview);
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
@@ -129,7 +132,7 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-cache','Content-Length':image.length});res.end(image);return;
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){await sessions.ready();return json(res,200,profiles.view(viewer(),playback.cache));}
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -303,18 +306,28 @@ const server=http.createServer(async(req,res)=>{
     try{return json(res,200,{directors:await collectionSources.movieDirectors(arg?.tmdbId)});}
     catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
    }
+   if(url.pathname==='/api/collections/hidden'){
+    const {id,media,tmdbId,hidden}=arg;
+    const record=get('customCollections',[]).find(c=>c.id===id);
+    if(!record)return json(res,404,{error:'Collection no longer exists.'});
+    if(!collectionLinks(record).length)return json(res,400,{error:'Only linked collections have missing titles.'});
+    try{hiddenTitles.set(viewer().id,id,media,tmdbId,hidden);}
+    catch(e){if(e instanceof TypeError)return json(res,400,{error:e.message});throw e;}
+    return json(res,200,{id,media,tmdbId,hidden});
+   }
    if(url.pathname==='/api/collections/tv-filter')return json(res,410,{error:'Reload Lunaflix to use the shared Collections filters.'});
    if(url.pathname==='/api/collections/sources'||url.pathname==='/api/collections/filmography'){
     try{
      if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
      const record=get('customCollections',[]).find(c=>c.id===arg.id);
      if(!record)return json(res,404,{error:'Collection no longer exists.'});
-     const defaults=collectionDiscoveryDefaults(browseDefaults(viewer()).collectionDiscovery);
+     if(arg.showHidden!==undefined&&typeof arg.showHidden!=='boolean')throw new CollectionInputError('Choose a valid Show hidden filter.');
+     const p=viewer(),defaults=collectionDiscoveryDefaults(browseDefaults(p).collectionDiscovery);
      if(res.destroyed)return;
      const controller=new AbortController(),cancel=()=>controller.abort();
      res.once('close',cancel);
      try{
-      const result=await collectionSources.shelf(record,()=>items,{showMissing:defaults.showMissing,releasedOnly:defaults.hideUnreleased,scope:defaults.scope,tvFilter:defaults.tv,...arg},controller.signal);
+      const result=await collectionSources.shelf(record,()=>items,{showMissing:defaults.showMissing,releasedOnly:defaults.hideUnreleased,scope:defaults.scope,tvFilter:defaults.tv,...arg,excluded:arg.showHidden===true?undefined:hiddenTitles.exclusions(p.id,record.id)},controller.signal);
       if(!res.destroyed)return json(res,200,result);
      }finally{res.off('close',cancel);}
     }catch(e){
@@ -345,6 +358,7 @@ const server=http.createServer(async(req,res)=>{
    }
    if(url.pathname==='/api/collections/delete') {
     put('customCollections',get('customCollections',[]).filter(c=>c.id!==arg.id));
+    if(typeof arg.id==='string')hiddenTitles.removeCollection(arg.id);
     for(const p of profiles.list()){
      const saved=favoritesFor(p),remaining=saved.filter(f=>f.type!=='collection'||f.id!==arg.id);
      if(remaining.length!==saved.length)put(favoritesKey(p),remaining);

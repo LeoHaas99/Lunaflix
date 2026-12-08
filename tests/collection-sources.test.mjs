@@ -337,6 +337,35 @@ test('collection batches count excluded titles, support mixed media and reuse co
  const count=calls.length;await page(0,12);assert.equal(calls.length,count);
 });
 
+test('hidden titles keep page boundaries, skip detail requests, and reappear as owned after import',async()=>{
+ const {service,calls,art,store,advance}=setup((r,p)=>{
+  if(r.endsWith('/movie_credits'))return {cast:[1,2,3,4].map(i=>row(i))};
+  if(r.endsWith('/tv_credits'))return {cast:[1,2,3,4].map(i=>seriesRow(i,'Show '+i))};
+  const id=Number(r.split('/')[1]);
+  if(p?.append_to_response==='aggregate_credits')return {id,type:'Scripted',production_companies:[],aggregate_credits:{cast:[{id:42}]}};
+  return r.startsWith('tv/')?{id,type:'Scripted'}:{id,runtime:95,genres:[],status:'Released'};
+ });
+ const c=record(actor),files=[],excluded={movie:new Set([1,2]),tv:new Set([1,2,4])};
+ const read=(options={})=>service.shelf(c,()=>files,{scope:'features',tvFilter:{enabled:true,scope:'scripted'},excluded,batchSize:2,...options});
+ const ids=page=>[page.movies,page.shows].map(list=>list.map(t=>t.tmdbId));
+ const start=await read();assert.deepEqual(ids(start),[[],[]]);assert.equal(start.nextOffset,2);assert.deepEqual(start.progress,{checked:4,total:8});
+ assert.deepEqual(calls.map(([r])=>r),['person/42/movie_credits','person/42/tv_credits']);
+ excluded.movie.add(3); // User hides another result while the next page is pending.
+ const end=await read({offset:start.nextOffset});assert.deepEqual(ids(end),[[4],[3]]);assert.equal(end.nextOffset,null);
+ assert.deepEqual(calls.slice(2).map(([r])=>r),['movie/4','tv/3']);
+ for(const mode of ['refresh','expired','removed']){
+  if(mode==='expired')advance(8);
+  if(mode==='removed')store.clear();
+  const page=await read({batchSize:8,refresh:mode==='refresh'});assert.deepEqual(ids(page),[[4],[3]]);
+ }
+ const revealed=await read({batchSize:8,excluded:undefined});assert.deepEqual(ids(revealed),[[1,2,3,4],[1,2,3,4]]);
+ files.push(file('owned-film','Imported film'),file('owned-show','Imported show',2010,'series'));
+ art.metadata['owned-film']={media:'movie',tmdbId:1};art.metadata['owned-show']={media:'tv',tmdbId:1};
+ for(const options of [{},{excluded:undefined},{showMissing:false}]){
+  const result=await read({batchSize:8,...options});assert.deepEqual(result.owned.sort(),['owned-film','owned-show']);
+  assert.ok(ids(result).every(list=>!list.includes(1)));
+ }
+});
 test('abandoning classification stops new movie and TV detail requests after the in-flight group',async()=>{
  for(const media of ['movie','tv']){
   const deferred=[],controller=new AbortController();

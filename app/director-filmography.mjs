@@ -106,11 +106,12 @@ export class DirectorFilmography {
   const missing=()=>missingFilms(credits.films,readItems(),this.art.metadata,this.get('movieDirectorLinks',{}));
   return {director:person.name,...await this.selectMissing(credits,missing,{scope,refresh,releasedOnly})};
  }
- async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false,signal}){
+ async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false,excluded,signal}){
   signal?.throwIfAborted();
   const today=localDateKey(this.now());
   const all=missing().filter(f=>(!releasedOnly||(f.releaseDate&&f.releaseDate<=today))&&(scope!=='features'||!shortCollection(f)));
-  const candidates=all.slice(offset,offset+limit);
+  // Keep the cursor stable when a viewer hides a title during a multi-page check.
+  const page=all.slice(offset,offset+limit),candidates=excluded?.size?page.filter(f=>!excluded.has(f.tmdbId)):page;
   const accepted=new Set();let stale=credits.stale,checkedAt=credits.saved,unverified=0;
   if(scope==='features'||(releasedOnly&&!dateOnly)){
    // Confirm only unowned candidates, with bounded parallel requests. The same movie's
@@ -131,6 +132,6 @@ export class DirectorFilmography {
    if(throttle)throw throttle;
    if(issue&&unverified===candidates.length)throw issue;
   }else for(const f of candidates)accepted.add(f.tmdbId);
-  return {stale,checkedAt,unverified,...(Number.isFinite(limit)?{nextOffset:offset+candidates.length<all.length?offset+candidates.length:null,progress:{checked:Math.min(all.length,offset+candidates.length),total:all.length}}:{}),movies:missing().filter(f=>accepted.has(f.tmdbId))};
+  return {stale,checkedAt,unverified,...(Number.isFinite(limit)?{nextOffset:offset+page.length<all.length?offset+page.length:null,progress:{checked:Math.min(all.length,offset+page.length),total:all.length}}:{}),movies:missing().filter(f=>accepted.has(f.tmdbId))};
  }
 }

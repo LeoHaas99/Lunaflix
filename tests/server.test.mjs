@@ -112,6 +112,53 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       const reverted=(await(await post('save',{id,name:'Manual again',members:[],source:null})).json()).collection;assert.equal(reverted.source,undefined);
       assert.equal((await post('delete',{id})).status,200);
     });
+    await t.test('hidden suggestions survive restart and cache replacement, isolated by viewer, collection and media',async()=>{
+      const api=(route,body,profile='main')=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':profile,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const hidden=async(profile='main')=>(await(await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':profile}})).json()).hiddenCollectionTitles;
+      const source={type:'studio',tmdbId:123,name:'Example studio'};
+      const create=async(name,sources)=>(await(await api('collections/save',{name,sources,members:[]})).json()).collection.id;
+      const a=await create('Hidden fixture A',[source]),b=await create('Hidden fixture B',[source]),custom=await create('Manual fixture',[]);
+      const friend=(await(await api('profiles/create',{name:'Hidden viewer'})).json()).profile.id;
+      const change=(args={},profile)=>api('collections/hidden',{id:a,tmdbId:901,media:'movie',hidden:true,...args},profile);
+      const results=async(id,profile='main',options={})=>{
+        const r=await api('collections/filmography',{id,scope:'all',showMissing:true,tvFilter:{enabled:true,scope:'all'},...options},profile);assert.equal(r.status,200);
+        const shelf=await r.json();return [shelf.movies,shelf.shows].map(list=>list.map(t=>t.tmdbId));
+      };
+      assert.equal((await fetch(base+'/api/collections/hidden',{method:'POST',body:'{}'})).status,403);
+      for(const bad of [{media:'series'},{tmdbId:'901'},{tmdbId:0},{tmdbId:1.5},{hidden:'true'},{id:custom}])assert.equal((await change(bad)).status,400);
+      assert.equal((await change({id:'deleted'})).status,404);
+      assert.equal((await api('collections/filmography',{id:a,showHidden:'yes'})).status,400);
+      assert.deepEqual(await results(a),[[901],[901,910]]);
+      assert.equal((await change()).status,200);assert.equal((await change()).status,200);
+      assert.deepEqual(await hidden(),{[a]:['movie:901']});assert.deepEqual(await hidden(friend),{});
+      assert.deepEqual(await results(a),[[],[901,910]]);
+      assert.deepEqual(await results(a,'main',{showHidden:true}),[[901],[901,910]]);
+      for(const pair of [[b,'main'],[a,friend]])assert.deepEqual(await results(...pair),[[901],[901,910]]);
+      await change({media:'tv'});await change({media:'tv'},friend);
+      assert.deepEqual(await results(a),[[],[910]]);
+      await api('collections/save',{id:a,name:'Renamed hidden fixture',members:[]});
+      child.kill();await done;
+      const cache=new DatabaseSync(at('data/library.sqlite'));
+      const feeds=['collectionFilmography.studio.123','collectionTV.studio.123'];
+      const prior=feeds.map(k=>JSON.parse(cache.prepare('SELECT value FROM kv WHERE key=?').get(k).value));
+      for(const k of feeds)cache.prepare('DELETE FROM kv WHERE key=?').run(k);
+      cache.close();await start();({token}=await(await fetch(base+'/api/session')).json());
+      assert.deepEqual(await hidden(),{[a]:['movie:901','tv:901']});
+      const rebuilt=new DatabaseSync(at('data/library.sqlite'));
+      for(const [i,k] of feeds.entries()){
+        const value=prior[i];value.saved=Date.now();(value.films||value.shows)[0].title='Renamed by TMDB';
+        rebuilt.prepare('INSERT INTO kv VALUES(?,?)').run(k,JSON.stringify(value));
+      }
+      rebuilt.close();
+      assert.deepEqual(await results(a),[[],[910]]);
+      assert.deepEqual(await results(a,'main',{showHidden:true}),[[901],[901,910]]);
+      assert.deepEqual(await results(a,friend),[[901],[910]]);
+      await change({hidden:false});await change({hidden:false});
+      assert.deepEqual(await results(a),[[901],[910]]);
+      assert.deepEqual(await hidden(),{[a]:['tv:901']});
+      await api('collections/delete',{id:a});assert.deepEqual(await hidden(),{});assert.deepEqual(await hidden(friend),{});
+      for(const id of [b,custom])await api('collections/delete',{id});
+    });
     await t.test('shelf favorites persist per profile, honor collection renames and disappear on deletion',async()=>{
       const api=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
       const read=async id=>(await(await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).favorites;

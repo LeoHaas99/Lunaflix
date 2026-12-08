@@ -287,7 +287,7 @@ export class CollectionSources {
   owned.push(...matchSeriesLibrary(shows,files,this.art.metadata).owned,...this.localMatches(links,files));
   return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
- async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0,batchSize=48,tvFilter=collectionDiscoveryDefaults().tv}={},signal){
+ async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0,batchSize=48,tvFilter=collectionDiscoveryDefaults().tv,excluded}={},signal){
   signal?.throwIfAborted();
   const links=collectionLinks(record);
   if(!links.length)throw new CollectionInputError('Open a collection with linked actors or studios first.');
@@ -309,14 +309,15 @@ export class CollectionSources {
   const matchMovies=()=>this.match(credits.films,readItems());
   let filtered={movies:[],stale:credits.stale,checkedAt,unverified:0};
   if(showMissing&&movies.length&&(offset===0||scope==='features')){
-   try{filtered=await this.filmographies.selectMissing(credits,()=>matchMovies().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?batchSize:Infinity,dateOnly:true,signal});}
+   try{filtered=await this.filmographies.selectMissing(credits,()=>matchMovies().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?batchSize:Infinity,dateOnly:true,excluded:excluded?.movie,signal});}
    catch(e){if(e.name==='AbortError'||e.retryAt||!tv.length)throw e;unavailableSources.push('movie details');}
   }
   const localOK=await this.warmOwned(readItems(),signal);
   const allShows=unionCredits(tv,'shows'),savedShows=needTV?allShows:unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows'),today=localDateKey(this.now()),needsTypes=includeTV&&showMissing&&tvFilter.scope!=='all';
   const matchSeries=()=>matchSeriesLibrary(allShows,readItems(),this.art.metadata);
   const missingShows=includeTV&&showMissing?matchSeries().missing.filter(s=>!releasedOnly||(s.releaseDate&&s.releaseDate<=today)):[];
-  const page=needsTypes?missingShows.slice(offset,offset+batchSize):offset===0?missingShows:[];
+  const tvPage=needsTypes?missingShows.slice(offset,offset+batchSize):offset===0?missingShows:[];
+  const page=excluded?.tv?.size?tvPage.filter(s=>!excluded.tv.has(s.tmdbId)):tvPage;
   if(needsTypes)await this.warmTypes(page,tvFilter.scope,refresh,signal);
   signal?.throwIfAborted();
   const series=needTV?matchSeries():matchSeriesLibrary(savedShows,readItems(),this.art.metadata),stillMissing=new Set(series.missing.map(s=>s.tmdbId));
@@ -324,7 +325,7 @@ export class CollectionSources {
   const check=needsTypes?page.filter(s=>!this.isTalk(s,this.typeInfo(s.tmdbId))):[];
   const unknown=check.filter(s=>!this.typeInfo(s.tmdbId)?.type).length;
   const nextTV=needsTypes&&offset+batchSize<missingShows.length?offset+batchSize:null;
-  const progress={checked:(filtered.progress?.checked||0)+(needsTypes?Math.min(offset+page.length,missingShows.length):0),total:(filtered.progress?.total||0)+(needsTypes?missingShows.length:0)};
+  const progress={checked:(filtered.progress?.checked||0)+(needsTypes?Math.min(offset+tvPage.length,missingShows.length):0),total:(filtered.progress?.total||0)+(needsTypes?missingShows.length:0)};
   const staleTypes=check.some(s=>{const t=this.typeInfo(s.tmdbId);return t&&this.now()-t.saved>=week;});
   return {...filtered,progress,...(includeTV?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),owned:unique([...matchMovies().owned,...series.owned,...this.localMatches(links,readItems())]),unverified:(filtered.unverified||0)+unknown,stale:filtered.stale||!localOK||staleTypes||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
  }

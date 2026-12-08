@@ -13,6 +13,7 @@ export function connectBrowse(redraw,post){
  const collectionPrefs=()=>collectionDiscoveryDefaults(saved.collectionDiscovery);
  function applyCollectionDiscovery(previous){
   const p=collectionPrefs();
+  if(!previous)$('#showHiddenTitles').checked=false;
   if(!previous||p.showMissing!==previous.showMissing)cm.checked=p.showMissing;
   if(!previous||p.scope!==previous.scope)cs.value=p.scope;
   if(!previous||p.hideUnreleased!==previous.hideUnreleased)cr.checked=p.hideUnreleased;
