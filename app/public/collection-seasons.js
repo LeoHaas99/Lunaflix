@@ -24,6 +24,19 @@ export function ownedSeasonIndex(groups,artwork){
  }
  return result;
 }
+export function localAirDate(now=new Date()){
+ return [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+}
+// One indexed episode owns the whole season. Unnumbered files make a gap uncertain.
+export function missingAiredSeasons(seasons,local,today){
+ const result=new Map();
+ if(!local?.size||local.has('other'))return [];
+ for(const {number,airDate} of seasons||[]){
+  if(!Number.isSafeInteger(number)||number<1||local.has(number)||!validReleaseDate(airDate)||airDate>today)continue;
+  result.set(number,airDate);
+ }
+ return [...result].sort(([a],[b])=>a-b).map(([number,airDate])=>({number,airDate}));
+}
 export function seasonTypeAllowed(type,scope){
  if(scope==='all')return true;
  if(type?.talk)return false;
@@ -47,10 +60,9 @@ export function collectionSeasonCards(list,artwork,read,{releasedOnly=true,today
    }
    if(!byNumber.size)return [g];
    const local=owned.get(id);
-   // Unnumbered files cannot prove which seasons are absent. Keep them playable.
-   if(includeMissingSeasons&&local&&!local.has('other')&&allowShow(id)&&!offered.has(id)){
+   if(includeMissingSeasons&&local&&allowShow(id)&&!offered.has(id)){
     offered.add(id);
-    for(const [n,date] of dates)if(n>0&&date&&date<=today&&!local.has(n))byNumber.set(n,[]);
+    for(const {number} of missingAiredSeasons(seasons,local,today))byNumber.set(number,[]);
    }
   }
   return [...byNumber].map(([season,files])=>{
@@ -72,10 +84,9 @@ export function seasonPlayback(show,files,positions){
  return {here,next:previous&&ids.has(previous.id)&&previous.season!==target.season?target:null};
 }
 
-// Only the active season view can request premieres. All shelves share one cache.
-// A tab leaving a shelf cancels any unfinished batch and the retry timer.
-export function createSeasonLoader(load,changed,now=Date.now){
- const cache=new Map();let active=null;
+// The shelf and detail dialog share completed results and cancel their own unfinished requests.
+export function createSeasonLoader(load,changed,now=Date.now,cache=new Map()){
+ let active=null;
  const fresh=id=>(cache.get(id)?.expires||0)>now();
  function pump(s){
   if(s.busy||active!==s)return;

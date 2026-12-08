@@ -226,6 +226,12 @@ main:not([data-section=home]) .topbar .crumb{display:flex;flex:0 1 auto;white-sp
 .season-block{min-width:0}
 .season-bar{display:flex;align-items:stretch;gap:.45em}
 .season-bar .season-heading{min-width:0;flex:1}
+.season-missing .season-bar{align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5em .9em;padding:.55em .75em;border:1px dashed var(--line);border-radius:7px}
+.season-summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:.18em .65em}
+.season-summary h3{margin:0;font:600 var(--ui)/1.3 "Segoe UI",sans-serif}
+.season-availability,.season-summary small,.season-lookup-note{font:400 var(--meta)/1.35 "Segoe UI",sans-serif;color:var(--muted)}
+.season-summary small{flex-basis:100%}
+.season-search{display:inline-flex;align-items:center;min-height:2.6em;text-decoration:none;font-size:var(--meta)}
 .season-actions{position:relative;display:flex;flex:none}
 .season-actions .season-more{display:grid;place-items:center;width:max(44px,2.8em);padding:0;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:var(--ui)}
 .season-more .icon{width:1.35em;height:1.35em}

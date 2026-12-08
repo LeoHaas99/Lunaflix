@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {setImmediate as tick} from 'node:timers/promises';
 import {CollectionSources} from '../app/collection-sources.mjs';
 import {CollectionSeasons,validSeasonIds} from '../app/collection-seasons.mjs';
-import {collectionSeasonCards,createSeasonLoader,ownedSeasonIndex,seasonPlayback,seasonShows,seasonTypeAllowed} from '../app/public/collection-seasons.js';
+import {collectionSeasonCards,createSeasonLoader,localAirDate,missingAiredSeasons,ownedSeasonIndex,seasonPlayback,seasonShows,seasonTypeAllowed} from '../app/public/collection-seasons.js';
 import {sortCatalogue} from '../app/public/release-dates.js';
 import {readBrowseDefaults,updateBrowseDefaults} from '../app/public/browse-defaults.js';
 
@@ -20,6 +20,20 @@ test('oldest-first seasons interleave with films by day and keep only playable l
  assert.deepEqual(seasonShows([show,show,film,{...show,id:'unmatched'}],art),[5]);
 });
 
+test('show details list only aired gaps once, in season order, including the local premiere day',()=>{
+ const dates=[{number:7,airDate:null},{number:0,airDate:'2025-01-01'},{number:3,airDate:'2026-12-08'},{number:1,airDate:'2015-04-10'},{number:4,airDate:'2026-12-09'},{number:2,airDate:'2016-03-18'},{number:2,airDate:'2016-03-18'},{number:6,airDate:'2025-02-30'},{number:8,airDate:'2026-12-01'}];
+ const today=localAirDate(new Date(2026,11,8,0,1));assert.equal(today,'2026-12-08');
+ const gaps=local=>missingAiredSeasons(dates,new Set(local),today).map(s=>s.number);
+ assert.deepEqual(gaps([1,8]),[2,3]);assert.deepEqual(gaps([1,2,8]),[3]);assert.deepEqual(gaps([1,'other']),[]);assert.deepEqual(gaps([]),[]);
+ assert.deepEqual(missingAiredSeasons(null,new Set([1]),today),[]);
+});
+test('the detail dialog reuses a collection lookup and cancels delayed work if a different show opens',async()=>{
+ const cache=new Map(),deferred=[],reply=(id,number)=>({rows:{[id]:{seasons:[{number,airDate:'2016-03-18'}],expires:10000}}});
+ const shelf=createSeasonLoader(async()=>reply(1,2),()=>{},()=>20,cache),dialog=createSeasonLoader((id,ids,signal)=>new Promise(resolve=>deferred.push({id,signal,resolve})),()=>{},()=>20,cache);
+ shelf.set('collection',[1]);await tick();shelf.set(null);dialog.set(1,[1]);assert.equal(deferred.length,0);assert.equal(dialog.read(1)[0].number,2);
+ dialog.set(2,[2]);dialog.set(3,[3]);assert.ok(deferred[0].signal.aborted);deferred[0].resolve(reply(2,7));await tick();assert.equal(dialog.read(2),null);
+ deferred[1].resolve(reply(3,5));await tick();assert.equal(dialog.read(3)[0].number,5);dialog.set(null);shelf.set('collection',[3]);assert.equal(shelf.read(3)[0].number,5);
+});
 test('Daredevil S1 on disk exposes only started missing seasons and one local episode replaces its missing card',()=>{
  const local={id:'daredevil',kind:'series',title:'Daredevil',directors:[],files:[{id:'s1e8',season:1,episode:8}]};
  const art={daredevil:{media:'tv',tmdbId:61889}},dates=['2010-01-01','2015-04-10','2016-03-18','2018-10-19','2018-10-20',null].map((airDate,number)=>({number,airDate}));

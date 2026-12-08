@@ -57,8 +57,7 @@
  <div class="panel-fields">
   <label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label>
   <label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
-  <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons" aria-controls="missingSeriesSeasonsField"> Show TV seasons separately</label>
-  <label id="missingSeriesSeasonsField" class="missing-filter" hidden><input type="checkbox" id="showMissingSeriesSeasons"> Show missing seasons that have started</label>
+  <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons"> Show TV seasons separately</label>
   <div class="filter-checks">
    <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
    <label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label>
@@ -114,10 +113,6 @@
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>
     <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
    </div>
-   <div id="defaultSeasonsOptions" class="panel-fields filter-checks" hidden>
-    <label id="defaultSplitSeasonsField" class="missing-filter"><input type="checkbox" name="splitCollectionSeasons"> Show TV seasons separately when sorting oldest first</label>
-    <label id="defaultMissingSeriesSeasonsField" class="missing-filter" hidden><input type="checkbox" name="showMissingSeriesSeasons"> Show missing seasons that have started</label>
-   </div>
    <div id="browseDirectorOption" class="panel-fields filter-checks" hidden>
     <label class="missing-filter"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
     <label class="missing-filter"><input type="checkbox" name="showMissingDirectorMovies"> Show movies missing from my library</label>
@@ -129,6 +124,7 @@
     </div>
    </div>
    <div id="browseCollectionOption" class="panel-fields filter-checks" hidden>
+    <label id="defaultSplitSeasonsField" class="missing-filter" hidden><input type="checkbox" name="splitCollectionSeasons"> Show TV seasons separately when sorting oldest first</label>
     <label class="missing-filter"><input type="checkbox" name="showMissingCollectionMovies" checked> Show titles missing from my library</label>
     <div class="discovery-options" id="defaultCollectionDiscoveryOptions">
      <label>Missing movies to show<select name="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>

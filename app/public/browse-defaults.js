@@ -6,6 +6,7 @@ export function browseView(section,movieLayout){
 const validPair=p=>p&&['','unwatched','watched'].includes(p.status)&&['title','oldest','newest'].includes(p.sort);
 const pair=({status,sort})=>({status,sort});
 const tvScopes=['scripted','noTalk','all'];
+// Preserve the 0.44.0 TV-grid flags for older open clients. Only Collections still uses a split view.
 const seasonPrefs=['splitCollectionSeasons','splitSeriesSeasons','showMissingSeriesSeasons'];
 const enabledSeasonPrefs=p=>Object.fromEntries(seasonPrefs.filter(k=>p?.[k]===true).map(k=>[k,true]));
 export const validCollectionTV=value=>typeof value?.enabled==='boolean'&&tvScopes.includes(value.scope);

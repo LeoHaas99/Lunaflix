@@ -144,9 +144,15 @@ function catalogueArrows(el,key){
 }
 function seasonArrows(el,key){
  const block=el.closest('.season-block');if(!block)return false;
- const toggle=block.querySelector('.season-toggle'), open=toggle.getAttribute('aria-expanded')==='true';
- const rows=open?[...block.querySelectorAll('.file-row')]:[];
- const previous=block.previousElementSibling, next=block.nextElementSibling;
+ const first=b=>b?.querySelector('.season-toggle,.season-search');
+ const last=b=>(b?.querySelector('.season-toggle[aria-expanded="true"]')&&b.querySelector('.file-row:last-child .play'))||first(b);
+ const previous=block.previousElementSibling,next=block.nextElementSibling,toggle=block.querySelector('.season-toggle');
+ if(!toggle){
+  if(key==='ArrowUp')return focus(last(previous));
+  if(key==='ArrowDown')return focus(first(next));
+  return false;
+ }
+ const open=toggle.getAttribute('aria-expanded')==='true',rows=open?[...block.querySelectorAll('.file-row')]:[];
  const more=block.querySelector('.season-more'),markButton=el.closest('.season-mark');
  if(markButton){
   const buttons=[...block.querySelectorAll('.season-mark')],i=buttons.indexOf(markButton);
@@ -158,24 +164,21 @@ function seasonArrows(el,key){
   if(key==='ArrowLeft'){focus(toggle);return true;}
   if(key==='ArrowRight'){more.click();return true;}
   const adjacent=key==='ArrowUp'?previous:next;
-  if(adjacent){focus(adjacent.querySelector('.season-more'));return true;}
+  if(adjacent)return focus(adjacent.querySelector('.season-more,.season-search'));
   if(key==='ArrowUp')focus(toggle);
   return true;
  }
  if(el===toggle){
   if(key==='ArrowRight'){focus(more);return true;}
   if(key==='ArrowLeft'){if(open)toggle.click();return true;}
-  if(key==='ArrowDown'){return focus(rows[0]?.querySelector('.play')||next?.querySelector('.season-toggle'));}
-  if(key==='ArrowUp'&&previous){
-   const prev=previous.querySelector('.season-toggle'),last=previous.querySelector('.file-row:last-child .play');
-   return focus(prev.getAttribute('aria-expanded')==='true'&&last?last:prev);
-  }
+  if(key==='ArrowDown')return focus(rows[0]?.querySelector('.play')||first(next));
+  if(key==='ArrowUp'&&previous)return focus(last(previous));
   return false;
  }
  const row=el.closest('.file-row'),i=rows.indexOf(row);
  if(i<0||!['ArrowUp','ArrowDown'].includes(key))return false;
  const target=rows[i+(key==='ArrowUp'?-1:1)];
- if(!target)return focus(key==='ArrowUp'?toggle:next?.querySelector('.season-toggle'));
+ if(!target)return focus(key==='ArrowUp'?toggle:first(next));
  const action=el.matches('.episode-watched')?'.episode-watched':el.matches('.episode-reset')?'.episode-reset':'.play';
  return focus(target.querySelector(action)||target.querySelector('.play'));
 }

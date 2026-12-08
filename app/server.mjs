@@ -433,6 +433,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/collection-links.js']='collection-links.js';
   assets['/collection-picks.js']='collection-picks.js';
   assets['/collection-seasons.js']='collection-seasons.js';
+  assets['/series-detail-seasons.js']='series-detail-seasons.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';
