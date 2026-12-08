@@ -13,6 +13,13 @@ function shortCollection(f){
  return titles.some(t=>/\bshort[\s-]+films\b(?:\s*(?:$|[:(–—-]))|\bshorts?\s+(?:collection|compilation|anthology)\b/i.test(t))||
   /^(?:(?:this|an?|the)\s+)?(?:collection|compilation|selection|anthology|programme?)\s+(?:of|featuring)\s+[^.!?]{0,70}\b(?:short[\s-]+films|shorts)\b/i.test(f.overview||'');
 }
+export function isFeatureFilm(m){
+ const keywords=(m.keywords?.keywords||[]).map(k=>String(k.name).toLowerCase());
+ const releases=(m.release_dates?.results||[]).flatMap(r=>r.release_dates||[]).map(r=>r.type);
+ const tv=m.genres.some(g=>g.id===10770)||(releases.includes(6)&&!releases.some(t=>t>=2&&t<=5));
+ const other=keywords.some(k=>['short film','compilation of shorts','short film compilation','tv special','television special','made for television'].includes(k));
+ return m.runtime>40&&!m.video&&!tv&&!other&&!shortCollection({title:m.title,originalTitle:m.original_title,overview:m.overview});
+}
 function directingCredits(response){
  if(!Array.isArray(response?.crew))throw Error('TMDB returned incomplete movie credits. Please retry.');
  return creditMovies(response.crew.filter(c=>c?.job==='Director'));
@@ -90,12 +97,7 @@ export class DirectorFilmography {
    try{
     const m=await this.art.api('movie/'+id,{language:'en-US',append_to_response:'keywords,release_dates'});
     if(m?.id!==id||!Object.hasOwn(m,'runtime')||!Array.isArray(m.genres))throw Error('TMDB returned incomplete movie details. Please refresh.');
-    const keywords=(m.keywords?.keywords||[]).map(k=>String(k.name).toLowerCase());
-    const releases=(m.release_dates?.results||[]).flatMap(r=>r.release_dates||[]).map(r=>r.type);
-    const tv=m.genres.some(g=>g.id===10770)||(releases.includes(6)&&!releases.some(t=>t>=2&&t<=5));
-    const other=keywords.some(k=>['short film','compilation of shorts','short film compilation','tv special','television special','made for television'].includes(k));
-    const feature=m.runtime>40&&!m.video&&!tv&&!other&&!shortCollection({title:m.title,originalTitle:m.original_title,overview:m.overview});
-    const result={feature,released:typeof m.status==='string'&&m.status?m.status==='Released':null,saved:this.now()};
+    const result={feature:isFeatureFilm(m),released:typeof m.status==='string'&&m.status?m.status==='Released':null,saved:this.now()};
     this.put(key,result);return {...result,stale:false};
    }catch(e){if(cached)return {...cached,stale:true};throw e;}
   })().finally(()=>this.pending.delete(key));
@@ -106,7 +108,7 @@ export class DirectorFilmography {
   const missing=()=>missingFilms(credits.films,readItems(),this.art.metadata,this.get('movieDirectorLinks',{}));
   return {director:person.name,...await this.selectMissing(credits,missing,{scope,refresh,releasedOnly})};
  }
- async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false,excluded,signal}){
+ async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false,excluded,pickedTypes,signal}){
   signal?.throwIfAborted();
   const today=localDateKey(this.now());
   const all=missing().filter(f=>(!releasedOnly||(f.releaseDate&&f.releaseDate<=today))&&(scope!=='features'||!shortCollection(f)));
@@ -121,7 +123,8 @@ export class DirectorFilmography {
     while(next<candidates.length&&!throttle){
      signal?.throwIfAborted();
      const film=candidates[next++];let info;
-     if(credits.stale||failures>=4){info=this.get('directorMovieType.'+film.tmdbId,null);if(!info){unverified++;continue;}stale=true;}
+     if(pickedTypes?.has(film.tmdbId))info=pickedTypes.get(film.tmdbId);
+     else if(credits.stale||failures>=4){info=this.get('directorMovieType.'+film.tmdbId,null);if(!info){unverified++;continue;}stale=true;}
      else try{info=await this.movieType(film.tmdbId,refresh);failures=info.stale?failures+1:0;}
      catch(e){if(e.retryAt&&Number.isFinite(limit)){throttle=e;return;}issue=e;failures++;unverified++;continue;}
      stale=stale||info.stale===true;checkedAt=Math.min(checkedAt,info.saved);

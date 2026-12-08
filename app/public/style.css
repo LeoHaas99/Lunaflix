@@ -121,6 +121,19 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 #collectionSourceResults button>span:last-child {color:var(--accent);white-space:nowrap}
 #collectionSourceFields select {max-width:100%;min-width:0;width:100%}
 #collectionSourceFields small:empty {display:none}
+#tmdbMoviePicker {padding:.75em 1em;border:1px solid var(--line);border-radius:8px}
+#tmdbMoviePicker summary {cursor:pointer;font-weight:650}
+.tmdb-movie-tools {display:grid;gap:.6em;margin-top:.7em}
+.tmdb-movie-tools p {margin:0;font-size:var(--meta)}
+.tmdb-movie-search {display:flex;flex-wrap:wrap;gap:.55em;align-items:end}
+.tmdb-movie-search label {flex:1 1 13em;min-width:0}
+.tmdb-movie-tools>button {justify-self:start}
+.tmdb-movie-tools small:empty {display:none}
+.movie-matches,.picked-movies {max-height:16em;overflow:auto}
+.movie-matches button {width:100%;display:flex;align-items:center;gap:.6em;text-align:left}
+.movie-matches button>span:first-of-type {flex:1}
+.movie-matches img {width:2.4em;aspect-ratio:2/3;object-fit:cover;border-radius:3px}
+.picked-movies li {padding:.3em .1em;border-bottom:1px solid var(--line)}
 #collectionMemberHint {margin:0;font-size:var(--meta)}
 #filmographyStatus {color:var(--muted);font-size:var(--meta);margin:.4em 0}
 #filmographyStatus.checking::before{content:"";display:inline-block;width:.8em;height:.8em;box-sizing:border-box;margin-inline-end:.55em;vertical-align:-.05em;border:2px solid var(--line);border-top-color:var(--accent);border-right-color:var(--accent);border-radius:50%;animation:collection-checking .9s linear infinite}

@@ -157,6 +157,39 @@ test('feature classification is requested in batches, with no movie-detail looku
 });
 const seriesRow=(id,name,date='2010-04-05')=>({id,name,original_name:name,first_air_date:date,poster_path:'/show.jpg',overview:'A TV series'});
 const tv=s=>({...s,includeTV:true});
+test('TMDB movie picks use the verified movie ID, distinguish remakes and survive offline cache replacement',async()=>{
+ let offline=false;
+ const {service,store,calls,art}=setup((route,p)=>{
+  assert.ok(!offline,'no network access for saved picks');
+  if(route==='search/movie'){assert.equal(p.year,2002);assert.equal(p.page,1);return {total_pages:2,results:[{...row(11,'Same Name','2002-01-01'),poster_path:'/old.jpg'},row(12,'Same Name','2025-01-01')]};}
+  if(route==='person/42/movie_credits')return {cast:[row(11,'Same Name','2002-01-01'),row(14,'Only studio','2010-01-01')]};
+  if(route==='movie/77')return {id:78,title:'Wrong movie'};
+  const id=Number(route.split('/')[1]);return {...row(id,id===13?'A Short':'Same Name',id===11?'2002-01-01':'2025-01-01'),runtime:id===13?7:90,genres:[{id:16}],poster_path:'/old.jpg',status:'Released'};
+ });
+ const byId=list=>list.map(f=>f.tmdbId);
+ const search=await service.searchMovies('Same Name',1,2002);assert.deepEqual(byId(search.results),[11,12]);assert.equal(search.nextPage,2);assert.match(search.results[0].poster,/old.jpg$/);
+ assert.deepEqual(byId((await service.searchMovies('https://www.themoviedb.org/movie/11-same-name')).results),[11]);
+ for(const bad of [null,'11',[null],[0],[1.2],['11']])await assert.rejects(service.picksForSave(bad,null),/TMDB/);
+ for(const args of [[''],['x',0],['x',1,'2002'],['x',501]])await assert.rejects(service.searchMovies(...args),/movie/);
+ await assert.rejects(service.picksForSave([77],null),/confirm/);
+ const picks=await service.picksForSave([11,11,13],null),record={id:'custom',name:'Handpicked',members:[],tmdbMovies:picks};
+ assert.deepEqual(byId(picks),[11,13]);assert.deepEqual(picks.map(f=>f.feature),[true,false]);
+ const linked={...record,source:actor};await service.prepare([actor],null);
+ assert.deepEqual(byId((await service.shelf(linked,()=>[])).movies),[11,14,13]);
+ offline=true;store.clear();store.set('customCollections',[record]);
+ assert.deepEqual(await service.picksForSave([11],null),[picks[0]]);assert.equal(await service.picksForSave(undefined,record),picks);
+ assert.deepEqual(await service.picksForSave([],record),[]);
+ const files=[],before=calls.length;
+ const shelf=(opts={})=>service.shelf(record,()=>files,{tvFilter:{enabled:true,scope:'all'},...opts});
+ assert.deepEqual(byId((await shelf()).movies),[11,13]);
+ assert.deepEqual(byId((await shelf({scope:'features'})).movies),[11]);
+ assert.deepEqual((await shelf({showMissing:false})).movies,[]);
+ assert.deepEqual((await shelf({excluded:{movie:new Set([11])}})).movies,[picks[1]]);
+ files.push(file('owned','Renamed file',2002),file('remake','Same Name',2025));
+ art.metadata.owned={media:'movie',tmdbId:11};art.metadata.remake={media:'movie',tmdbId:12};
+ const after=await shelf({excluded:{movie:new Set([11])}});assert.deepEqual(after.owned,['owned']);assert.deepEqual(byId(after.movies),[13]);
+ assert.deepEqual(service.describe(record,files).members,['owned']);assert.equal(calls.length,before);
+});
 test('new and legacy collection saves keep only the actor and studio identities',()=>{
  const actorB={...actor,tmdbId:52},studioB={...studio,tmdbId:53},old={source:tv(studio),sources:[tv(studio),actor,studioB,tv(actorB)]};
  assert.deepEqual(sourcesForSave({sources:[actorB,studioB,actor,studio]},old),[actorB,studioB,actor,studio]);

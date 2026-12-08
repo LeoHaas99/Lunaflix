@@ -64,9 +64,11 @@
     <label class="missing-filter"><input type="checkbox" id="missingCollectionMovies" checked> Show titles missing from my library</label>
     <div class="discovery-options" id="collectionDiscoveryOptions">
      <label>Missing movies to show<select id="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
+     <div class="discovery-options" id="collectionTVFields">
      <label class="missing-filter"><input type="checkbox" id="showCollectionTV" aria-controls="collectionTVOptions"> Show missing TV shows</label>
      <label id="collectionTVOptions" hidden>Missing TV shows to include<select id="collectionTVScope"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
      <small class="muted">Applies to missing shows across all linked collections. Matching shows you own always appear.</small>
+     </div>
      <label class="missing-filter"><input type="checkbox" id="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
      <small class="muted">Also hides movies and shows without a known release or first air date. Owned titles are unaffected.</small>
      <label class="missing-filter"><input type="checkbox" id="showHiddenTitles" aria-describedby="showHiddenHint"> Show hidden</label>
@@ -155,6 +157,14 @@
    <button type="button" id="moreCollectionSources" class="secondary" hidden>More matches</button>
    <small id="collectionSourceStatus" class="muted" role="status"></small>
   </section>
+  <details id="tmdbMoviePicker"><summary>Movies from TMDB<span id="tmdbMovieCount"></span></summary>
+   <div class="tmdb-movie-tools"><p class="muted">Add a movie even if you don’t own it yet. Once you import it, you can play it from this collection.</p>
+    <div class="tmdb-movie-search"><label>Movie title or TMDB link<input id="tmdbMovieQuery" type="search" maxlength="200" autocomplete="off" placeholder="e.g. Lilo &amp; Stitch (2002)"></label><button type="button" class="secondary" id="findTMDBMovie">Search TMDB</button></div>
+    <ul class="collection-source-list movie-matches" id="tmdbMovieMatches" aria-label="Movie search results"></ul>
+    <button type="button" class="secondary" id="moreTMDBMovies" hidden>More matches</button><small class="muted" id="tmdbMovieStatus" role="status"></small>
+    <ul class="collection-source-list picked-movies" id="pickedTMDBMovies" aria-label="Movies picked from TMDB"></ul>
+   </div>
+  </details>
   <p id="collectionMemberHint" class="muted" hidden>You can also include handpicked titles from your library.</p>
   <div class="member-tools"><label>Find titles<input id="collectionSearch" type="search" placeholder="Search by title"></label><label>Show<select id="collectionKind"><option value="">Movies and TV shows</option><option value="movie">Movies</option><option value="series">TV shows</option></select></label></div>
   <div id="collectionMembers" role="group" aria-label="Collection members"></div><small id="memberCount" class="muted" aria-live="polite"></small><p id="collectionMessage" class="muted" role="status"></p>

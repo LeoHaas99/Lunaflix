@@ -1,4 +1,5 @@
 import {collectionLinks,sourceKey,linkSummary} from './collection-links.js';
+import {connectMoviePicks} from './collection-picks.js';
 const $=s=>document.querySelector(s);
 
 // Give every member a random place for this visit. Polls, focus changes and typing in search
@@ -19,7 +20,7 @@ const sampler=createShelfSampler();
 export const enterShelf=next=>sampler.enter(next);
 export function cardPictures(titles,artwork,collection,key,visit=sampler){
  const candidates=titles.map(t=>{
-  const a=artwork?.[t.id],poster=a?.poster,still=collection&&a?.backdrop;
+  const a=t.art||artwork?.[t.id],poster=a?.poster,still=collection&&a?.backdrop;
   return {id:t.id,kind:t.kind,src:still||poster,still:!!still,poster};
  }).filter(p=>p.src);
  visit.order(key,candidates);
@@ -70,12 +71,13 @@ function collectionSummary(titles){
 export function paintCollections({collections,groups,artwork,query,esc}){
  const byId=new Map(groups.map(g=>[g.id,g])), q=query.trim().toLocaleLowerCase();
  const entries=collections.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
-  .filter(({c,titles})=>!q||c.name.toLocaleLowerCase().includes(q)||titles.some(g=>g.title.toLocaleLowerCase().includes(q)))
+  .filter(({c,titles})=>!q||c.name.toLocaleLowerCase().includes(q)||titles.some(g=>g.title.toLocaleLowerCase().includes(q))||c.tmdbMovies?.some(f=>f.title.toLocaleLowerCase().includes(q)))
   .sort((a,b)=>a.c.name.localeCompare(b.c.name));
  $('#grid').innerHTML=entries.map(({c,titles})=>{
-  const unavailable=c.members.length-titles.length;
-  const summary=[linkSummary(c),titles.length||!unavailable?collectionSummary(titles):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
-  return shelfCard({collection:true,id:c.id,name:c.name,summary,titles,artwork,esc});
+  const unavailable=c.members.length-titles.length,picks=c.tmdbMovies||[];
+  const summary=[linkSummary(c),titles.length||!unavailable&&!picks.length?collectionSummary(titles):'',picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
+  const previews=!titles.length?picks.filter(f=>f.poster||f.backdrop).map(f=>({id:'tmdb:'+f.tmdbId,kind:'movie',art:f})):[];
+  return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews.length?previews:titles,artwork,esc});
  }).join('');
  $('#empty').hidden=!!entries.length;
  $('#empty').textContent=collections.length?'No collections match this search. Try a collection name or a title.':'Create your first collection to keep movies and TV shows together.';
@@ -85,7 +87,8 @@ export function paintCollections({collections,groups,artwork,query,esc}){
 export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSaved,onDeleted}){
  const dialog=$('#collectionsDialog'),picker=$('#editCollection'),name=$('#collectionName'),search=$('#collectionSearch'),kind=$('#collectionKind'),rows=$('#collectionMembers');
  const type=$('#collectionType'),sourceKind=$('#collectionSourceKind'),query=$('#collectionSourceQuery'),choices=$('#collectionSourceResults'),linkedList=$('#linkedCollectionSources'),sourceStatus=$('#collectionSourceStatus');
- let mode='create',suggested=null,unavailable=[],saving=false,links=[],matches=[],generation=0,nextPage=null,snapshot=new Set();
+ const moviePicks=connectMoviePicks(post,esc);
+ let mode='create',suggested=null,suggestedMovie=null,unavailable=[],saving=false,links=[],matches=[],generation=0,nextPage=null,snapshot=new Set();
  const typeLabel=s=>s.type==='studio'?'Studio':'Actor';
  function drawLinks(){
   linkedList.innerHTML=links.map(s=>`<li><span><strong>${esc(s.name)}</strong><small>${typeLabel(s)} · TMDB ${s.tmdbId}</small></span><button type="button" class="secondary" data-remove-source="${esc(sourceKey(s))}" aria-label="Remove ${esc(s.name)}, ${typeLabel(s)}, TMDB ${s.tmdbId}">Remove</button></li>`).join('');
@@ -155,6 +158,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  }
  function populate(){
   const c=record(),all=groups().slice().sort((a,b)=>a.title.localeCompare(b.title)||a.kind.localeCompare(b.kind)),ids=new Set(all.map(g=>g.id)),selected=new Set(c?.manualMembers||c?.members||[]);
+  moviePicks.reset(c,suggestedMovie);
   links=collectionLinks(c).map(s=>({...s}));type.value=links.length?'linked':'custom';sourceKind.value=links[0]?.type||'studio';snapshot.clear();clearMatches();drawLinks();showMode();
   unavailable=[...selected].filter(id=>!ids.has(id));
   if(suggested)selected.add(suggested);
@@ -168,11 +172,11 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  }
  function open(options={}){
   if(saving)return;
-  mode=options.mode||'create';suggested=options.titleId||null;
+  mode=options.mode||'create';suggested=options.titleId||null;suggestedMovie=options.tmdbMovie||null;
   picker.innerHTML='<option value="">Create a new collection</option>'+data().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   picker.value=options.collectionId||'';$('#collectionChooser').hidden=mode!=='choose';
-  const title=suggested&&groups().find(g=>g.id===suggested);
-  $('#collectionIntro').textContent=title?`“${title.title}” is selected. Choose an existing collection or name a new one.`:'Handpick titles or link actors and production companies from TMDB. Your files stay in place.';
+  const title=suggestedMovie||(suggested&&groups().find(g=>g.id===suggested));
+  $('#collectionIntro').textContent=title?`“${title.title}” is selected. Choose an existing collection or name a new one.`:'Choose titles from your library, pick movies from TMDB, or link actors and studios.';
   populate();dialog.showModal();(mode==='choose'?picker:name).focus({preventScroll:true});
  }
  picker.onchange=populate;search.oninput=kind.onchange=rows.onchange=update;
@@ -184,7 +188,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
    const sources=type.value==='linked'?links.map(({type,tmdbId,name})=>({type,tmdbId,name})):[];
    if(type.value==='linked'&&!sources.length)throw Error('Add at least one actor or studio, or choose Custom for a handpicked collection.');
    $('#collectionMessage').textContent=sources.length?'Saving collection and checking TMDB credits…':'Saving collection…';
-   const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members,sources});
+   const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members,sources,...moviePicks.changes()});
    const context=mode;await load();dialog.close();onSaved(collection,context);toast('Collection saved.');
   }catch(err){$('#collectionMessage').textContent=err.message;}finally{saving=false;btn.disabled=false;}
  };

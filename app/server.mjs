@@ -10,7 +10,7 @@ import {moveMovies} from './moves.mjs';
 import {DirectorReview,DirectorShelfError} from './director-review.mjs';
 import {DirectorFilmography} from './director-filmography.mjs';
 import {CollectionSources,CollectionInputError,sourcesForSave} from './collection-sources.mjs';
-import {collectionLinks} from './public/collection-links.js';
+import {hasCollectionTMDB} from './public/collection-links.js';
 import {HiddenCollectionTitles} from './hidden-titles.mjs';
 import http from 'node:http';
 import {Downloads} from './downloads.mjs';
@@ -310,14 +310,15 @@ const server=http.createServer(async(req,res)=>{
     const {id,media,tmdbId,hidden}=arg;
     const record=get('customCollections',[]).find(c=>c.id===id);
     if(!record)return json(res,404,{error:'Collection no longer exists.'});
-    if(!collectionLinks(record).length)return json(res,400,{error:'Only linked collections have missing titles.'});
+    if(!hasCollectionTMDB(record))return json(res,400,{error:'This collection has no TMDB titles.'});
     try{hiddenTitles.set(viewer().id,id,media,tmdbId,hidden);}
     catch(e){if(e instanceof TypeError)return json(res,400,{error:e.message});throw e;}
     return json(res,200,{id,media,tmdbId,hidden});
    }
    if(url.pathname==='/api/collections/tv-filter')return json(res,410,{error:'Reload Lunaflix to use the shared Collections filters.'});
-   if(url.pathname==='/api/collections/sources'||url.pathname==='/api/collections/filmography'){
+   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/filmography'].includes(url.pathname)){
     try{
+     if(url.pathname.endsWith('/movie-search'))return json(res,200,await collectionSources.searchMovies(arg.query,arg.page,arg.year));
      if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
      const record=get('customCollections',[]).find(c=>c.id===arg.id);
      if(!record)return json(res,404,{error:'Collection no longer exists.'});
@@ -346,13 +347,17 @@ const server=http.createServer(async(req,res)=>{
     for(const id of existing?.members||[])valid.add(id);
     if(!Array.isArray(arg.members)||arg.members.some(id=>typeof id!=='string'||!valid.has(id)))return json(res,400,{error:'Choose movies or whole TV shows from your library.'});
     if(saved.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    let sources;
-    try{sources=sourcesForSave(arg,existing);if(sources.length)await collectionSources.prepare(sources,existing,items);}
+    let sources,tmdbMovies;
+    if(arg.previousTmdbMovieIds!==undefined&&JSON.stringify(arg.previousTmdbMovieIds)!==JSON.stringify((existing?.tmdbMovies||[]).map(f=>f.tmdbId)))return json(res,409,{error:'This collection’s TMDB movies changed. Reopen the editor and try again.'});
+    try{
+     sources=sourcesForSave(arg,existing);tmdbMovies=await collectionSources.picksForSave(arg.tmdbMovieIds,existing);
+     if(sources.length)await collectionSources.prepare(sources,existing,items);
+    }
     catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
     const latest=get('customCollections',[]);
     if(existing&&JSON.stringify(existing)!==JSON.stringify(latest.find(c=>c.id===existing.id)))return json(res,409,{error:'This collection changed while you were editing. Reopen it and try again.'});
     if(latest.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],...(sources.length?{source:sources[0]}:{}),...(sources.length>1?{sources}:{})};
+    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],...(tmdbMovies.length?{tmdbMovies}:{}),...(sources.length?{source:sources[0]}:{}),...(sources.length>1?{sources}:{})};
     put('customCollections',[...latest.filter(c=>c.id!==entry.id),entry]);
     return json(res,200,{collection:collectionSources.describe(entry,items)});
    }
@@ -421,6 +426,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/favorites.js']='favorites.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
+  assets['/collection-picks.js']='collection-picks.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';

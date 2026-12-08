@@ -40,7 +40,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/collection-links.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/collection-links.js','/collection-picks.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
     const png=Buffer.from(await portrait.arrayBuffer());
@@ -158,6 +158,24 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.deepEqual(await hidden(),{[a]:['tv:901']});
       await api('collections/delete',{id:a});assert.deepEqual(await hidden(),{});assert.deepEqual(await hidden(friend),{});
       for(const id of [b,custom])await api('collections/delete',{id});
+    });
+    await t.test('TMDB picks stay in custom collections across legacy saves and restarts; omitted picks are preserved and removals are explicit',async()=>{
+      const api=(route,body)=>fetch(base+'/api/collections/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const name='TMDB pick fixture',id='pick-fixture',film={tmdbId:901,title:'Offline movie',originalTitle:'Offline movie',releaseDate:'2005-03-02',overview:'',poster:null,backdrop:null,feature:true,saved:Date.now()};
+      const write=new DatabaseSync(at('data/library.sqlite')),q=write.prepare('SELECT value FROM kv WHERE key=?').get('customCollections');
+      write.prepare('INSERT OR REPLACE INTO kv VALUES(?,?)').run('customCollections',JSON.stringify([...(q?JSON.parse(q.value):[]),{id,name,members:[],tmdbMovies:[film]}]));write.close();
+      assert.equal((await api('movie-search',{query:' '})).status,400);
+      const create=await(await api('save',{name:'Another pick',members:[],tmdbMovieIds:[901,901]})).json();assert.deepEqual(create.collection.tmdbMovies,[film]);
+      assert.equal((await api('save',{id,name,members:[],tmdbMovieIds:['invalid']})).status,400);
+      const opts={id,showMissing:true,scope:'features'};assert.equal((await(await api('filmography',opts)).json()).movies[0].tmdbId,901);
+      assert.equal((await api('hidden',{id,media:'movie',tmdbId:901,hidden:true})).status,200);
+      assert.deepEqual((await(await api('filmography',opts)).json()).movies,[]);
+      await api('save',{id,name:'Renamed picked movie collection',members:[]});
+      child.kill();await done;await start();({token}=await(await fetch(base+'/api/session')).json());
+      assert.deepEqual((await(await api('filmography',{...opts,showHidden:true})).json()).movies,[film]);
+      assert.equal((await api('save',{id,name,members:[],tmdbMovieIds:[],previousTmdbMovieIds:[777]})).status,409);
+      const removed=await(await api('save',{id,name,members:[],tmdbMovieIds:[],previousTmdbMovieIds:[901]})).json();assert.ok(!removed.collection.tmdbMovies);
+      await api('delete',{id});await api('delete',{id:create.collection.id});
     });
     await t.test('shelf favorites persist per profile, honor collection renames and disappear on deletion',async()=>{
       const api=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
