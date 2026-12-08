@@ -4,28 +4,58 @@ import {continueFor} from './continue.js';
 export const seasonName=n=>n==='other'?'Other episodes':n===0?'Specials':'Season '+n;
 export const seasonBadge=n=>n==='other'?'Other':'S'+n;
 export const seasonId=(show,number)=>'season:'+show+':'+number;
+const seasonOf=f=>Number.isSafeInteger(f.season)&&f.season>=0?f.season:'other';
+const tvId=(g,artwork)=>{
+ const art=g.art||artwork[g.id],id=art?.tmdbId;
+ return art?.media!=='movie'&&Number.isSafeInteger(id)&&id>0?id:null;
+};
 export function seasonShows(list,artwork){
- return [...new Set(list.filter(g=>g.kind==='series').map(g=>(g.art||artwork[g.id])?.tmdbId).filter(id=>Number.isSafeInteger(id)&&id>0))];
+ return [...new Set(list.filter(g=>g.kind==='series').map(g=>tvId(g,artwork)).filter(Boolean))];
 }
-export function collectionSeasonCards(list,artwork,read,{releasedOnly=true,today}={}){
+// A second local folder can hold another season of the same series. Ownership is
+// based on the full library even when a collection or a search shows just one folder.
+export function ownedSeasonIndex(groups,artwork){
+ const result=new Map();
+ for(const g of groups){
+  if(g.kind!=='series'||g.missing)continue;
+  const id=tvId(g,artwork);if(!id)continue;
+  if(!result.has(id))result.set(id,new Set());
+  for(const f of g.files)result.get(id).add(seasonOf(f));
+ }
+ return result;
+}
+export function seasonTypeAllowed(type,scope){
+ if(scope==='all')return true;
+ if(type?.talk)return false;
+ return scope==='noTalk'||['Scripted','Miniseries'].includes(type?.type);
+}
+export function collectionSeasonCards(list,artwork,read,{releasedOnly=true,today,includeMissingSeasons=false,owned=ownedSeasonIndex(list,artwork),allowShow=()=>true}={}){
+ const offered=new Set();
  return list.flatMap(g=>{
   if(g.kind!=='series')return [g];
-  const art=g.art||artwork[g.id]||{},seasons=read(art.tmdbId),dates=new Map((seasons||[]).map(s=>[s.number,validReleaseDate(s.airDate)]));
-  const byNumber=new Map();
+  const art=g.art||artwork[g.id]||{},id=tvId(g,artwork),seasons=id?read(id):null;
+  const dates=new Map((seasons||[]).map(s=>[s.number,validReleaseDate(s.airDate)])),byNumber=new Map();
   if(g.missing){
-   const regular=(seasons||[]).filter(s=>s.number>0);
-   if(!regular.length)return [g]; // Unknown seasons keep the existing show card.
-   for(const s of regular)if(!releasedOnly||(dates.get(s.number)&&dates.get(s.number)<=today))byNumber.set(s.number,[]);
+   if(owned.has(id))return []; // The local series supplies its owned and missing cards.
+   const regular=[...dates].filter(([n])=>n>0);
+   if(!regular.length)return [g];
+   for(const [n,date] of regular)if(!releasedOnly||(date&&date<=today))byNumber.set(n,[]);
   }else{
    for(const f of g.files){
-    const n=Number.isSafeInteger(f.season)&&f.season>=0?f.season:'other';
+    const n=seasonOf(f);
     if(!byNumber.has(n))byNumber.set(n,[]);byNumber.get(n).push(f);
    }
    if(!byNumber.size)return [g];
+   const local=owned.get(id);
+   // Unnumbered files cannot prove which seasons are absent. Keep them playable.
+   if(includeMissingSeasons&&local&&!local.has('other')&&allowShow(id)&&!offered.has(id)){
+    offered.add(id);
+    for(const [n,date] of dates)if(n>0&&date&&date<=today&&!local.has(n))byNumber.set(n,[]);
+   }
   }
   return [...byNumber].map(([season,files])=>{
-   const date=dates.get(season)||null;
-   return {...g,id:seasonId(g.id,season),seriesId:g.id,season,files,art:{...art,releaseDate:date},year:date?.slice(0,4)||''};
+   const date=dates.get(season)||null,missing=!!g.missing||!files.length;
+   return {...g,id:seasonId(g.id,season),seriesId:g.id,season,files,missing,missingFromOwned:missing&&!g.missing,directors:g.directors||[],art:{...art,releaseDate:date},year:date?.slice(0,4)||''};
   });
  });
 }
@@ -42,7 +72,7 @@ export function seasonPlayback(show,files,positions){
  return {here,next:previous&&ids.has(previous.id)&&previous.season!==target.season?target:null};
 }
 
-// Only the open collection can request premieres. The cache survives navigation.
+// Only the active season view can request premieres. All shelves share one cache.
 // A tab leaving a shelf cancels any unfinished batch and the retry timer.
 export function createSeasonLoader(load,changed,now=Date.now){
  const cache=new Map();let active=null;
@@ -58,7 +88,7 @@ export function createSeasonLoader(load,changed,now=Date.now){
     if(active!==s)return;
     for(const id of ids){const row=rows?.[id];
      if(row&&Number.isFinite(row.expires))cache.set(id,{...row,expires:Math.max(now()+1000,row.expires)});
-     else cache.set(id,{seasons:cache.get(id)?.seasons??null,stale:true,expires:now()+60000});
+     else cache.set(id,{...cache.get(id),stale:true,expires:now()+60000});
     }
     s.error='';
    }catch(e){
@@ -68,13 +98,14 @@ export function createSeasonLoader(load,changed,now=Date.now){
      s.timer=setTimeout(()=>{s.timer=null;pump(s);},Math.min(2147483647,e.retryAfterMs));
     }else{
      s.error='Season dates are unavailable. Showing the information already saved.';
-     for(const id of s.wanted)if(!fresh(id))cache.set(id,{seasons:cache.get(id)?.seasons??null,stale:true,expires:now()+60000});
+     for(const id of s.wanted)if(!fresh(id))cache.set(id,{...cache.get(id),stale:true,expires:now()+60000});
     }
    }finally{if(active===s){s.busy=false;changed();pump(s);}}
   })();
  }
  return {
   read:id=>cache.get(id)?.seasons??null,
+  type:id=>cache.get(id)?.tvType??null,
   set(key,ids=[]){
    if(active?.key!==key){if(active){active.controller.abort();clearTimeout(active.timer);}active=key?{key,wanted:[],busy:false,error:'',timer:null,controller:new AbortController()}:null;}
    if(!active)return null;

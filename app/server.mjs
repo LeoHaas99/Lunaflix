@@ -310,18 +310,19 @@ const server=http.createServer(async(req,res)=>{
     const {id,media,tmdbId,hidden}=arg;
     const record=get('customCollections',[]).find(c=>c.id===id);
     if(!record)return json(res,404,{error:'Collection no longer exists.'});
-    if(!hasCollectionTMDB(record))return json(res,400,{error:'This collection has no TMDB titles.'});
+    if(!hasCollectionTMDB(record)&&!(media==='tv'&&collectionSources.seasonIds(record,items).has(tmdbId)))return json(res,400,{error:'This collection has no matching TMDB title.'});
     try{hiddenTitles.set(viewer().id,id,media,tmdbId,hidden);}
     catch(e){if(e instanceof TypeError)return json(res,400,{error:e.message});throw e;}
     return json(res,200,{id,media,tmdbId,hidden});
    }
    if(url.pathname==='/api/collections/tv-filter')return json(res,410,{error:'Reload Lunaflix to use the shared Collections filters.'});
-   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/filmography','/api/collections/seasons'].includes(url.pathname)){
+   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/filmography','/api/collections/seasons','/api/series/seasons'].includes(url.pathname)){
     try{
      if(url.pathname.endsWith('/movie-search'))return json(res,200,await collectionSources.searchMovies(arg.query,arg.page,arg.year));
      if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
-     const record=get('customCollections',[]).find(c=>c.id===arg.id);
-     if(!record)return json(res,404,{error:'Collection no longer exists.'});
+     const librarySeries=url.pathname==='/api/series/seasons';
+     const record=librarySeries?null:get('customCollections',[]).find(c=>c.id===arg.id);
+     if(!librarySeries&&!record)return json(res,404,{error:'Collection no longer exists.'});
      if(arg.showHidden!==undefined&&typeof arg.showHidden!=='boolean')throw new CollectionInputError('Choose a valid Show hidden filter.');
      const p=viewer(),defaults=collectionDiscoveryDefaults(browseDefaults(p).collectionDiscovery);
      if(res.destroyed)return;

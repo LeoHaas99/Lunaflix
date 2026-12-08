@@ -279,11 +279,17 @@ export class CollectionSources {
   }
   return matches;
  }
- async seasonDates(record,files,ids,signal){
-  if(!validSeasonIds(ids))throw new CollectionInputError('Choose up to eight shows in this collection.');
+ seasonIds(record,files){
+  const local=this.localShows(files);
+  if(!record)return new Set(local.values()); // The TV Shows view only knows shows on disk.
   const links=collectionLinks(record),known=new Set(links.flatMap(s=>(this.get(key(s,'tv'),null)?.shows||[]).map(s=>s.tmdbId)));
   const owned=new Set([...record.members,...this.localMatches(links,files)]);
-  for(const [group,tmdbId] of this.localShows(files))if(owned.has(group))known.add(tmdbId);
+  for(const [group,tmdbId] of local)if(owned.has(group))known.add(tmdbId);
+  return known;
+ }
+ async seasonDates(record,files,ids,signal){
+  if(!validSeasonIds(ids))throw new CollectionInputError('Choose up to eight TV shows.');
+  const known=this.seasonIds(record,files);
   const allowed=unique(ids).filter(id=>known.has(id));
   return this.seasons.batch(allowed,async id=>{
    // An owned-credit request may already be downloading these very seasons.

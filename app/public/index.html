@@ -57,21 +57,22 @@
  <div class="panel-fields">
   <label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label>
   <label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
-  <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons"> Show TV seasons separately</label>
+  <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons" aria-controls="missingSeriesSeasonsField"> Show TV seasons separately</label>
+  <label id="missingSeriesSeasonsField" class="missing-filter" hidden><input type="checkbox" id="showMissingSeriesSeasons"> Show missing seasons that have started</label>
   <div class="filter-checks">
    <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
    <label class="missing-filter"><input type="checkbox" id="missingCovers"> Only titles missing a cover</label>
    <div id="collectionDiscoveryFields" hidden>
     <label class="missing-filter"><input type="checkbox" id="missingCollectionMovies" checked> Show titles missing from my library</label>
     <div class="discovery-options" id="collectionDiscoveryOptions">
-     <label>Missing movies to show<select id="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
+     <label id="collectionMovieScopeField">Missing movies to show<select id="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
      <div class="discovery-options" id="collectionTVFields">
      <label class="missing-filter"><input type="checkbox" id="showCollectionTV" aria-controls="collectionTVOptions"> Show missing TV shows</label>
      <label id="collectionTVOptions" hidden>Missing TV shows to include<select id="collectionTVScope"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
-     <small class="muted">Applies to missing shows across all linked collections. Matching shows you own always appear.</small>
+     <small class="muted">With seasons shown separately, this also includes aired seasons missing from shows you own.</small>
      </div>
-     <label class="missing-filter"><input type="checkbox" id="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
-     <small class="muted">Also hides movies and shows without a known release or first air date. Owned titles are unaffected.</small>
+     <label id="collectionReleaseField" class="missing-filter"><input type="checkbox" id="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
+     <small class="muted" id="collectionReleaseHint">Also hides movies and shows without a known release or first air date. Owned titles are unaffected.</small>
      <label class="missing-filter"><input type="checkbox" id="showHiddenTitles" aria-describedby="showHiddenHint"> Show hidden</label>
      <small class="muted" id="showHiddenHint">Include titles you hid in this collection that match your filters. Choose Unhide to bring one back.</small>
     </div>
@@ -113,6 +114,10 @@
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>
     <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
    </div>
+   <div id="defaultSeasonsOptions" class="panel-fields filter-checks" hidden>
+    <label id="defaultSplitSeasonsField" class="missing-filter"><input type="checkbox" name="splitCollectionSeasons"> Show TV seasons separately when sorting oldest first</label>
+    <label id="defaultMissingSeriesSeasonsField" class="missing-filter" hidden><input type="checkbox" name="showMissingSeriesSeasons"> Show missing seasons that have started</label>
+   </div>
    <div id="browseDirectorOption" class="panel-fields filter-checks" hidden>
     <label class="missing-filter"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>
     <label class="missing-filter"><input type="checkbox" name="showMissingDirectorMovies"> Show movies missing from my library</label>
@@ -124,8 +129,7 @@
     </div>
    </div>
    <div id="browseCollectionOption" class="panel-fields filter-checks" hidden>
-    <label id="defaultSplitSeasonsField" class="missing-filter" hidden><input type="checkbox" name="splitCollectionSeasons"> Show TV seasons separately when sorting oldest first</label>
-    <label class="missing-filter"><input type="checkbox" name="showMissingCollectionMovies" checked> Show missing titles in actor and studio collections</label>
+    <label class="missing-filter"><input type="checkbox" name="showMissingCollectionMovies" checked> Show titles missing from my library</label>
     <div class="discovery-options" id="defaultCollectionDiscoveryOptions">
      <label>Missing movies to show<select name="collectionDiscoveryScope"><option value="all">All movie credits</option><option value="features">Feature films</option></select></label>
      <label class="missing-filter"><input type="checkbox" name="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
@@ -133,7 +137,7 @@
     <label class="missing-filter"><input type="checkbox" name="showMissingCollectionTV" aria-describedby="defaultCollectionTVHint"> Show missing TV shows</label>
     <div class="discovery-options">
      <label>Missing TV shows to include<select name="collectionTVScope" aria-describedby="defaultCollectionTVHint"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
-     <small class="muted" id="defaultCollectionTVHint">Used in every linked collection when missing titles are shown. Matching shows you own always appear.</small>
+     <small class="muted" id="defaultCollectionTVHint">Applies across collections. With seasons shown separately, this also includes missing seasons of shows you own.</small>
     </div>
    </div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>

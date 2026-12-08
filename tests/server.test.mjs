@@ -52,6 +52,13 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     let {token}=await(await fetch(base+'/api/session')).json();
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
+    await t.test('TV Shows can request season dates only for shows in its own library',async()=>{
+      const url=base+'/api/series/seasons',headers={Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'};
+      const post=tmdbIds=>fetch(url,{method:'POST',headers,body:JSON.stringify({tmdbIds})});
+      assert.equal((await fetch(url,{method:'POST',body:'{}'})).status,403);
+      for(const bad of [[],[0],['901'],Array(9).fill(901)])assert.equal((await post(bad)).status,400);
+      const result=await post([901,910]);assert.equal(result.status,200);assert.deepEqual(await result.json(),{rows:{}},'cached studio credits alone do not make a TV show local');
+    });
     await t.test('only manually linked collections gain TMDB discovery and keep their identity on later edits',async()=>{
       const post=(route,body)=>fetch(base+'/api/collections/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
       const before=(await(await fetch(base+'/api/library')).json()).customCollections;assert.deepEqual(before,[]);
