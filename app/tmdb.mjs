@@ -8,13 +8,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // All metadata callers (including retries) share one request-start queue. Image CDN traffic is separate.
 export function tmdbPacer(now=Date.now,wait=sleep){
  let queue=Promise.resolve(),next=0,blockedUntil=0;
+ const rateLimitError=()=>Object.assign(Error('TMDB has asked Lunaflix to wait. Please try again later.'),{retryAt:blockedUntil});
  return {
+  rateLimitError,
   start(){
    const turn=queue.then(async()=>{
     for(;;){
      const delay=Math.max(next,blockedUntil)-now();
      if(delay<=0)break;
-     if(blockedUntil-now()>15000)throw Error('TMDB has asked Lunaflix to wait. Please try again later.');
+     if(blockedUntil-now()>15000)throw rateLimitError();
      await wait(delay);
     }
     next=now()+250;
@@ -45,7 +47,7 @@ export class Artwork {
  constructor(data,get,put,items,fetcher=fetch){this.data=data;this.get=get;this.put=put;this.items=items;this.fetch=fetcher;this.pacer=tmdbPacer();this.metadata=get('artwork',{});this.job={running:false,done:0,total:0,error:''};this.secret=null;this.ready=null;fs.mkdirSync(path.join(data,'artwork'),{recursive:true});}
  status(){return {configured:!!this.get('tmdbCredential',null),...this.job,matched:Object.values(this.metadata).filter(m=>m.poster).length,unmatched:Object.values(this.metadata).filter(m=>m.status==='unmatched').length};}
  async credential(){if(!this.secret){const sealed=this.get('tmdbCredential',null);if(!sealed)throw Error('Add your TMDB Read Access Token in Settings.');this.secret=await vault('unprotect',sealed);}return this.secret;}
- async api(route,query={},credential){const key=credential||await this.credential();const url=new URL('https://api.themoviedb.org/3/'+route);for(const [k,v]of Object.entries(query))if(v)url.searchParams.set(k,v);for(let attempt=0;attempt<3;attempt++){await this.pacer.start();let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(20000)});}catch{throw Error('TMDB could not be reached. Check your connection and retry.');}if(response.status===429){this.pacer.backoff(response.headers.get('retry-after'));continue;}if(response.status===401||response.status===403)throw Error('TMDB rejected the token. Copy the API Read Access Token and try again.');if(!response.ok)throw Error('TMDB is temporarily unavailable. Please retry.');return response.json();}throw Error('TMDB is busy. Please retry shortly.');}
+ async api(route,query={},credential){const key=credential||await this.credential();const url=new URL('https://api.themoviedb.org/3/'+route);for(const [k,v]of Object.entries(query))if(v)url.searchParams.set(k,v);for(let attempt=0;attempt<3;attempt++){await this.pacer.start();let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(20000)});}catch{throw Error('TMDB could not be reached. Check your connection and retry.');}if(response.status===429){this.pacer.backoff(response.headers.get('retry-after'));continue;}if(response.status===401||response.status===403)throw Error('TMDB rejected the token. Copy the API Read Access Token and try again.');if(!response.ok)throw Error('TMDB is temporarily unavailable. Please retry.');return response.json();}throw this.pacer.rateLimitError();}
  async saveToken(value){if(this.job.running)throw Error('Wait for the current cover download to finish.');const token=value.trim().replace(/^Bearer\s+/i,'');if(token.length<20||token.length>8000||/\s/.test(token))throw Error('Paste the complete API Read Access Token.');await this.api('configuration',{},token);const encrypted=await vault('protect',token);this.put('tmdbCredential',encrypted);this.secret=token;}
  async removeToken(){if(this.job.running)throw Error('Wait for cover downloads to finish.');this.put('tmdbCredential',null);this.secret=null;}
  async search(groupId,query){const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');const media=item.kind==='movie'?'movie':'tv';let results;const direct=String(query).trim().match(/^(?:https:\/\/(?:www\.)?themoviedb\.org\/(movie|tv)\/)?(\d+)(?:-[^/?#]*)?\/?$/);if(direct){if(direct[1]&&direct[1]!==media)throw Error('Choose a '+media+' match for this title.');results=[await this.api(media+'/'+direct[2])];}else{if(typeof query!=='string'||!query.trim()||query.length>250)throw Error('Enter a title or TMDB link.');results=(await this.api('search/'+media,{query:query.trim(),language:'en-US',include_adult:'false'})).results||[];}return Promise.all(results.slice(0,12).map(async r=>({id:r.id,title:r.title||r.name,year:(r.release_date||r.first_air_date||'').slice(0,4),overview:r.overview||'',poster:await this.image(r.poster_path,'poster',media+'-'+r.id)})));}

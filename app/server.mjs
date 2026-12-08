@@ -310,8 +310,18 @@ const server=http.createServer(async(req,res)=>{
      const record=get('customCollections',[]).find(c=>c.id===arg.id);
      if(!record)return json(res,404,{error:'Collection no longer exists.'});
      const defaults=collectionDiscoveryDefaults(browseDefaults(viewer()).collectionDiscovery);
-     return json(res,200,await collectionSources.shelf(record,()=>items,{showMissing:defaults.showMissing,releasedOnly:defaults.hideUnreleased,scope:defaults.scope,tvFilter:defaults.tv,...arg}));
-    }catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
+     if(res.destroyed)return;
+     const controller=new AbortController(),cancel=()=>controller.abort();
+     res.once('close',cancel);
+     try{
+      const result=await collectionSources.shelf(record,()=>items,{showMissing:defaults.showMissing,releasedOnly:defaults.hideUnreleased,scope:defaults.scope,tvFilter:defaults.tv,...arg},controller.signal);
+      if(!res.destroyed)return json(res,200,result);
+     }finally{res.off('close',cancel);}
+    }catch(e){
+     if(res.destroyed)return;
+     if(e.retryAt){const retryAfterMs=Math.max(1000,e.retryAt-Date.now());res.setHeader('Retry-After',Math.ceil(retryAfterMs/1000));return json(res,429,{error:e.message,retryAfterMs});}
+     return json(res,e instanceof CollectionInputError?400:502,{error:e.message});
+    }
    }
    if(url.pathname==='/api/collections/save') {
     const saved=get('customCollections',[]);

@@ -9,7 +9,7 @@ test('TMDB metadata starts are spaced across concurrent callers and all respect 
  await Promise.all(Array.from({length:6},()=>gate.start().then(()=>stamps.push(t))));
  assert.deepEqual(stamps,[100000,100250,100500,100750,101000,101250]);
  gate.backoff('2');await gate.start();assert.equal(t,103250);
- gate.backoff(new Date(175000).toUTCString());await assert.rejects(gate.start(),/wait/);
+ gate.backoff(new Date(175000).toUTCString());await assert.rejects(gate.start(),e=>/wait/.test(e.message)&&e.retryAt===175000);
  t=175000;await gate.start();assert.equal(t,175000);
 });
 test('manual match persists and automatic retries preserve it',async()=>{const dir=await fs.mkdtemp(path.join(os.tmpdir(),'reel-manual-'));const store={};let calls=0;try{const art=new Artwork(dir,(k,d)=>store[k]??d,(k,v)=>store[k]=v,()=>[{groupId:'g',kind:'movie',title:'Wrong spelling',year:'2021'}],async()=>{calls++;return Response.json({id:438631,title:'Dune',release_date:'2021-09-15',overview:'Matched manually.',poster_path:null,backdrop_path:null});});art.secret='synthetic';await art.select('g',438631);assert.equal(store.artwork.g.manual,true);assert.equal(store.artwork.g.tmdbId,438631);assert.equal(store.artwork.g.releaseDate,'2021-09-15');art.start(true);await art.ready;assert.equal(calls,1);await assert.rejects(()=>art.search('g','https://www.themoviedb.org/tv/123'),/movie match/);await assert.rejects(()=>art.select('g',-1),/Invalid/);await assert.rejects(()=>art.select('unknown',123),/not found/);}finally{await fs.rm(dir,{recursive:true,force:true});}});

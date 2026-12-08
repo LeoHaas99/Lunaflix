@@ -123,6 +123,9 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 #collectionSourceFields small:empty {display:none}
 #collectionMemberHint {margin:0;font-size:var(--meta)}
 #filmographyStatus {color:var(--muted);font-size:var(--meta);margin:.4em 0}
+#filmographyStatus.checking::before{content:"";display:inline-block;width:.8em;height:.8em;box-sizing:border-box;margin-inline-end:.55em;vertical-align:-.05em;border:2px solid var(--line);border-top-color:var(--accent);border-right-color:var(--accent);border-radius:50%;animation:collection-checking .9s linear infinite}
+@keyframes collection-checking{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#filmographyStatus.checking::before{animation:none}}
 #catalogueToolbar .layout-bar {flex-wrap:wrap}
 .filter-checks {display:grid;gap:.28em}
 .filter-checks label.missing-filter {white-space:normal;line-height:1.35;margin:0}

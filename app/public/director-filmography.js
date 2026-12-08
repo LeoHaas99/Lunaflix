@@ -29,9 +29,18 @@ export function createMovieDirectorCredits(load,received,now=Date.now){
  return {known,request:id=>request(id,true),show(id){visible.add(id);pump();},hide:id=>visible.delete(id),clear:()=>visible.clear()};
 }
 
+// Between batches the browser yields to navigation. Aborting the shelf also cancels its fetch.
+function waitForBatch(ms,signal){
+ return new Promise((resolve,reject)=>{
+  signal.throwIfAborted();
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);
+  function stop(){clearTimeout(timer);reject(signal.reason);}
+  signal.addEventListener('abort',stop,{once:true});
+ });
+}
+
 // Keep temporary TMDB results separate from playable groups and playback history.
-// A late response may only redraw the shelf that requested it.
-export function createFilmography(load,redraw,received=()=>{}){
+export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch){
  let active=null,lastLibrary=null,lastTV=false,signature='';
  function footprint(library,includeTV){
   if(lastLibrary!==library||lastTV!==includeTV){
@@ -45,37 +54,64 @@ export function createFilmography(load,redraw,received=()=>{}){
   }
   return signature;
  }
- function request(state,refresh,more=false){
-  state.loading=true;state.refreshing=refresh;state.error='';state.notice='';
-  load(state.shelf,{scope:state.scope,releasedOnly:state.releasedOnly,refresh,...(state.variant?{showMissing:state.showMissing,offset:more?state.nextOffset:0}:{})}).then(result=>{
-   if(active!==state)return;
-   received(state.shelf,result);
-   const byId=more?new Map(state.byId):new Map(),artwork=more?{...state.artwork}:{};
-   for(const [kind,credits] of [['movie',result.movies],['series',result.shows||[]]])for(const art of credits){
-    const id=(kind==='series'?'tmdb-missing:tv:':'tmdb-missing:')+art.tmdbId;
-    byId.set(id,{id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind,missing:true,directors:kind==='movie'&&result.director?[result.director]:[],art});artwork[id]=art;
+ async function request(state,refresh){
+  const {signal}=state.controller,collection=!!state.variant,previous=state.byId,wasReady=state.ready;
+  const byId=new Map(),artwork={},unavailable=new Set();
+  let offset=0,batchSize=12,unverified=0,stale=false;
+  Object.assign(state,{loading:true,refreshing:refresh,error:'',notice:'',progress:null,waiting:false});
+  try{
+   for(;;){
+    signal.throwIfAborted();
+    const start=Date.now();let result;
+    try{
+     result=await load(state.shelf,{scope:state.scope,releasedOnly:state.releasedOnly,refresh:refresh&&offset===0,...(collection?{showMissing:state.showMissing,offset,batchSize}:{})},signal);
+    }catch(e){
+     signal.throwIfAborted();
+     if(!collection||!Number.isFinite(e.retryAfterMs)||e.retryAfterMs<=0)throw e;
+     state.waiting=true;redraw();
+     // JS timers have a signed 32-bit delay limit. Respect even a long Retry-After.
+     let remaining=e.retryAfterMs;
+     while(remaining>0){const ms=Math.min(remaining,2147483647);await wait(ms,signal);remaining-=ms;signal.throwIfAborted();}
+     state.waiting=false;redraw();continue;
+    }
+    signal.throwIfAborted();
+    received(state.shelf,result);
+    for(const [kind,credits] of [['movie',result.movies],['series',result.shows||[]]])for(const art of credits){
+     const id=(kind==='series'?'tmdb-missing:tv:':'tmdb-missing:')+art.tmdbId;
+     byId.set(id,{id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind,missing:true,directors:kind==='movie'&&result.director?[result.director]:[],art});artwork[id]=art;
+    }
+    unverified+=result.unverified||0;stale||=!!result.stale;
+    for(const name of result.unavailableSources||[])unavailable.add(name);
+    const next=collection&&state.showMissing?result.nextOffset:null,more=next!=null;
+    if(more&&(!Number.isSafeInteger(next)||next<=offset))throw Error('TMDB returned an invalid next batch. Refresh to try again.');
+    // Keep existing cards playable/browsable throughout a refresh. Remove obsolete suggestions on completion.
+    const shown=refresh&&more?new Map([...previous,...byId]):byId;
+    Object.assign(state,{ready:true,stale,unavailableSources:[...unavailable],unverified,progress:result.progress||null,truncated:!!result.truncated,checkedAt:result.checkedAt,titles:[...shown.values()],byId:shown,artwork:refresh&&more?{...state.artwork,...artwork}:artwork});
+    if(!more){
+     if(refresh&&!stale&&!unverified){
+      const added=[...byId.keys()].filter(id=>!previous.has(id)).length,noun=state.includeTV?'title':'movie';
+      state.notice=!wasReady?'Credits refreshed.':added?'Found '+added+' new '+noun+(added===1?'.':'s.'):'Up to date. No new '+noun+'s.';
+     }
+     break;
+    }
+    // Cached pages can be read in larger groups. Cold pages get a smaller batch and a longer gap.
+    const fast=Date.now()-start<350;batchSize=fast?48:12;offset=next;
+    redraw();await wait(fast?100:650,signal);
    }
-   if(refresh&&!result.stale&&!result.unverified){
-    const added=[...byId.keys()].filter(id=>!state.byId.has(id)).length;
-    const noun=state.includeTV?'title':'movie';
-    state.notice=!state.ready?'Credits refreshed.':added?'Found '+added+' new '+noun+(added===1?'.':'s.'):'Up to date. No new '+noun+'s.';
-   }
-   Object.assign(state,{ready:true,stale:result.stale,unavailableSources:result.unavailableSources||[],unverified:(more?state.unverified:0)+(result.unverified||0),nextOffset:result.nextOffset??null,truncated:!!result.truncated,checkedAt:result.checkedAt,titles:[...byId.values()],byId,artwork});
-  }).catch(e=>{state.error=e.message||'Could not load TMDB movie credits.';}).finally(()=>{
-   if(active===state){state.loading=false;state.refreshing=false;redraw();}
-  });
+  }catch(e){if(!signal.aborted)state.error=e.message||'Could not load TMDB credits. Refresh to try again.';}
+  finally{if(active===state){state.loading=false;state.refreshing=false;state.waiting=false;redraw();}}
  }
  return {
   open(shelf,library,scope='features',releasedOnly=true,showMissing=true,variant='',includeTV=false){
-   if(!shelf){active=null;return null;}
+   if(!shelf){active?.controller.abort();active=null;return null;}
    const stamp=footprint(library,includeTV),day=releasedOnly?new Date().toDateString():'';
    if(active?.shelf===shelf&&active.variant===variant&&active.includeTV===includeTV&&active.showMissing===showMissing&&active.scope===scope&&active.releasedOnly===releasedOnly&&active.day===day&&active.stamp===stamp)return active;
-   const state=active={shelf,stamp,scope,releasedOnly,day,showMissing,variant,includeTV,ready:false,stale:false,checkedAt:null,titles:[],byId:new Map(),artwork:{}};
+   active?.controller.abort();
+   const state=active={shelf,stamp,scope,releasedOnly,day,showMissing,variant,includeTV,controller:new AbortController(),ready:false,stale:false,checkedAt:null,titles:[],byId:new Map(),artwork:{}};
    request(state,false);
    return state;
   },
   title(id){return active?.byId.get(id);},
-  more(){if(active&&!active.loading&&active.nextOffset!=null){request(active,false,true);redraw();}},
   refresh(){if(active&&!active.loading){request(active,true);redraw();}}
  };
 }

@@ -93,7 +93,7 @@ export function resolveHandpicked(records,files,artwork,links,previous={}){
 }
 export class CollectionSources {
  constructor(get,put,art,filmographies,now=Date.now){
-  Object.assign(this,{get,put,art,filmographies,now});this.pending=new Map();
+  Object.assign(this,{get,put,art,filmographies,now});this.pending=new Map();this.catalogues=new Map();this.studioPages=new Map();
   this.tvTypes=new Map();this.typeRetry=new Map();this.typeWaiters=[];this.activeTypes=0;this.typeBackoff=0;
   this.tvRevision=0;this.ownedSync=null;this.ownedRetry=new Map();this.localCredits=new Map();
  }
@@ -105,12 +105,20 @@ export class CollectionSources {
    type,tmdbId:r.id,name:r.name.trim(),detail:type==='actor'?[r.known_for_department,...(r.known_for||[]).slice(0,3).map(f=>f.title||f.name)].filter(Boolean).join(' · '):r.origin_country||''
   })),nextPage:page<Math.min(result.total_pages,500)?page+1:null};
  }
- async catalogue(source,refresh=false,media='movie'){
-  const tv=media==='tv',k=key(source,media);
-  if(this.pending.has(k))return this.pending.get(k);
+ async catalogue(source,refresh=false,media='movie',signal){
+  signal?.throwIfAborted();
+  const tv=media==='tv',k=key(source,media),shared=this.catalogues.get(k);
+  if(shared){shared.clients.add(signal);const result=await shared.task;signal?.throwIfAborted();return result;}
   const cached=this.get(k,null);
   if(!refresh&&cached&&this.now()-cached.saved<week)return {...cached,stale:false};
-  const task=(async()=>{
+  const flight={clients:new Set([signal])};let pages;
+  // A departing browser may share this studio's page requests with another open shelf.
+  const checkWanted=()=>{
+   if([...flight.clients].some(client=>!client?.aborted))return;
+   if(this.catalogues.get(k)===flight)this.catalogues.delete(k);
+   throw new DOMException('The collection was closed.','AbortError');
+  };
+  flight.task=(async()=>{
    try{
     let rows=[],truncated=false;
     if(source.type==='actor'){
@@ -118,22 +126,36 @@ export class CollectionSources {
      if(!Array.isArray(result?.cast))throw Error('TMDB returned incomplete acting credits. Please retry.');
      rows=result.cast;
     }else{
+     // Resume an interrupted studio search without publishing a partial catalogue.
+     // Only a few unfinished searches are held in memory. Complete lists use the normal disk cache.
+     const saved=this.studioPages.get(k);this.studioPages.delete(k);
+     pages=saved&&saved.until>this.now()?saved.pages:new Map();
      const page=async n=>{
+      if(pages.has(n))return pages.get(n);
       const r=await this.art.api('discover/'+media,{with_companies:String(source.tmdbId),...(tv?{sort_by:'first_air_date.asc',include_null_first_air_dates:'true'}:{sort_by:'primary_release_date.asc'}),language:'en-US',page:n});
       if(r?.page!==n||!Number.isSafeInteger(r.total_pages)||r.total_pages<0||!Array.isArray(r.results))throw Error('TMDB returned an incomplete studio catalogue. Please retry.');
-      return r;
+      pages.set(n,r);return r;
      };
      const first=await page(1);rows=first.results;truncated=first.total_pages>500;
      // A bounded group at a time, in page order. A failed page never replaces the last complete cache.
      for(let n=2,last=Math.min(first.total_pages,500);n<=last;n+=3){
-      const pages=await Promise.all(Array.from({length:Math.min(3,last-n+1)},(_,i)=>page(n+i)));
-      for(const r of pages)rows=rows.concat(r.results);
+      checkWanted();
+      const group=await Promise.allSettled(Array.from({length:Math.min(3,last-n+1)},(_,i)=>page(n+i)));
+      const failure=group.find(p=>p.status==='rejected'&&p.reason?.retryAt)||group.find(p=>p.status==='rejected');
+      if(failure)throw failure.reason;
+      for(const {value} of group)rows=rows.concat(value.results);
      }
     }
     const result={...(tv?{shows:creditSeries(rows)}:{films:creditMovies(rows)}),saved:this.now(),truncated};this.put(k,result);if(tv)this.tvRevision++;return {...result,stale:false};
-   }catch(e){if(cached)return {...cached,stale:true};throw e;}
-  })().finally(()=>this.pending.delete(k));
-  this.pending.set(k,task);return task;
+   }catch(e){
+    if(e.name==='AbortError'||e.retryAt){
+     if(pages?.size){this.studioPages.set(k,{pages,until:Math.max(this.now(),e.retryAt||0)+15*60000});if(this.studioPages.size>4)this.studioPages.delete(this.studioPages.keys().next().value);}
+     throw e;
+    }
+    if(cached)return {...cached,stale:true};throw e;
+   }
+  })().finally(()=>{if(this.catalogues.get(k)===flight)this.catalogues.delete(k);});
+  this.catalogues.set(k,flight);const result=await flight.task;signal?.throwIfAborted();return result;
  }
  // Series type is only available on TMDB's series details endpoint. Share lookups across
  // collections, even when two profiles open different shelves at the same time.
@@ -158,12 +180,13 @@ export class CollectionSources {
     const type=typeof r.type==='string'?r.type.trim():'';
     const info={type,talk:type==='Talk Show'||r.genres?.some(g=>g.id===talkGenre)===true,saved:this.now()};
     this.put(k,info);this.tvTypes.set(id,info);this.typeRetry.delete(id);return true;
-   }catch{this.typeRetry.set(id,this.now()+60000);return false;}
+   }catch(e){if(e.retryAt)throw e;this.typeRetry.set(id,this.now()+60000);return false;}
    finally{const next=this.typeWaiters.shift();if(next)next();else this.activeTypes--;}
   })().finally(()=>this.pending.delete(k));
   this.pending.set(k,task);return task;
  }
- async warmTypes(shows,scope,refresh=false){
+ async warmTypes(shows,scope,refresh=false,signal){
+  signal?.throwIfAborted();
   if(scope==='all'||!shows.length||(!refresh&&this.typeBackoff>this.now()))return;
   const needed=shows.filter(s=>{
    if(s.genreIds?.includes(talkGenre))return false;
@@ -171,6 +194,7 @@ export class CollectionSources {
    return (!info||this.now()-info.saved>=week||refresh&&!info.type&&!info.talk)&&(refresh||!(this.typeRetry.get(s.tmdbId)>this.now()));
   });
   for(let i=0;i<needed.length;i+=3){
+   signal?.throwIfAborted();
    const ok=await Promise.all(needed.slice(i,i+3).map(s=>this.fetchType(s.tmdbId)));
    if(ok.every(v=>!v)){this.typeBackoff=this.now()+60000;break;}
   }
@@ -201,13 +225,15 @@ export class CollectionSources {
   })().finally(()=>this.pending.delete(k));
   this.pending.set(k,task);return task;
  }
- async warmOwned(files){
+ async warmOwned(files,signal){
+  signal?.throwIfAborted();
   const ids=unique(this.localShows(files).values()).filter(id=>{
    const c=this.localInfo(id);return (!c||this.now()-c.saved>=week)&&!(this.ownedRetry.get(id)>this.now());
   });
   if(!ids.length||this.art.status?.().configured===false)return true;
   let ok=true;
   for(let i=0;i<ids.length;i+=2){
+   signal?.throwIfAborted();
    const result=await Promise.all(ids.slice(i,i+2).map(id=>this.fetchLocal(id)));
    if(result.includes(false))ok=false;
    if(result.every(v=>!v))break;
@@ -261,37 +287,45 @@ export class CollectionSources {
   owned.push(...matchSeriesLibrary(shows,files,this.art.metadata).owned,...this.localMatches(links,files));
   return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
- async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0,tvFilter=collectionDiscoveryDefaults().tv}={}){
+ async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0,batchSize=48,tvFilter=collectionDiscoveryDefaults().tv}={},signal){
+  signal?.throwIfAborted();
   const links=collectionLinks(record);
   if(!links.length)throw new CollectionInputError('Open a collection with linked actors or studios first.');
-  if(![showMissing,releasedOnly,refresh].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0)throw new CollectionInputError('Choose valid collection filters.');
+  if(![showMissing,releasedOnly,refresh].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0||!Number.isInteger(batchSize)||batchSize<1||batchSize>48)throw new CollectionInputError('Choose valid collection filters.');
   if(!validCollectionTV(tvFilter))throw new CollectionInputError('Choose a valid filter for missing TV shows.');
   const includeTV=tvFilter.enabled,needTV=includeTV&&showMissing,movies=[],tv=[],unavailableSources=[];let error;
   // Each source's movie and TV credits expire independently and are reused across collections.
   for(const {source,media} of feeds(links,needTV)){
-   try{(media==='tv'?tv:movies).push(await this.catalogue(source,refresh,media));}
-   catch(e){error=e;unavailableSources.push(source.name+(needTV?(media==='tv'?' (TV)':' (movies)'):''));}
+   signal?.throwIfAborted();
+   try{
+    // Continuations use the source lists from the first batch, including when TMDB is offline.
+    const saved=offset?this.get(key(source,media),null):null;
+    if(offset&&!saved)throw Error('Source credits unavailable.');
+    (media==='tv'?tv:movies).push(saved?{...saved,stale:this.now()-saved.saved>=week}:await this.catalogue(source,refresh,media,signal));
+   }catch(e){if(e.name==='AbortError'||e.retryAt)throw e;error=e;unavailableSources.push(source.name+(needTV?(media==='tv'?' (TV)':' (movies)'):''));}
   }
   const lists=[...movies,...tv];if(!lists.length)throw error;
   const checkedAt=Math.min(...lists.map(c=>c.saved)),credits={films:unionCredits(movies,'films'),saved:checkedAt,stale:movies.length>0&&movies.every(c=>c.stale)};
   const matchMovies=()=>this.match(credits.films,readItems());
   let filtered={movies:[],stale:credits.stale,checkedAt,unverified:0};
   if(showMissing&&movies.length&&(offset===0||scope==='features')){
-   try{filtered=await this.filmographies.selectMissing(credits,()=>matchMovies().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?48:Infinity,dateOnly:true});}
-   catch(e){if(!tv.length)throw e;unavailableSources.push('movie details');}
+   try{filtered=await this.filmographies.selectMissing(credits,()=>matchMovies().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?batchSize:Infinity,dateOnly:true,signal});}
+   catch(e){if(e.name==='AbortError'||e.retryAt||!tv.length)throw e;unavailableSources.push('movie details');}
   }
-  const localOK=await this.warmOwned(readItems());
+  const localOK=await this.warmOwned(readItems(),signal);
   const allShows=unionCredits(tv,'shows'),savedShows=needTV?allShows:unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows'),today=localDateKey(this.now()),needsTypes=includeTV&&showMissing&&tvFilter.scope!=='all';
   const matchSeries=()=>matchSeriesLibrary(allShows,readItems(),this.art.metadata);
   const missingShows=includeTV&&showMissing?matchSeries().missing.filter(s=>!releasedOnly||(s.releaseDate&&s.releaseDate<=today)):[];
-  const page=needsTypes?missingShows.slice(offset,offset+48):offset===0?missingShows:[];
-  if(needsTypes)await this.warmTypes(page,tvFilter.scope,refresh);
+  const page=needsTypes?missingShows.slice(offset,offset+batchSize):offset===0?missingShows:[];
+  if(needsTypes)await this.warmTypes(page,tvFilter.scope,refresh,signal);
+  signal?.throwIfAborted();
   const series=needTV?matchSeries():matchSeriesLibrary(savedShows,readItems(),this.art.metadata),stillMissing=new Set(series.missing.map(s=>s.tmdbId));
   const shows=page.filter(s=>stillMissing.has(s.tmdbId)&&this.showAllowed(s,tvFilter.scope));
   const check=needsTypes?page.filter(s=>!this.isTalk(s,this.typeInfo(s.tmdbId))):[];
   const unknown=check.filter(s=>!this.typeInfo(s.tmdbId)?.type).length;
-  const nextTV=needsTypes&&offset+48<missingShows.length?offset+48:null;
+  const nextTV=needsTypes&&offset+batchSize<missingShows.length?offset+batchSize:null;
+  const progress={checked:(filtered.progress?.checked||0)+(needsTypes?Math.min(offset+page.length,missingShows.length):0),total:(filtered.progress?.total||0)+(needsTypes?missingShows.length:0)};
   const staleTypes=check.some(s=>{const t=this.typeInfo(s.tmdbId);return t&&this.now()-t.saved>=week;});
-  return {...filtered,...(includeTV?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),owned:unique([...matchMovies().owned,...series.owned,...this.localMatches(links,readItems())]),unverified:(filtered.unverified||0)+unknown,stale:filtered.stale||!localOK||staleTypes||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
+  return {...filtered,progress,...(includeTV?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),owned:unique([...matchMovies().owned,...series.owned,...this.localMatches(links,readItems())]),unverified:(filtered.unverified||0)+unknown,stale:filtered.stale||!localOK||staleTypes||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
  }
 }

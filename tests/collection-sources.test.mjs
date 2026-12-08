@@ -27,6 +27,7 @@ test('source picker distinguishes namesakes and uses the selected type and TMDB 
  assert.deepEqual(collectionSource({...actor,detail:'not stored'}),actor);assert.equal(collectionSource(null),null);
  await assert.rejects(service.search('studio',' '));await assert.rejects(service.search('director','x'));assert.equal(calls.length,3);
 });
+
 test('actor cast, manual extras, renamed films, current ownership and future dates stay distinct',async()=>{
  const {service,art,calls}=setup(()=>({cast:[row(1,'Owned'),row(2,'English name'),row(3,'Missing'),row(3,'Duplicate'),row(4,'Upcoming','2099-01-01'),row(5,'Undated','')],crew:[row(6,'Only produced')]}));
  const files=[file('renamed','Unrelated new filename'),file('bilingual','Ein Film – English name'),file('show','Series',2010,'series')];
@@ -150,8 +151,8 @@ test('feature classification is requested in batches, with no movie-detail looku
  const files=[file('owned','An alternate name')];art.metadata.owned={tmdbId:1};
  const c=record(actor);
  await service.shelf(c,()=>files,{scope:'features',showMissing:false});assert.equal(calls.length,1);
- const first=await service.shelf(c,()=>files,{scope:'features'});assert.equal(first.nextOffset,48);assert.equal(first.movies.length,47);
- const second=await service.shelf(c,()=>files,{scope:'features',offset:first.nextOffset});assert.equal(second.nextOffset,null);assert.deepEqual(second.movies.map(f=>f.tmdbId),[50,51,52]);
+ const first=await service.shelf(c,()=>files,{scope:'features'});assert.equal(first.nextOffset,48);assert.deepEqual(first.progress,{checked:48,total:51});assert.equal(first.movies.length,47);
+ const second=await service.shelf(c,()=>files,{scope:'features',offset:first.nextOffset});assert.equal(second.nextOffset,null);assert.deepEqual(second.progress,{checked:51,total:51});assert.deepEqual(second.movies.map(f=>f.tmdbId),[50,51,52]);
  assert.ok(!calls.some(([r])=>r==='movie/1'));assert.equal(calls.length,52);
 });
 const seriesRow=(id,name,date='2010-04-05')=>({id,name,original_name:name,first_air_date:date,poster_path:'/show.jpg',overview:'A TV series'});
@@ -244,7 +245,7 @@ test('large mixed shelves check TV details in bounded pages and do not repeat mo
  });
  const c=record(actor),choice={enabled:true,scope:'scripted'};
  const first=await service.shelf(c,()=>[],{tvFilter:choice});
- assert.equal(first.nextOffset,48);assert.equal(first.shows.length,48);assert.equal(first.movies.length,1);assert.equal(calls.filter(([r])=>r.startsWith('tv/')).length,48);
+ assert.equal(first.nextOffset,48);assert.deepEqual(first.progress,{checked:48,total:54});assert.equal(first.shows.length,48);assert.equal(first.movies.length,1);assert.equal(calls.filter(([r])=>r.startsWith('tv/')).length,48);
  const second=await service.shelf(c,()=>[],{offset:first.nextOffset,tvFilter:choice});
  assert.equal(second.nextOffset,null);assert.equal(second.shows.length,6);assert.deepEqual(second.movies,[]);assert.equal(new Set([...first.shows,...second.shows].map(s=>s.tmdbId)).size,54);
 });
@@ -276,21 +277,118 @@ test('series ownership uses TV IDs or unambiguous title and first-air year, one 
  const result=await service.shelf(record(actor),()=>files,{tvFilter:{enabled:true,scope:'all'}});assert.deepEqual(result.owned,['series','renamed']);assert.deepEqual(result.shows.map(s=>s.tmdbId),[2,3,5]);
 });
 test('mixed missing cards keep film and TV IDs distinct, discard old link selections and update after a TV import',async()=>{
- const pending=[],f=createFilmography((id,opts)=>new Promise(ok=>pending.push({opts,ok})),()=>{});
+ const pending=[],f=createFilmography((id,opts)=>new Promise(ok=>pending.push({opts,ok})),()=>{},undefined,async()=>{});
  const lib={profile:{id:'main'},items:[],artwork:{}},result={movies:[{tmdbId:1,title:'Movie'}],shows:[{tmdbId:1,media:'tv',title:'My show',releaseDate:'2001-01-01'}],nextOffset:48};
  const a=f.open('shelf',lib,'features',true,true,'studio:2+tv|actor:1',true);pending[0].ok(result);await tick();assert.equal(a.titles.length,2);
  assert.equal(f.title('tmdb-missing:1').kind,'movie');assert.equal(f.title('tmdb-missing:tv:1').kind,'series');assert.equal(f.title('tmdb-missing:tv:1').year,'2001');
- f.more();pending[1].ok({movies:[{tmdbId:2,title:'Page two'}],shows:[]});await tick();assert.equal(a.titles.length,3);
+ assert.equal(a.loading,true);assert.equal(pending[1].opts.offset,48);pending[1].ok({movies:[{tmdbId:2,title:'Page two'}],shows:[]});await tick();assert.equal(a.titles.length,3);
  f.refresh();const b=f.open('shelf',lib,'features',true,true,'studio:2|actor:1+tv',true);pending[3].ok({movies:[],shows:[]});pending[2].ok(result);await tick();
  assert.equal(b.titles.length,0);assert.equal(f.title('tmdb-missing:tv:1'),undefined);
  f.open('shelf',{...lib,items:[file('new','My show',2001,'series')]},'features',true,true,'studio:2|actor:1+tv',true);assert.equal(pending.length,5);
 });
 test('changing a collection source ignores late results and paging never credits the actor as director',async()=>{
  const pending=[],received=[],library={profile:{id:'p'},artwork:{},items:[]};
- const f=createFilmography((id,options)=>new Promise(done=>pending.push({options,done})),()=>{},(id,res)=>received.push(res.sourceName));
+ const f=createFilmography((id,options)=>new Promise(done=>pending.push({options,done})),()=>{},(id,res)=>received.push(res.sourceName),async()=>{});
  f.open('c',library,'features',true,true,'actor:1');const s=f.open('c',library,'features',true,true,'studio:2');
  const result=(name,id,nextOffset)=>({sourceName:name,movies:[{tmdbId:id,title:'Example',releaseDate:'2020-10-10'}],nextOffset});
  pending[0].done(result('Wrong',3,null));pending[1].done(result('Current',4,48));await tick();
- f.more();assert.equal(pending[2].options.offset,48);pending[2].done(result('Current',5,null));await tick();
+ assert.equal(pending[2].options.offset,48);pending[2].done(result('Current',5,null));await tick();
  assert.deepEqual(received,['Current','Current']);assert.equal(s.titles.length,2);assert.deepEqual(f.title('tmdb-missing:4').directors,[]);assert.equal(f.title('tmdb-missing:3'),undefined);
+});
+
+test('large studio searches resume after a rate limit without repeating successful pages or saving a partial list',async()=>{
+ let busy=true;const retryAt=Date.now()+45000;
+ const {service,calls,store}=setup((r,{page})=>{
+  if(page===3&&busy)throw Object.assign(Error('please wait'),{retryAt});
+  return {page,total_pages:7,results:[row(page)]};
+ });
+ await assert.rejects(service.catalogue(studio),e=>e.retryAt===retryAt);assert.equal(store.size,0);
+ busy=false;assert.deepEqual((await service.catalogue(studio)).films.map(f=>f.tmdbId),[1,2,3,4,5,6,7]);
+ assert.deepEqual(calls.map(([,p])=>p.page),[1,2,3,4,3,5,6,7]);assert.equal(service.studioPages.size,0);
+});
+
+test('a rate-limited batch stays retryable for movie types, show types and source lists',async()=>{
+ for(const blocked of ['person/42/movie_credits','movie/1','tv/1']){
+  let busy=true;const retryAt=Date.now()+45000;
+  const {service,calls}=setup(r=>{
+   if(r===blocked&&busy)throw Object.assign(Error('TMDB requested a pause'),{retryAt});
+   if(r.endsWith('/movie_credits'))return {cast:[row(1)]};
+   if(r.endsWith('/tv_credits'))return {cast:[seriesRow(1,'Series')]};
+   return {id:1,type:'Scripted',genres:[],runtime:90};
+  });
+  const load=()=>service.shelf(record(actor),()=>[],{scope:'features',tvFilter:{enabled:true,scope:'scripted'}});
+  await assert.rejects(load(),e=>e.retryAt===retryAt);busy=false;
+  const page=await load();assert.deepEqual(page.progress,{checked:2,total:2});assert.equal(page.movies.length,1);assert.equal(page.shows.length,1);
+  assert.equal(calls.filter(([r])=>r===blocked).length,2);
+ }
+});
+
+test('collection batches count excluded titles, support mixed media and reuse completed type lookups',async()=>{
+ const {service,calls}=setup(r=>{
+  if(r.endsWith('/movie_credits'))return {cast:[1,2,3,4,5,6].map(i=>row(i))};
+  if(r.endsWith('/tv_credits'))return {cast:[1,2,3,4].map(i=>seriesRow(i,'Show '+i))};
+  const id=+r.split('/')[1];return r.startsWith('tv/')?{id,type:id<3?'Reality':'Scripted'}:{id,runtime:id<3?8:90,genres:[]};
+ });
+ const page=(offset,batchSize)=>service.shelf(record(actor),()=>[],{scope:'features',tvFilter:{enabled:true,scope:'scripted'},offset,batchSize});
+ for(const size of [0,49,'12',1.2])await assert.rejects(page(0,size),/filters/);
+ const first=await page(0,2);assert.deepEqual(first.progress,{checked:4,total:10});assert.deepEqual([first.movies,first.shows],[[],[]]);assert.equal(first.nextOffset,2);
+ const second=await page(first.nextOffset,3);assert.deepEqual(second.progress,{checked:9,total:10});assert.deepEqual(second.movies.map(m=>m.tmdbId),[3,4,5]);assert.deepEqual(second.shows.map(m=>m.tmdbId),[3,4]);
+ const last=await page(second.nextOffset,3);assert.equal(last.nextOffset,null);assert.deepEqual(last.progress,{checked:10,total:10});assert.deepEqual(last.movies.map(m=>m.tmdbId),[6]);
+ const count=calls.length;await page(0,12);assert.equal(calls.length,count);
+});
+
+test('abandoning classification stops new movie and TV detail requests after the in-flight group',async()=>{
+ for(const media of ['movie','tv']){
+  const deferred=[],controller=new AbortController();
+  const {service,calls}=setup(r=>{
+   if(r.endsWith('/movie_credits'))return {cast:media==='movie'?Array.from({length:18},(_,i)=>row(i+1)):[]};
+   if(r.endsWith('/tv_credits'))return {cast:Array.from({length:18},(_,i)=>seriesRow(i+1,'Show '+i))};
+   const id=+r.split('/')[1];return new Promise(resolve=>deferred.push(()=>resolve({id,runtime:90,genres:[],type:'Scripted'})));
+  });
+  const options={scope:'features',tvFilter:{enabled:media==='tv',scope:'scripted'}};
+  const finished=assert.rejects(service.shelf(record(actor),()=>[],options,controller.signal),{name:'AbortError'});
+  await tick();assert.equal(deferred.length,media==='movie'?4:3);const count=calls.length;
+  controller.abort();for(const resolve of deferred)resolve();await finished;await tick();assert.equal(calls.length,count);
+ }
+});
+
+test('studio credit pagination stops for an abandoned shelf and continues for another subscriber',async()=>{
+ for(const shared of [false,true]){
+  let release;const {service,calls,store}=setup((r,{page})=>page===1?new Promise(done=>{release=()=>done({page,total_pages:5,results:[row(1)]});}):{page,total_pages:5,results:[row(page)]});
+  const quit=new AbortController(),first=assert.rejects(service.catalogue(studio,false,'movie',quit.signal),{name:'AbortError'});
+  const second=shared?service.catalogue(studio):null;
+  quit.abort();release();await first;
+  if(shared){assert.equal((await second).films.length,5);assert.equal(calls.length,5);}
+  else{assert.equal(calls.length,1);assert.equal(store.size,0);}
+ }
+});
+
+test('only one batch runs at a time and a Retry-After resumes the same offset, including after an empty batch',async()=>{
+ const pending=[],pauses=[],lib={profile:{id:'p'},items:[],artwork:{}};
+ const f=createFilmography((id,options,signal)=>new Promise((ok,no)=>pending.push({options,signal,ok,no})),()=>{},undefined,(ms,signal)=>new Promise(go=>pauses.push({ms,signal,go})));
+ const open=(show=true)=>f.open('collection',lib,'features',true,show,'studio:1',true);
+ const s=open();open();f.refresh();assert.equal(pending.length,1);
+ pending[0].ok({movies:[],nextOffset:12,progress:{checked:12,total:29}});await tick();
+ assert.equal(s.loading,true);assert.deepEqual(s.progress,{checked:12,total:29});assert.equal(pending.length,1);
+ pauses.shift().go();await tick();assert.equal(pending[1].options.offset,12);
+ pending[1].no(Object.assign(Error('slow down'),{retryAfterMs:45000}));await tick();
+ const backoff=pauses.shift();assert.equal(backoff.ms,45000);assert.equal(s.waiting,true);assert.equal(open(),s);f.refresh();assert.equal(pending.length,2);
+ backoff.go();await tick();assert.equal(pending[2].options.offset,12);
+ pending[2].ok({movies:[{tmdbId:7,title:'A'}],nextOffset:24});await tick();
+ pauses.shift().go();await tick();pending[3].ok({movies:[{tmdbId:7,title:'A'},{tmdbId:9,title:'B'}],progress:{checked:29,total:29}});await tick();
+ assert.deepEqual(s.titles.map(t=>t.title),['A','B']);assert.equal(s.loading,false);assert.equal(s.waiting,false);assert.equal(pauses.length,0);
+ f.refresh();pending[4].ok({movies:[{tmdbId:7,title:'A'}],nextOffset:12});await tick();assert.equal(s.titles.length,2,'old results remain during a refresh');
+ pauses.shift().go();await tick();assert.equal(pending[5].options.refresh,false);
+ pending[5].ok({movies:[{tmdbId:11,title:'C'}]});await tick();assert.equal(s.notice,'Found 1 new title.');assert.deepEqual(s.titles.map(t=>t.title),['A','C']);
+ f.refresh();pending[6].ok({movies:[],nextOffset:12});await tick();const gap=pauses.shift();const off=open(false);
+ assert.ok(gap.signal.aborted);gap.go();await tick();assert.equal(pending.length,8);
+ pending[7].ok({movies:[],nextOffset:12});await tick();assert.equal(pauses.length,0);assert.equal(off.loading,false);
+});
+
+test('a non-advancing cursor or failed continuation stops safely and preserves displayed titles',async()=>{
+ for(const fault of ['cursor','offline']){
+  const lib={profile:{id:'p'},items:[]};let calls=0;
+  const f=createFilmography(async()=>{if(++calls===1)return {movies:[{tmdbId:1,title:'First'}],nextOffset:12};if(fault==='offline')throw Error('Offline');return {movies:[],nextOffset:12};},()=>{},undefined,async()=>{});
+  const state=f.open('s',lib,'features',true,true,'actor:1');await tick();assert.equal(calls,2);assert.equal(state.loading,false);assert.ok(state.error);assert.equal(state.titles.length,1);
+ }
 });

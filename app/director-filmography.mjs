@@ -106,7 +106,8 @@ export class DirectorFilmography {
   const missing=()=>missingFilms(credits.films,readItems(),this.art.metadata,this.get('movieDirectorLinks',{}));
   return {director:person.name,...await this.selectMissing(credits,missing,{scope,refresh,releasedOnly})};
  }
- async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false}){
+ async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false,signal}){
+  signal?.throwIfAborted();
   const today=localDateKey(this.now());
   const all=missing().filter(f=>(!releasedOnly||(f.releaseDate&&f.releaseDate<=today))&&(scope!=='features'||!shortCollection(f)));
   const candidates=all.slice(offset,offset+limit);
@@ -114,20 +115,22 @@ export class DirectorFilmography {
   if(scope==='features'||(releasedOnly&&!dateOnly)){
    // Confirm only unowned candidates, with bounded parallel requests. The same movie's
    // classification can be reused on another shelf. Never cache a failed lookup as a short.
-   let next=0,failures=0,issue=null;
+   let next=0,failures=0,issue=null,throttle=null;
    const worker=async()=>{
-    while(next<candidates.length){
+    while(next<candidates.length&&!throttle){
+     signal?.throwIfAborted();
      const film=candidates[next++];let info;
      if(credits.stale||failures>=4){info=this.get('directorMovieType.'+film.tmdbId,null);if(!info){unverified++;continue;}stale=true;}
      else try{info=await this.movieType(film.tmdbId,refresh);failures=info.stale?failures+1:0;}
-     catch(e){issue=e;failures++;unverified++;continue;}
+     catch(e){if(e.retryAt&&Number.isFinite(limit)){throttle=e;return;}issue=e;failures++;unverified++;continue;}
      stale=stale||info.stale===true;checkedAt=Math.min(checkedAt,info.saved);
      if((scope!=='features'||info.feature)&&(!releasedOnly||info.released!==false))accepted.add(film.tmdbId);
     }
    };
    await Promise.all(Array.from({length:Math.min(4,candidates.length)},worker));
+   if(throttle)throw throttle;
    if(issue&&unverified===candidates.length)throw issue;
   }else for(const f of candidates)accepted.add(f.tmdbId);
-  return {stale,checkedAt,unverified,...(Number.isFinite(limit)?{nextOffset:offset+candidates.length<all.length?offset+candidates.length:null}:{}),movies:missing().filter(f=>accepted.has(f.tmdbId))};
+  return {stale,checkedAt,unverified,...(Number.isFinite(limit)?{nextOffset:offset+candidates.length<all.length?offset+candidates.length:null,progress:{checked:Math.min(all.length,offset+candidates.length),total:all.length}}:{}),movies:missing().filter(f=>accepted.has(f.tmdbId))};
  }
 }
