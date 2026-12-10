@@ -41,7 +41,7 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc}){
  const type=collection?'collection':'director',key=collection?'data-collection-id':'data-folder';
  return `<button type="button" class="folder-card${collection?' collection-card':''}" ${key}="${esc(id)}" aria-label="Open ${type?type+' ':''}${esc(name)}, ${esc(summary)}">
   <span class="shelf-art" data-art="${treatment}" data-count="${pictures.length}" style="--shelf-hue:${tones[seed%tones.length]}" aria-hidden="true">
-   <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'folder'}"></use></svg></span>
+   <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span>
   </span><h3 class="shelf-name" title="${esc(name)}">${esc(name)}</h3><p class="shelf-count">${esc(summary)}</p>
  </button>`;
 }

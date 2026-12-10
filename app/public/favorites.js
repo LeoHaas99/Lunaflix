@@ -51,7 +51,7 @@ export function connectFavorites({save,open,toast}){
     const button=document.createElement('button');button.type='button';button.dataset.favoriteAction='open';button.className='favorite-link';
     const label='Open '+entry.type+' '+name;button.title=target?label:name+' is currently unavailable';button.setAttribute('aria-label',button.title);button.setAttribute('aria-disabled',String(!target));
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');
-    svg.setAttribute('class','icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href','/icons.svg#'+(entry.type==='director'?'folder':'library'));svg.append(use);
+    svg.setAttribute('class','icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href','/icons.svg#'+(entry.type==='director'?'director':'library'));svg.append(use);
     const text=document.createElement('span');text.textContent=name;button.append(svg,text);
     const remove=document.createElement('button');remove.type='button';remove.className='favorite-remove';remove.dataset.favoriteAction='remove';remove.textContent='×';
     remove.title='Remove '+name+' from favorites';remove.setAttribute('aria-label',remove.title);
