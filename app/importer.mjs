@@ -13,22 +13,32 @@ export function component(value){
  return value;
 }
 const safeTitle=s=>s.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'');
-export function guess(name,kind){
+export function episodeCode(stem,relativePath=''){
+ const match=stem.match(/(?<![\p{L}\p{N}])S(\d{1,2})E(\d{1,3})(E\d{1,3})?(?![\p{L}\p{N}])/iu)
+  ||stem.match(/(?<![\p{L}\p{N}])(\d{1,2})x(\d{2})(?![\p{L}\p{N}])/iu);
+ if(match)return {season:match[1],episode:match[2],extra:match[3],index:match.index,end:match.index+match[0].length};
+ const folders=relativePath.split(/[\\/]/).slice(0,-1);
+ const season=folders.at(-1)?.match(/^Season[ ._-]+(\d{1,2})$/i);
+ const labeled=season&&stem.match(/(?<![\p{L}\p{N}])(?:Episode[ ._-]+|Ep[ ._-]*)(\d{1,3})(?![\p{L}\p{N}])/iu);
+ if(labeled)return {season:season[1],episode:labeled[1],index:labeled.index,end:labeled.index+labeled[0].length,show:folders.at(-2)};
+ return null;
+}
+export function guess(name,kind,relativePath){
  if(!video.test(name))throw Error('Select MKV, MP4, AVI, M4V, MOV or WMV files.');
  const extension=path.extname(name).toLowerCase();
  const stem=path.basename(name,path.extname(name));
  const year=stem.match(/\b((?:19|20)\d{2})\b/)?.[1]||'';
- const episode=stem.match(/\bS(\d{1,2})E(\d{1,3})(E\d{1,3})?/i)||stem.match(/\b(\d{1,2})x(\d{2})\b/i);
- const episodeTitle=kind==='series'&&episode?safeTitle(stem.slice(episode.index+episode[0].length).replace(/[._]/g,' ').replace(/^[-\s]+/,'').replace(/\s*\[?\b(?:2160p|1080[pi]|720p|480p|WEB|BluRay|BDRip|DVDRip|HEVC|HDTV|REPACK|PROPER|x26[45]|H\s?26[45]|AAC|DDP|AC3)\b.*$/i,'').replace(/\s*\[[^\]]*\]\s*$/,'').replace(/[-\s]+$/,'')):'';
+ const episode=kind==='series'?episodeCode(stem,relativePath):null;
+ const episodeTitle=episode?safeTitle(stem.slice(episode.end).replace(/[._]/g,' ').replace(/^[-\s]+/,'').replace(/\s*\[?\b(?:2160p|1080[pi]|720p|480p|WEB|BluRay|BDRip|DVDRip|HEVC|HDTV|REPACK|PROPER|x26[45]|H\s?26[45]|AAC|DDP|AC3)\b.*$/i,'').replace(/\s*\[[^\]]*\]\s*$/,'').replace(/[-\s]+$/,'')):'';
  const dated=/^\(\d{4}\)\s*/.test(stem);
- let title=stem.replace(/^\(\d{4}\)\s*/,'');
- if(!dated&&year)title=title.slice(0,title.indexOf(year));
- title=title.split(/\bS\d{1,2}E\d|\b\d{1,2}x\d{2}\b|\b(?:2160p|1080p|720p|480p|BluRay|WEB[- .]?DL|WEBRip|HDTV|HEVC|x26[45])\b/i)[0];
- title=safeTitle(title.replace(/[._]/g,' ').replace(/[\s(\[-]+$/,''))||'Untitled';
- return {title,year,extension,episodeTitle,episode:kind==='series'&&episode?`S${episode[1].padStart(2,'0')}E${episode[2].padStart(2,'0')}${episode[3]?.toUpperCase()||''}`:''};
+ let title=(episode?stem.slice(0,episode.index):stem).replace(/^\(\d{4}\)\s*/,'');
+ if(!dated&&year&&title.includes(year))title=title.slice(0,title.indexOf(year));
+ title=title.split(/\b(?:2160p|1080p|720p|480p|BluRay|WEB[- .]?DL|WEBRip|HDTV|HEVC|x26[45])\b/i)[0];
+ title=safeTitle((title||episode?.show||'').replace(/[._]/g,' ').replace(/[\s(\[-]+$/,''))||'Untitled';
+ return {title,year,extension,episodeTitle,episode:episode?`S${episode.season.padStart(2,'0')}E${episode.episode.padStart(2,'0')}${episode.extra?.toUpperCase()||''}`:''};
 }
-export async function suggest(name,kind,art,readDirectors){
- const result=guess(name,kind);let note='Suggested from filename — review before copying.';
+export async function suggest(name,kind,art,readDirectors,relativePath){
+ const result=guess(name,kind,relativePath);let note='Suggested from filename — review before copying.';
  let tmdbId=null,directors=[],directorNote='Connect TMDB in Settings for director suggestions.';
  if(art.status().configured){try{
   const media=kind==='movie'?'movie':'tv';

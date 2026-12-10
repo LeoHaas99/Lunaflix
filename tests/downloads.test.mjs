@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Downloads,verifiedTransfer,duplicateCandidates} from '../app/downloads.mjs';
+import {guess} from '../app/importer.mjs';
 import {parseFile} from '../app/library.mjs';
 async function fixture(fn){const root=await fs.mkdtemp(path.join(os.tmpdir(),'lunaflix-downloads-'));try{const downloads=path.join(root,'Downloads'),hdd=path.join(root,'HDD');await fs.mkdir(downloads);await fs.mkdir(hdd);await fn(downloads,hdd);}finally{await fs.rm(root,{recursive:true,force:true});}}
 test('verified video and subtitle transfers delete only their emptied ancestor folders',()=>fixture(async(downloads,hdd)=>{
@@ -26,4 +27,23 @@ test('scan lists only present files and duplicates distinguish remakes and episo
  const show={id:'ep',kind:'series',title:'Test Show',season:1,episode:2,path:'ep.mkv'};
  assert.equal(duplicateCandidates('Test.Show.S01E02.mkv',[show]).length,1);assert.equal(duplicateCandidates('Test.Show.S01E03.mkv',[show]).length,0);
  const parsed=parseFile(path.join(hdd,'(2016) Arrival [Version 2].mkv'),hdd,'movie',99);assert.equal(parsed.title,'Arrival');assert.equal(parsed.edition,'[Version 2]');
+}));
+test('scan skips marked qBittorrent media until completion and separates episode filenames',()=>fixture(async downloads=>{
+ const names=['Film.2024.mkv','Show_S02E03_Title.mkv','Other.Show.2x04.mkv','TitleS01E02.mkv','Another.mkv.!qB','Another.en.srt.!QB'];
+ await Promise.all(names.map(name=>fs.writeFile(path.join(downloads,name),'data')));
+ const season=path.join(downloads,'Test Show','Season 02');
+ await fs.mkdir(season,{recursive:true});
+ await fs.writeFile(path.join(season,'Episode 05 - The Return.mkv'),'data');
+ await fs.writeFile(path.join(season,'Bonus Film.2024.mkv'),'data');
+ const scanner=new Downloads(downloads);
+ const first=await scanner.scan([]);
+ assert.deepEqual(first.files.filter(f=>f.kind==='movie').map(f=>f.name).sort(),['Bonus Film.2024.mkv','Film.2024.mkv','TitleS01E02.mkv']);
+ assert.deepEqual(first.files.filter(f=>f.kind==='series').map(f=>f.name).sort(),['Episode 05 - The Return.mkv','Other.Show.2x04.mkv','Show_S02E03_Title.mkv']);
+ const episode=first.files.find(f=>f.name.startsWith('Episode'));
+ assert.deepEqual(guess(episode.name,'series',episode.webkitRelativePath),{title:'Test Show',year:'',extension:'.mkv',episodeTitle:'The Return',episode:'S02E05'});
+ assert.deepEqual(first.warnings,['Skipped 2 unfinished qBittorrent media files.']);
+ await fs.rename(path.join(downloads,'Another.mkv.!qB'),path.join(downloads,'Another.mkv'));
+ const second=await scanner.scan([]);
+ assert.ok(second.files.some(f=>f.name==='Another.mkv'&&f.kind==='movie'));
+ assert.deepEqual(second.warnings,['Skipped 1 unfinished qBittorrent media file.']);
 }));

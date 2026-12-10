@@ -427,7 +427,7 @@ const server=http.createServer(async(req,res)=>{
     if(!['movie','series'].includes(arg.kind)||typeof arg.name!=='string'||arg.name.length>255)throw Error('Invalid file selection.');
     const source=downloads.entries.get(arg.sourceId);
     if(arg.sourceId&&(!source||path.basename(source.path)!==arg.name))throw Error('Scan Downloads again before reviewing this file.');
-    const suggestion=await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors);
+    const suggestion=await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors,source?path.relative(source.root,source.path):undefined);
     if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
     return json(res,200,suggestion);
    }

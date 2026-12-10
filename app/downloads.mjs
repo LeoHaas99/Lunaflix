@@ -5,15 +5,15 @@ import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
-import {guess,receive} from './importer.mjs';
+import {episodeCode,guess,receive} from './importer.mjs';
 import {isVideo,isSubtitle} from './public/subtitles.js';
 const normalize=s=>s.toLowerCase().replace(/\b(?:extended|edition|directors? cut|the final cut|dc|remastered|version \d+)\b/g,'').replace(/[^a-z0-9]/g,'');
-export function duplicateCandidates(name,items){
- const ep=name.match(/s(\d{1,2})e(\d{1,3})/i)||name.match(/\b(\d{1,2})x(\d{2})\b/i),kind=ep?'series':'movie';
- const info=guess(name,kind),title=normalize(info.title);
+export function duplicateCandidates(name,items,relativePath,kind=episodeCode(path.parse(name).name,relativePath)?'series':'movie'){
+ const info=guess(name,kind,relativePath),title=normalize(info.title);
+ const ep=episodeCode(info.episode);
  return items.filter(i=>{
   if(i.kind!==kind||kind==='movie'&&info.year&&i.year&&String(i.year)!==info.year)return false;
-  if(ep&&(Number(i.season)!==+ep[1]||Number(i.episode)!==+ep[2]))return false;
+  if(ep&&(Number(i.season)!==+ep.season||Number(i.episode)!==+ep.episode))return false;
   const other=normalize(i.title);if(title===other)return true;
   if(Math.min(title.length,other.length)<7)return false;
   const grams=s=>new Set(Array.from({length:s.length-1},(_,j)=>s.slice(j,j+2))),a=grams(title),b=grams(other);
@@ -76,22 +76,31 @@ export class Downloads{
   return fs.realpath(folder);
  }
  async scan(items){
-  const root=await this.root(),files=[],warnings=[];let count=0;
+  const root=await this.root(),files=[],warnings=[];let count=0,unfinished=0;
   const walk=async(dir,depth=0)=>{
    if(depth>30||++count>30000)throw Error('Downloads is too large to scan in one pass.');
    let entries;try{entries=await fs.readdir(dir,{withFileTypes:true});}catch(e){if(e.code!=='ENOENT')warnings.push('Could not read '+path.relative(root,dir));return;}
    for(const entry of entries){if(entry.isSymbolicLink())continue;const file=path.join(dir,entry.name);
     if(entry.isDirectory())await walk(file,depth+1);
-    else if(entry.isFile()&&(isVideo(file)||isSubtitle(file))){
+    else if(entry.isFile()){
+     // qBittorrent removes this suffix after the file finishes.
+     const finalName=entry.name.replace(/\.!qB$/i,'');
+     if(!isVideo(finalName)&&!isSubtitle(finalName))continue;
+     if(finalName!==entry.name){unfinished++;continue;}
      let st;try{st=await fs.stat(file);}catch(e){if(e.code==='ENOENT')continue;throw e;}if(!st.size)continue;
      const sourceId=createHash('sha256').update(file+':'+st.size+':'+st.mtimeMs).digest('hex').slice(0,24);
-     const duplicates=isVideo(file)?duplicateCandidates(entry.name,items):[];
+     const relativePath=path.relative(root,file).replaceAll('\\','/');
+     const video=isVideo(file),kind=video&&episodeCode(path.parse(entry.name).name,relativePath)?'series':'movie';
+     const duplicates=video?duplicateCandidates(entry.name,items,relativePath,kind):[];
+     const movieDuplicates=kind==='series'?duplicateCandidates(entry.name,items,relativePath,'movie'):[];
      // Keep a reviewed film match when an unchanged download is scanned from another window.
-     this.entries.set(sourceId,Object.assign(this.entries.get(sourceId)||{},{path:file,root,st,duplicates}));
-     files.push({sourceId,name:entry.name,size:st.size,webkitRelativePath:path.relative(root,file).replaceAll('\\','/'),duplicates,kind:/s\d{1,2}e\d|\b\d{1,2}x\d{2}\b/i.test(entry.name)?'series':'movie'});
+     this.entries.set(sourceId,Object.assign(this.entries.get(sourceId)||{},{path:file,root,st,duplicates:[...duplicates,...movieDuplicates]}));
+     files.push({sourceId,name:entry.name,size:st.size,webkitRelativePath:relativePath,duplicates,movieDuplicates,kind});
      if(files.length>3000)throw Error('More than 3000 media files in Downloads. Please reduce the scan size.');
     }
    }
-  };await walk(root);return {path:root,files,warnings};
+  };await walk(root);
+  if(unfinished)warnings.push(`Skipped ${unfinished} unfinished qBittorrent media ${unfinished===1?'file':'files'}.`);
+  return {path:root,files,warnings};
  }
 }

@@ -913,10 +913,15 @@ $('#importRows').addEventListener('input',updateSubtitleNames);
 $('#importRows').addEventListener('change',updateSubtitleNames);
 
 
-let downloadFiles=[],downloadBusy=false,downloadChoices=new Map(),manualSubtitles=new Set();
+let downloadFiles=[],downloadWarnings=[],downloadBusy=false,downloadChoices=new Map(),manualSubtitles=new Set();
+function visibleDownloadVideos(){
+ const kind=$('#downloadsKind').value,showEpisodes=kind==='movie'&&$('#downloadsShowEpisodes').checked;
+ return downloadFiles.filter(f=>isVideo(f.name)&&(f.kind===kind||showEpisodes))
+  .map(f=>f.kind===kind?f:{...f,kind,duplicates:f.movieDuplicates});
+}
 function downloadGroups(){
  const entries=new Map();
- for(const f of downloadFiles.filter(f=>isVideo(f.name)&&f.kind===$('#downloadsKind').value)){
+ for(const f of visibleDownloadVideos()){
   const path=(f.webkitRelativePath||f.name).replaceAll('\\','/'),folder=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
   const key=f.kind==='series'&&folder?'folder:'+folder.toLowerCase():'file:'+f.sourceId;
   if(!entries.has(key))entries.set(key,{name:f.kind==='series'&&folder?folder:f.name,files:[]});
@@ -932,6 +937,7 @@ function toggleDownloadGroup(index){
  renderDownloads();
 }
 function renderDownloads(){
+ $('#downloadsShowEpisodesLabel').hidden=$('#downloadsKind').value!=='movie';
  const entries=downloadGroups(),videos=entries.flatMap(g=>g.files),multi=$('#downloadsMulti').checked;
  for(const f of videos)if(!downloadChoices.has(f.sourceId))downloadChoices.set(f.sourceId,{action:'skip',replaceId:f.duplicates?.[0]?.id});
  $('#sourceEntries').innerHTML=entries.map((g,index)=>{
@@ -949,16 +955,21 @@ function renderDownloads(){
  const selected=videos.filter(f=>downloadChoices.get(f.sourceId).action!=='skip').length,pending=videos.some(f=>downloadChoices.get(f.sourceId).action==='pending');
  const next=multi?($('#downloadsKind').value==='movie'?'Choose a destination for each film on the next screen.':'Selected episodes share one series destination.'):'Click a title or episode folder to select it.';
  $('#sourceMessage').textContent=videos.length?`${videos.length} videos · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':next}`:'No video files found for this category.';
+ if(downloadWarnings.length)$('#sourceMessage').textContent+=' '+downloadWarnings.join(' · ');
  $('#sourceConfirm').disabled=!selected||pending;
 }
 async function scanDownloads(){
  if(downloadBusy)return;downloadBusy=true;$('#sourceConfirm').disabled=true;$('#scanDownloads').disabled=true;$('#sourceMessage').textContent='Scanning Downloads and subfolders…';
- downloadFiles=[];$('#sourceEntries').replaceChildren();
- try{const data=await post('import/downloads');downloadFiles=data.files;downloadChoices.clear();manualSubtitles.clear();$('#downloadsPath').textContent=data.path;renderDownloads();if(data.warnings.length)$('#sourceMessage').textContent+=' '+data.warnings.join(' · ');}
+ downloadFiles=[];downloadWarnings=[];$('#sourceEntries').replaceChildren();
+ try{const data=await post('import/downloads');downloadFiles=data.files;downloadWarnings=data.warnings;downloadChoices.clear();manualSubtitles.clear();$('#downloadsPath').textContent=data.path;renderDownloads();}
  catch(e){$('#sourceMessage').textContent='Could not scan Downloads. '+e.message;}finally{downloadBusy=false;$('#scanDownloads').disabled=false;}
 }
-function openDownloads(){if(importSubmitting)return;importGeneration++;if(importDialog.open)importDialog.close();$('#downloadsMulti').checked=false;$('#downloadsKind').value=$('#importKind').value;$('#sourceDialog').showModal();scanDownloads();}
+function openDownloads(){if(importSubmitting)return;importGeneration++;if(importDialog.open)importDialog.close();$('#downloadsMulti').checked=false;$('#downloadsShowEpisodes').checked=false;$('#downloadsKind').value=$('#importKind').value;$('#downloadsShowEpisodesLabel').hidden=$('#downloadsKind').value!=='movie';$('#sourceDialog').showModal();scanDownloads();}
 $('#chooseImportSources').onclick=openDownloads;$('#scanDownloads').onclick=scanDownloads;$('#downloadsKind').onchange=()=>{downloadChoices.clear();manualSubtitles.clear();renderDownloads();};
+$('#downloadsShowEpisodes').onchange=()=>{
+ for(const f of downloadFiles)if(f.kind==='series')downloadChoices.delete(f.sourceId);
+ renderDownloads();
+};
 $('#downloadsMulti').onchange=()=>{
  if(!$('#downloadsMulti').checked){let kept=false;for(const group of downloadGroups()){if(!group.files.some(f=>downloadChoices.get(f.sourceId)?.action!=='skip'))continue;if(kept)for(const f of group.files)downloadChoices.get(f.sourceId).action='skip';else kept=true;}}
  renderDownloads();
@@ -979,7 +990,7 @@ $('#sourceEntries').onchange=e=>{
 $('#sourceConfirm').onclick=async()=>{
  if(downloadBusy||$('#sourceConfirm').disabled)return;
  const kind=$('#downloadsKind').value;
- const videos=downloadFiles.filter(f=>isVideo(f.name)&&f.kind===kind&&['add','replace','second'].includes(downloadChoices.get(f.sourceId)?.action)).map(f=>({...f,...downloadChoices.get(f.sourceId)}));
+ const videos=visibleDownloadVideos().filter(f=>['add','replace','second'].includes(downloadChoices.get(f.sourceId)?.action)).map(f=>({...f,...downloadChoices.get(f.sourceId)}));
  if(!videos.length){$('#sourceMessage').textContent='Choose at least one video to import.';return;}
  const allVideos=downloadFiles.filter(f=>isVideo(f.name));
  const subtitles=downloadFiles.filter(f=>isSubtitle(f.name)).filter(f=>{const pair=pairSubtitle(f.name,allVideos.map(v=>v.name),f.webkitRelativePath);return manualSubtitles.has(f.sourceId)||pair.index>=0&&videos.some(v=>v.sourceId===allVideos[pair.index].sourceId);});
