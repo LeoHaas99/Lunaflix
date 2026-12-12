@@ -15,7 +15,7 @@
  <div class="rail-bottom">
   <section class="letterboxd-links"><button type="button" id="letterboxdToggle" aria-label="Letterboxd shortcuts" aria-expanded="false" aria-controls="letterboxdLinks"><i class="lb-mark" aria-hidden="true"><i></i><i></i><i></i></i><span>Letterboxd</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button><div id="letterboxdLinks" hidden><a href="https://letterboxd.com/films/" target="_blank" rel="noopener noreferrer">Browse films ↗</a><a data-letterboxd-profile hidden target="_blank" rel="noopener noreferrer">My profile ↗</a></div></section>
   <button id="settings" aria-label="Settings" title="Settings" class="rail-settings"><svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"></use></svg><span>Settings</span></button>
-  <div class="side-bottom"><div id="drive">Checking library</div><div id="driveStorage" aria-live="polite"></div></div>
+  <button type="button" id="closeApp" aria-label="Close Lunaflix" title="Close Lunaflix" class="rail-settings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v10M6 5.5a9 9 0 1 0 12 0"/></svg><span>Close Lunaflix</span></button>
  </div>
 </aside>
 <main data-section="home">
@@ -103,6 +103,10 @@
   <p id="viewerMessage" role="status" class="editor-status"></p><div class="editor-actions"><button id="viewerSave" class="primary">Create profile</button><button id="viewerCancel" type="button" class="secondary">Cancel</button></div>
  </form></dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><button class="close" aria-label="Close settings">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div><h2 id="settingsTitle">Settings</h2>
+ <section class="app-status" aria-label="Library storage">
+  <div id="drive">Checking library</div>
+  <div id="driveStorage" aria-live="polite"></div>
+ </section>
  <section class="display-settings" aria-labelledby="browseDefaultsHeading">
   <h3 id="browseDefaultsHeading">Browsing defaults</h3>
   <p class="muted">Choose a view to edit its defaults for this profile. You can switch views before saving.</p>

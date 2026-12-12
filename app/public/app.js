@@ -56,7 +56,7 @@ async function load(){
  // A scan or focus refresh that started before a star click may still be in flight.
  if(revision!==favoriteRevision&&library?.profile.id===next.profile.id)next.favorites=library.favorites;
  if(hiddenAtStart!==hiddenRevision&&library?.profile.id===next.profile.id)next.hiddenCollectionTitles=library.hiddenCollectionTitles;
- library=next;for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);appearance.load(library.appearance);groups=groupLibrary(library.items,library.directorLinks,library.movieDirectors);ownedSeasons=ownedSeasonIndex(groups,library.artwork||{});localSeriesIds=new Set(groups.filter(g=>g.kind==='series').map(g=>g.id));shelfCounts=directorCounts(groups,library.artwork);favoriteTargets=favoriteCatalog(shelfCounts.keys(),library.movieDirectors,library.customCollections);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();refreshStorage();if(library.scanning)setTimeout(load,1000);}
+ library=next;for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);appearance.load(library.appearance);groups=groupLibrary(library.items,library.directorLinks,library.movieDirectors);ownedSeasons=ownedSeasonIndex(groups,library.artwork||{});localSeriesIds=new Set(groups.filter(g=>g.kind==='series').map(g=>g.id));shelfCounts=directorCounts(groups,library.artwork);favoriteTargets=favoriteCatalog(shelfCounts.keys(),library.movieDirectors,library.customCollections);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();if(library.scanning)setTimeout(load,1000);}
 function collections(preferred){
  const field=$('#collection'), saved=preferred??field.value;
  const names=(view==='movie'?[...shelfCounts.keys()].filter(name=>visibleDirector(name)||(movieLayout==='folders'&&name===saved)):[...new Set(groups.filter(g=>g.kind===view).flatMap(g=>g.collections))]).sort((a,b)=>a.localeCompare(b));
@@ -518,7 +518,11 @@ document.addEventListener('click',async e=>{try{const card=e.target.closest('.ca
 for(const id of ['search','collection','missingCovers','missingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','missingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showCollectionTV','collectionTVScope','showHiddenTitles','splitCollectionSeasons','sort'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
 $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='movie'):filtered();const list=pool.filter(g=>!watched(g));const choices=list.length?list:pool;if(choices.length)detail(choices[Math.floor(Math.random()*choices.length)].id);else toast('No titles match your filters.');};
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
-$('#settings').onclick=()=>{browse.open();appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
+$('#closeApp').onclick=()=>{
+ window.close();
+ setTimeout(()=>{toast('Your browser blocked closing this window. Close this tab manually.');},500);
+};
+$('#settings').onclick=()=>{refreshStorage();browse.open();appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await post('settings',{movies:f.movies.value,series:f.series.value,player:f.player.value,fullscreen:f.fullscreen.checked});$('#settingsDialog').close();await post('scan');await load();toast('Settings saved');}catch(e){toast(e.message);}};
 $('#phoneAccess').onclick=async()=>{
  const status=$('#phoneAccessStatus');
@@ -849,8 +853,7 @@ async function refreshStorage(){
   }).join('');
  }catch{$('#driveStorage').textContent='Storage information unavailable';}finally{storageBusy=false;}
 }
-setInterval(refreshStorage,30000);
-refreshStorage();
+setInterval(()=>{if($('#settingsDialog').open)refreshStorage();},30000);
 
 function progressFor(g){return continueFor(g,library.playback?.positions);}
 function progressLabel(p){return (p.file.kind==='series'?'S'+String(p.file.season??0).padStart(2,'0')+' E'+String(p.file.episode??0).padStart(2,'0')+' · ':'')+(p.nextUp?'Up next':Math.floor(p.position/60)+' min in');}
