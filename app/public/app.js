@@ -421,6 +421,27 @@ $('#detailContent').addEventListener('click',e=>{
  document.getElementById(button.getAttribute('aria-controls')).hidden=!open;
 });
 let detailSeason=null;
+function addDirectorActions(container,g,names=g.directors){
+ if(g.kind!=='movie'||!names?.length)return;
+ const menu=container===cardMenu,credits=library.movieDirectors?.[g.id]||[];
+ const targets=names.map(name=>({name,shelf:credits.find(d=>d.name===name)?.shelf||name}));
+ const available=targets.filter(d=>shelfCounts.has(d.shelf));
+ if(!menu)container.replaceChildren();
+ for(const {name,shelf} of menu?available:targets){
+  if(!menu&&container.hasChildNodes())container.append(' · ');
+  if(!shelfCounts.has(shelf)){container.append(name);continue;}
+  const button=document.createElement('button');
+  button.textContent=menu?(available.length===1?'Go to director':'Go to director · '+name):name;
+  if(menu)button.setAttribute('role','menuitem');
+  else {button.className='director-link';button.title='Go to director';}
+  button.onclick=()=>{
+   if(menu)closeCardMenu();
+   else container.closest('dialog').close();
+   navigateTo('movie',{type:'director',name:shelf});
+  };
+  container.append(button);
+ }
+}
 function detail(id,wholeShow=false){
  const card=seasonCards.get(id);
  const missing=card?.missing?card:filmography.title(id)||collectionFilms.title(id);
@@ -440,11 +461,16 @@ function detail(id,wholeShow=false){
    const add=document.createElement('button');add.className='secondary';add.textContent='Add to collection';
    add.onclick=()=>{dialog.close();collectionEditor.open({mode:'choose',tmdbMovie:g.art});};
    $('#missingMovieContent .actions').append(add);
+   addDirectorActions($('#missingMovieDirectors'),g,names);
   }
   if(!dialog.open)dialog.showModal();
   if(lookup&&names===undefined){
    const label=$('#missingMovieDirectors');
-   creditData.request(g.art.tmdbId).then(people=>{if(label.isConnected&&dialog.open)label.textContent=people?.length?people.join(' · '):'Director unavailable';});
+   creditData.request(g.art.tmdbId).then(people=>{
+    if(!label.isConnected||!dialog.open)return;
+    label.textContent=people?.length?people.join(' · '):'Director unavailable';
+    addDirectorActions(label,g,people);
+   });
   }
   return;
  }
@@ -471,6 +497,7 @@ function detail(id,wholeShow=false){
   content.innerHTML=`<div class="detail-top">${poster(season)}<div class="detail-copy"><div class="eyebrow">${esc(seasonName(season.season))}</div><h2>${esc(g.title)}</h2><p class="muted">${esc([date?'First aired '+date:'',countLabel(files.length,'episode'),!library.online.series?'Drive disconnected':''].filter(Boolean).join(' · '))}</p><div class="actions"><button class="primary play" data-id="${esc(play.id)}">▶ ${p?.inProgress?'Continue':p?.nextUp?'Play next episode':'Play first episode'}</button>${nextButton}<button id="viewWholeSeries" class="secondary">View full show</button></div></div></div>${rows}`;
  }else $('#detailContent').innerHTML=`${library.artwork?.[g.id]?.backdrop?`<img class="detail-backdrop" src="${esc(library.artwork[g.id].backdrop)}" alt="">`:''}<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.kind==='movie'?g.directors.join(' · '):g.collection)}</div><h2>${esc(g.title)}</h2><p class="muted">${detailDate(g)}${g.kind==='movie'?g.files.length+' available version'+(g.files.length>1?'s':''):g.files.length+' episodes'} ${library.online[g.kind]?'':'· Drive disconnected'}</p><div class="actions">${p?`<button class="primary play" data-id="${p.file.id}">▶ ${p.nextUp?'Play next episode':'Continue'}</button>`:`<button class="primary play" data-id="${firstFile.id}">▶ ${g.kind==='series'?'Play first episode':'Play movie'}</button>`}<button id="toggleWatched" class="secondary">${watched(g)?'✓ Watched':'Mark watched'}</button></div><details class="title-options"${openOptions?' open':''}><summary id="titleMoreOptions">More options</summary><div>${progressFor(g)&&!progressFor(g).nextUp?`<button class="secondary" id="resetProgress">${g.kind==='series'?'Reset this episode’s position':'Reset playback position'}</button>`:''}${g.kind==='movie'?'<button class="secondary" id="moveMovie">Move to folder</button><button class="secondary" id="editDirectors">Edit directors</button>':''}<button class="secondary" id="titleCollection">Add to collection</button>${letterboxdLink(g)}<button id="fixMatch" class="secondary">Fix cover match</button></div></details><p class="muted">${esc(library.artwork?.[g.id]?.overview || '')}</p></div></div>${rows}`;
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
+ addDirectorActions(content.querySelector('.detail-copy .eyebrow'),g);
  updateShowSeasons(fullSeries?g:null,library.artwork||{},ownedSeasons);
  if(!wasOpen)return;
  if(menuKey!=null)openSeasonMenu(document.getElementById('season-more-'+menuKey),false);
@@ -735,6 +762,7 @@ function openCardMenu(card,x,y){
  if(menuRemote)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}${menuSeason?' · '+esc(seasonName(g.season)):''}</div>${menuMissing?`<button role="menuitem" data-action="visibility">${menuMissing.hidden?'Unhide':'Hide'}${g.missingFromOwned?' missing seasons':menuSeason?' show':''}</button>`:''}${g.kind==='movie'?'<button role="menuitem" data-action="collection">Add to collection</button>':''}<button role="menuitem" data-action="details">Open details</button>`;
  else if(menuSeason)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)} · ${esc(seasonName(g.season))}</div><button role="menuitem" data-action="watched">Mark season watched</button><button role="menuitem" data-action="unwatched">Mark season unwatched</button><button role="menuitem" data-action="details">Open season</button>`;
  else cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}</div><button role="menuitem" data-action="watched">Mark ${scope} watched</button><button role="menuitem" data-action="unwatched">Mark ${scope} unwatched</button><div class="menu-divider"></div>${g.kind==='movie'?'<button role="menuitem" data-action="move">Move to folder</button>':''}<button role="menuitem" data-action="collection">Add to collection</button><button role="menuitem" data-action="cover">Fix cover match</button>${progressFor(g)&&!progressFor(g).nextUp?`<button role="menuitem" data-action="reset-progress">${g.kind==='series'?'Reset position: '+esc(progressLabel(progressFor(g))):'Reset playback position'}</button>`:''}<button role="menuitem" data-action="details">Open details</button>`;
+ addDirectorActions(cardMenu,g);
  cardMenu.hidden=false;
  cardMenu.style.left=Math.max(8,Math.min(x,innerWidth-cardMenu.offsetWidth-8))+'px';
  cardMenu.style.top=Math.max(8,Math.min(y,innerHeight-cardMenu.offsetHeight-8))+'px';

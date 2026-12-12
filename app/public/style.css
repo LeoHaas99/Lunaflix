@@ -153,3 +153,6 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 #missingMovieDialog .film-search {display:inline-block;text-decoration:none;color:var(--on-accent);overflow-wrap:anywhere}
 html[data-screen=tv] #missingMovieDialog {width:min(55em,91vw)}
 @media (max-width: 940px) { main > header { flex-wrap: wrap; height: auto; padding: 14px 0; gap: 6px; } main > header .search { min-width: 120px; flex: 1 1 160px; } }
+
+.eyebrow .director-link{background:none;border:0;padding:0;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;text-underline-offset:3px}
+.eyebrow .director-link:hover,.eyebrow .director-link:focus-visible{text-decoration:underline}
