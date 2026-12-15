@@ -12,7 +12,7 @@ import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {filmDestination} from './film-destination.js';
-import {continueFor} from './continue.js';
+import {continueFor,continueList} from './continue.js';
 import {dateLabel,yearLabel,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleName} from './subtitles.js';
 import {createAppearance} from './theme.js';
@@ -67,11 +67,11 @@ function filtered(discoverShelves=false,splitSeasons=false){
  const q=$('#search').value.trim().toLocaleLowerCase(),home=view==='home',mixed=view==='collections';
  const col=home||mixed?'':$('#collection').value,status=home?'':$('#status').value;
  const members=mixed?new Set(openCollection()?.members||[]):null;
- const list=groups.filter(g=>(home?!!progressFor(g):mixed?members.has(g.id):g.kind===view)
+ const list=groups.filter(g=>(home||(mixed?members.has(g.id):g.kind===view))
   &&(!q||[g.title,g.year,...(g.directors||[]),...(mixed?[]:g.collections)].join(' ').toLocaleLowerCase().includes(q))
   &&(!col||g.collections.includes(col))&&(discoverShelves||!status||splitSeasons&&g.kind==='series'||(status==='watched')===watched(g))
   &&(discoverShelves||home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
- return home?list.sort((a,b)=>progressFor(a).rank-progressFor(b).rank):sortCatalogue(list,library.artwork,$('#sort').value);
+ return home?continueList(list,progressFor,$('#continueKind').value,$('#continueSort').value):sortCatalogue(list,library.artwork,$('#sort').value);
 }
 const browse=connectBrowse(()=>{if(library){collections();render();}},post);
 const filmography=createFilmography((shelf,options)=>post('directors/filmography',{shelf,...options}),render);
@@ -255,7 +255,7 @@ function render(){
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
   if(home)renderContinuePages(list);
   $('#empty').hidden=!!list.length;
-  $('#empty').textContent=linked&&!includeCollectionMissing?'No library titles match these filters.':remote?(includeTV?'No titles match these filters.':'No movies match these filters.')+(scope==='features'?' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.':'')+(releasedOnly?' Turn off '+(linked?'Hide unreleased titles':'Hide unreleased movies')+' to include upcoming or undated titles.':''):home?'Nothing to continue yet. Start a film or episode and your place will appear here.':record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
+  $('#empty').textContent=linked&&!includeCollectionMissing?'No library titles match these filters.':remote?(includeTV?'No titles match these filters.':'No movies match these filters.')+(scope==='features'?' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.':'')+(releasedOnly?' Turn off '+(linked?'Hide unreleased titles':'Hide unreleased movies')+' to include upcoming or undated titles.':''):home?continueEmptyMessage():record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
  }finally{restore();}
@@ -905,8 +905,14 @@ async function resetFileProgress(g,id){
 }
 document.addEventListener('click',async e=>{if(e.target.closest('#resetProgress')){const button=e.target.closest('#resetProgress');button.disabled=true;try{await resetProgress(groups.find(g=>g.id===current));}catch(err){toast(err.message);}finally{button.disabled=false;}}});
 
+function continueEmptyMessage(){
+ if($('#search').value.trim())return 'No titles in Continue watching match your search and filter.';
+ const kind=$('#continueKind').value;
+ if(kind!=='all')return 'No '+(kind==='movie'?'movies':'TV shows')+' to continue. Choose All to see both types.';
+ return 'Nothing to continue yet. Start a film or episode and your place will appear here.';
+}
 function renderContinuePages(list){
- const n=pageSize();$('#grid').style.setProperty('--page-size',n);$('#continueNext').setAttribute('aria-label','Next '+n+' titles');$('#continuePrev').setAttribute('aria-label','Previous '+n+' titles');const key=n+'|'+list.map(g=>g.id).join('|');if(key!==continueKey){continuePage=0;continueKey=key;}
+ const n=pageSize();$('#grid').style.setProperty('--page-size',n);$('#continueNext').setAttribute('aria-label','Next '+n+' titles');$('#continuePrev').setAttribute('aria-label','Previous '+n+' titles');const key=[n,$('#continueKind').value,$('#continueSort').value].join('|')+'|'+list.map(g=>g.id).join('|');if(key!==continueKey){continuePage=0;continueKey=key;}
  const cards=[...$('#grid').children],pages=[];
  for(let i=0;i<cards.length;i+=n){const page=document.createElement('div');page.className='continue-page';page.append(...cards.slice(i,i+n));pages.push(page);}
  $('#grid').replaceChildren(...pages);updateContinuePage();

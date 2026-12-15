@@ -256,7 +256,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     });
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
-      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
+      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({continueWatching:{kind:'all',sort:'recent'},status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
       const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
       const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
       assert.deepEqual(library.browseDefaults,allViews(defaults));
@@ -275,6 +275,10 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       const changes={directors:{status:'watched',sort:'oldest'},series:{status:'unwatched',sort:'title'}};
       Object.assign(expected.views,changes);
       assert.deepEqual(await (await post('browse-defaults','main',{views:changes})).json(),expected);
+      expected.continueWatching={kind:'movie',sort:'remaining'};
+      assert.deepEqual(await (await post('browse-defaults','main',{views:{},continueWatching:expected.continueWatching})).json(),expected);
+      for(const bad of [{kind:'episode',sort:'recent'},{kind:'movie',sort:'random'},null])
+        assert.equal((await post('browse-defaults','main',{views:{},continueWatching:bad})).status,400);
       const collection={status:'',sort:'oldest'};expected.views.collections=collection;
       assert.deepEqual(await (await post('browse-defaults','main',{views:{collections:collection}})).json(),expected);
       Object.assign(expected,{status:'unwatched',sort:'newest'});expected.views.titles={status:'unwatched',sort:'newest'};

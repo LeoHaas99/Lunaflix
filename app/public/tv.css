@@ -64,6 +64,8 @@ main>.topbar{display:flex;flex-wrap:nowrap;align-items:center;height:auto;min-he
 .feature-play{background:#f3efe7;color:#1b1b20}.feature-play:hover{background:white}.feature-shuffle{color:#f6f2eb;background:#20232a75;border:1px solid #f7f3eb55}.feature-shuffle:hover{background:#35363f}.feature-play .icon{width:1.05em}
 .library{padding-top:4px}main[data-section=home] .library{padding-top:clamp(23px,2vw,44px)}
 .section-head{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px}.section-heading{min-width:0}
+.continue-filters{display:flex;align-items:center;flex-wrap:wrap;gap:.65em;margin-left:auto}
+.continue-filters select{font-size:var(--ui);max-width:100%;padding:.5em .7em}
 .section-head h2,.panel-dialog h2{font:500 var(--section-type)/1.15 Georgia,serif;letter-spacing:-.038em;margin:0}
 .section-head h2 span{font:500 var(--meta)/1.2 "Segoe UI",sans-serif;color:var(--muted);white-space:nowrap;letter-spacing:0;margin-left:.3em}
 .filters{align-items:center;gap:10px;flex-wrap:wrap}.watch-switch,.layout-bar #movieLayouts{box-shadow:none}

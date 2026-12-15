@@ -7,6 +7,11 @@ export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
+ const kind=$('#continueKind'),order=$('#continueSort');
+ fields.continueKind.innerHTML=kind.innerHTML;
+ fields.continueSort.innerHTML=order.innerHTML;
+ kind.onchange=order.onchange=()=>redraw();
+ function applyContinue(){kind.value=saved.continueWatching.kind;order.value=saved.continueWatching.sort;}
  const missing=$('#missingDirectorMovies'),scope=$('#directorDiscoveryScope'),released=$('#hideUnreleasedDirectorMovies');
  const cm=$('#missingCollectionMovies'),cs=$('#collectionDiscoveryScope'),cr=$('#hideUnreleasedCollectionMovies');
  const split=$('#splitCollectionSeasons');
@@ -23,6 +28,7 @@ export function connectBrowse(redraw,post){
  }
  let saved=readBrowseDefaults(),loadedProfile=null,active=null,saving=false,draft=null,editing='titles';
  const hints={
+  home:'Choose how Continue watching opens on Home. Minutes left uses the current movie or episode.',
   titles:'Choose how the movie title grid opens.',
   directors:'Director names stay A–Z. This order applies to the movies inside each director shelf.',
   series:'Each show has one cover. Open it to see your episodes and any aired seasons missing from your library.',
@@ -36,7 +42,13 @@ export function connectBrowse(redraw,post){
  function applyDiscovery(){missing.checked=saved.showMissingDirectorMovies;scope.value=saved.directorDiscoveryScope;released.checked=saved.hideUnreleasedDirectorMovies;}
  function applyDefaults(){applyView();single.checked=saved.showSingleMovieDirectors;applyDiscovery();applyCollectionDiscovery();}
  function showEditor(key){
-  editing=key;fields.section.value=key;fields.status.value=draft.views[key].status;fields.sort.value=draft.views[key].sort;
+  editing=key;fields.section.value=key;
+  $('#defaultContinueFields').hidden=key!=='home';$('#defaultCatalogueFields').hidden=key==='home';
+  if(key==='home'){
+   fields.continueKind.value=draft.continueWatching.kind;fields.continueSort.value=draft.continueWatching.sort;
+  }else{
+   fields.status.value=draft.views[key].status;fields.sort.value=draft.views[key].sort;
+  }
   fields.splitCollectionSeasons.checked=!!draft.splitCollectionSeasons;$('#defaultSplitSeasonsField').hidden=key!=='collections'||fields.sort.value!=='oldest';
   fields.showSingleMovieDirectors.checked=draft.showSingleMovieDirectors;
   fields.showMissingDirectorMovies.checked=draft.showMissingDirectorMovies;
@@ -52,7 +64,8 @@ export function connectBrowse(redraw,post){
  function rememberEditor(){
   draft.collectionDiscovery={showMissing:fields.showMissingCollectionMovies.checked,scope:fields.collectionDiscoveryScope.value,hideUnreleased:fields.hideUnreleasedCollectionMovies.checked,tv:{enabled:fields.showMissingCollectionTV.checked,scope:fields.collectionTVScope.value}};
   if(editing==='collections')draft.splitCollectionSeasons=fields.splitCollectionSeasons.checked;
-  draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
+  if(editing==='home')draft.continueWatching={kind:fields.continueKind.value,sort:fields.continueSort.value};
+  else draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
   draft.showSingleMovieDirectors=fields.showSingleMovieDirectors.checked;
   draft.showMissingDirectorMovies=fields.showMissingDirectorMovies.checked;
   draft.directorDiscoveryScope=fields.directorDiscoveryScope.value;
@@ -66,6 +79,7 @@ export function connectBrowse(redraw,post){
  form.onsubmit=async e=>{
   e.preventDefault();if(saving||!draft)return;rememberEditor();
   const changes={views:{}},profile=loadedProfile,previousCollection=collectionPrefs();
+  if(draft.continueWatching.kind!==saved.continueWatching.kind||draft.continueWatching.sort!==saved.continueWatching.sort)changes.continueWatching=draft.continueWatching;
   for(const key of browseViews){
    const a=draft.views[key],b=saved.views[key];if(a.status!==b.status||a.sort!==b.sort)changes.views[key]=a;
   }
@@ -79,6 +93,7 @@ export function connectBrowse(redraw,post){
   try{
    const result=await post('browse-defaults',changes);if(profile!==loadedProfile)return;
    saved=readBrowseDefaults(result);
+   if(changes.continueWatching)applyContinue();
    if(active&&Object.hasOwn(changes.views,active))applyView();
    if(Object.hasOwn(changes,'showSingleMovieDirectors'))single.checked=saved.showSingleMovieDirectors;
    if(Object.hasOwn(changes,'showMissingDirectorMovies'))missing.checked=saved.showMissingDirectorMovies;
@@ -104,11 +119,11 @@ export function connectBrowse(redraw,post){
   load(profileId,defaults){
    // A scan or playback refresh must preserve temporary filters and unsaved form edits.
    if(profileId===loadedProfile||!defaults)return;
-   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();
-   draft=structuredClone(saved);showEditor(active||'titles');message.textContent='';
+   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();applyContinue();
+   draft=structuredClone(saved);showEditor(active||'home');message.textContent='';
   },
-  enter(key){if(active===key)return;active=key;if(active)applyView();if(key==='directors')applyDiscovery();if(key==='collections')applyCollectionDiscovery();},
-  open(){if(saving)return;draft=structuredClone(saved);showEditor(active||'titles');message.textContent='';},
+  enter(key){if(active===key)return;active=key;if(active)applyView();else applyContinue();if(key==='directors')applyDiscovery();if(key==='collections')applyCollectionDiscovery();},
+  open(){if(saving)return;draft=structuredClone(saved);showEditor(active||'home');message.textContent='';},
   get defaultSort(){return saved.views[active||'titles'].sort;},
   get defaultSplitSeasons(){return !!saved.splitCollectionSeasons;},
   get defaultShowSingles(){return !!saved.showSingleMovieDirectors;},

@@ -1,3 +1,19 @@
+export function continueList(groups,progressFor,kind,sort){
+ const entries=[];
+ for(const group of groups){
+  if(kind!=='all'&&kind!==group.kind)continue;
+  const p=progressFor(group);
+  if(p)entries.push({group,rank:p.rank,left:p.duration>0?p.duration-p.position:Infinity});
+ }
+ entries.sort((a,b)=>{
+  if(sort==='oldest')return b.rank-a.rank;
+  if(sort==='remaining'&&a.left!==b.left)return a.left-b.left;
+  if(sort==='title')return a.group.title.localeCompare(b.group.title,undefined,{numeric:true,sensitivity:'base'})||a.rank-b.rank;
+  return a.rank-b.rank;
+ });
+ return entries.map(entry=>entry.group);
+}
+
 const resumeAfter=120;
 const finished=p=>p?.completed||p?.duration>0&&p.position>=resumeAfter&&p.duration-p.position<=Math.max(120,p.duration*.05);
 function nextEpisode(files,{season,episode}){

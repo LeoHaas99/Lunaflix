@@ -14,11 +14,15 @@ export function collectionDiscoveryDefaults(value){
  const tv={enabled:value?.tv?.enabled===true,scope:tvScopes.includes(value?.tv?.scope)?value.tv.scope:'scripted'};
  return {showMissing:value?.showMissing!==false,scope:value?.scope==='features'?'features':'all',hideUnreleased:value?.hideUnreleased!==false,tv};
 }
+const validContinue=p=>['all','movie','series'].includes(p?.kind)&&['recent','remaining','oldest','title'].includes(p.sort);
+const continuePair=({kind,sort})=>({kind,sort});
 export function readBrowseDefaults(record){
  const fallback=validPair(record)?record:{status:'unwatched',sort:'oldest'};
  const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key])?record.views[key]:fallback)]));
  // The flat fields keep already-open older clients working.
- return {...views.titles,views,...enabledSeasonPrefs(record),...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
+ return {...views.titles,views,
+  continueWatching:validContinue(record?.continueWatching)?continuePair(record.continueWatching):{kind:'all',sort:'recent'},
+  ...enabledSeasonPrefs(record),...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
 }
 export function updateBrowseDefaults(stored,patch){
  const invalid=()=>{throw new TypeError('Choose a valid view, watched status and sort order.');};
@@ -29,6 +33,8 @@ export function updateBrowseDefaults(stored,patch){
  if(patch.hideUnreleasedDirectorMovies!==undefined&&typeof patch.hideUnreleasedDirectorMovies!=='boolean')throw new TypeError('Choose whether to hide unreleased movies.');
  for(const k of seasonPrefs)if(Object.hasOwn(patch,k)&&typeof patch[k]!=='boolean')throw new TypeError('Choose valid TV season display preferences.');
  const current=readBrowseDefaults(stored),options={showSingleMovieDirectors:patch.showSingleMovieDirectors??current.showSingleMovieDirectors,showMissingDirectorMovies:patch.showMissingDirectorMovies??current.showMissingDirectorMovies,directorDiscoveryScope:patch.directorDiscoveryScope??current.directorDiscoveryScope,hideUnreleasedDirectorMovies:patch.hideUnreleasedDirectorMovies??current.hideUnreleasedDirectorMovies};
+ if(Object.hasOwn(patch,'continueWatching')&&!validContinue(patch.continueWatching))throw new TypeError('Choose a valid Continue watching type and sort order.');
+ options.continueWatching=continuePair(patch.continueWatching??current.continueWatching);
  Object.assign(options,enabledSeasonPrefs({...current,...patch}));
  if(Object.hasOwn(patch,'collectionDiscovery')){
   const p=patch.collectionDiscovery;

@@ -35,6 +35,10 @@
   </section>
   <section class="library" aria-labelledby="heading">
    <div class="section-head"><div class="section-heading"><h2 id="heading">Continue watching <span id="resultCount"></span></h2></div>
+    <div class="continue-filters">
+     <select id="continueKind" aria-label="Filter Continue watching"><option value="all">All</option><option value="movie">Movies</option><option value="series">TV shows</option></select>
+     <select id="continueSort" aria-label="Sort Continue watching"><option value="recent">Last watched</option><option value="remaining">Fewest minutes left</option><option value="oldest">Least recently watched</option><option value="title">Title A–Z</option></select>
+    </div>
     <div id="continueControls" hidden aria-label="Continue watching pages"><button id="continuePrev" class="secondary" aria-label="Previous titles">←</button><span id="continuePage" aria-live="polite"></span><button id="continueNext" class="secondary" aria-label="Next titles">→</button></div>
    </div>
    <div id="catalogueToolbar" role="toolbar" aria-label="Catalogue views and filters" hidden>
@@ -115,9 +119,13 @@
   <h3 id="browseDefaultsHeading">Browsing defaults</h3>
   <p class="muted">Choose a view to edit its defaults for this profile. You can switch views before saving.</p>
   <form id="browseDefaultsForm">
-   <label>Library view<select name="section" aria-describedby="browseViewHint"><option value="titles">Movies · Titles</option><option value="directors">Movies · Directors</option><option value="series">TV shows</option><option value="collections">Collections</option></select></label>
+   <label>Library view<select name="section" aria-describedby="browseViewHint"><option value="home">Continue watching</option><option value="titles">Movies · Titles</option><option value="directors">Movies · Directors</option><option value="series">TV shows</option><option value="collections">Collections</option></select></label>
    <small class="muted" id="browseViewHint">Choose how the movie title grid opens.</small>
-   <div class="panel-fields">
+   <div id="defaultContinueFields" class="panel-fields" hidden>
+    <label>Default type<select name="continueKind"></select></label>
+    <label>Default sort order<select name="continueSort"></select></label>
+   </div>
+   <div id="defaultCatalogueFields" class="panel-fields">
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>
     <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option></select></label>
    </div>
