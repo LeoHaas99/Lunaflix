@@ -6,12 +6,15 @@ import {isIPv4} from 'node:net';
 import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
+import {gzip} from 'node:zlib';
+import {mediaProbe,videoOptions,subtitleTracks,sendSubtitle} from './phone-media.mjs';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
 const digest = value => createHash('sha256').update(value).digest();
 const defaultCodeLength=20, shortCodeLength=7;
 const run = promisify(execFile);
+const compress=promisify(gzip);
 const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm', '.mov':'video/quicktime', '.mkv':'video/x-matroska'};
 const posterPath = /^\/artwork\/movie-\d+-poster\.(jpg|png)$|^\/artwork\/tv-\d+-poster\.(jpg|png)$/;
 const assets = {
@@ -19,12 +22,33 @@ const assets = {
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone.css':['phone.css','text/css; charset=utf-8'],
  '/continue.js':['continue.js','text/javascript; charset=utf-8'],
+ '/avatar-presets.js':['avatar-presets.js','text/javascript; charset=utf-8'],
+ '/avatars.svg':['avatars.svg','image/svg+xml'],
+ '/lunaflix-logo.png':['icon-192.png','image/png'],
+ '/jaydy-avatar.png':['jaydy-avatar.png','image/png'],
  '/icon-192.png':['icon-192.png','image/png'],
 };
 
-function json(res,status,value){
- res.writeHead(status,{'Content-Type':'application/json'});
- res.end(JSON.stringify(value));
+async function json(res,status,value){
+ let body=JSON.stringify(value);
+ const encodings=res.req.headers['accept-encoding']||'';
+ if(body.length>2048&&encodings.split(',').some(type=>type.trim().toLowerCase()==='gzip')){
+  body=await compress(body,{level:1});
+  res.setHeader('Content-Encoding','gzip');
+ }
+ res.writeHead(status,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),'Vary':'Accept-Encoding'});
+ res.end(body);
+}
+
+async function poster(req,res,file){
+ const info=await stat(file).catch(()=>null);
+ if(!info)return json(res,404,{error:'Poster unavailable.'});
+ const etag=`W/"${info.size}-${info.mtimeMs}"`;
+ res.setHeader('Cache-Control','private, no-cache');
+ res.setHeader('ETag',etag);
+ if(req.headers['if-none-match']===etag)return res.writeHead(304).end();
+ const contents=await readFile(file);
+ res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':'image/jpeg'}).end(contents);
 }
 
 async function readJSON(req){
@@ -62,37 +86,27 @@ async function streamVideo(req,res,file,type){
  }finally{await handle.close();}
 }
 
-export function createPhoneServer({host,password,publicDir,data,items,artwork,profiles,cache,ready,onProgress,ffmpeg}){
+export function createPhoneServer({host,password,publicDir,data,items,catalogue=items,artwork,profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg}){
  const secret=digest(password);
  const session=randomBytes(32).toString('hex');
  const failedLogins=password.length<defaultCodeLength?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
- const ffprobe=ffmpeg&&path.join(path.dirname(ffmpeg),'ffprobe'+path.extname(ffmpeg));
- let preparation, preparedReaders=0;
+ const probe=mediaProbe(ffmpeg);
+ let preparation, preparedReaders=0, subtitleReaders=0;
 
- async function prepare(item,retry){
-  const info=await stat(item.path);
-  const key=`${item.path}|${info.size}|${info.mtimeMs}`;
+ async function prepare(item,retry,hevc){
+  const source=await probe(item.path);
+  const {args,copyHEVC}=videoOptions(source.streams,hevc);
+  const key=source.key+'|'+copyHEVC;
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
-  const current=preparation={key,id:item.id,state:'pending'};
+  const current=preparation={key,id:item.id,state:'pending',copyHEVC};
   void (async()=>{
    try{
     await rm(preparedFile,{force:true});
-    const probe=await run(ffprobe,[
-     '-v','error','-protocol_whitelist','file','-select_streams','V:0',
-     '-show_entries','stream=codec_name,pix_fmt,width,height,level','-of','json',item.path,
-    ],{windowsHide:true,timeout:5000}).then(({stdout})=>JSON.parse(stdout).streams?.[0]).catch(()=>null);
-    const canCopy=probe?.codec_name==='h264'&&probe.pix_fmt==='yuv420p'&&
-     probe.width<=1920&&probe.height<=1080&&probe.level>0&&probe.level<=42;
-    const videoOptions=canCopy?['-c:v','copy']:[
-     '-vf',"scale=-2:'trunc(min(720,ih)/2)*2'",
-     '-c:v','libx264','-preset','ultrafast','-crf','23','-pix_fmt','yuv420p','-threads','2',
-    ];
     await run(ffmpeg,[
      '-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-i',item.path,
-     '-map','0:V:0','-map','0:a:0?',...videoOptions,
-     '-c:a','aac','-ac','2','-b:a','128k','-movflags','+faststart',preparedFile,
+     '-map','0:V:0','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
     ],{windowsHide:true,timeout:60*60*1000});
     current.state='ready';
    }catch{
@@ -117,6 +131,7 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
    const route=url.pathname;
    if(req.method==='GET'&&Object.hasOwn(assets,route)){
     const [name,type]=assets[route];
+    if(type.startsWith('image/'))res.setHeader('Cache-Control','private, max-age=86400');
     const contents=await readFile(path.join(publicDir,name));
     res.writeHead(200,{'Content-Type':type}).end(contents);
     return;
@@ -148,25 +163,46 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
    if(!req.headers.cookie?.split(';').some(value=>value.trim()===`lunaflix_phone=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/catalogue'){
-    const catalog=items().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,path:file})=>({
-     id,groupId,kind,title,year,season,episode,episodeTitle,edition,poster:artwork()[groupId]?.poster,
+    const art=artwork();
+    const catalog=catalogue().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,path:file})=>({
+     id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,poster:art[groupId]?.poster,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
-    return json(res,200,{items:catalog,profiles:profiles.list(),conversion:!!ffmpeg});
+    return json(res,200,{items:catalog,profiles:viewers(),conversion:!!ffmpeg});
+   }
+   if(req.method==='GET'&&route==='/api/profiles')return json(res,200,{profiles:viewers()});
+   const photo=/^\/api\/profiles\/(main|[a-f0-9-]{36})\/photo\/([a-f0-9]{24})$/.exec(route);
+   if(req.method==='GET'&&photo){
+    const image=profiles.list().some(p=>p.id===photo[1])&&pictures?.bytes(photo[1],photo[2]);
+    if(!image)return json(res,404,{error:'Profile picture not found.'});
+    return res.writeHead(200,{'Content-Type':'image/webp'}).end(image);
    }
    if(req.method==='GET'&&posterPath.test(route)){
-    const contents=await readFile(path.join(data,'artwork',path.basename(route))).catch(()=>null);
-    if(!contents)return json(res,404,{error:'Poster unavailable.'});
-    return res.writeHead(200,{'Content-Type':route.endsWith('.png')?'image/png':'image/jpeg'}).end(contents);
+    return await poster(req,res,path.join(data,'artwork',path.basename(route)));
+   }
+   const subtitles=/^\/subtitles\/([a-f0-9]{24})(?:\/([a-f0-9]{24})\.vtt)?$/.exec(route);
+   if(req.method==='GET'&&subtitles){
+    const item=items().find(file=>file.id===subtitles[1]);
+    if(!item)return json(res,404,{error:'Title unavailable.'});
+    const source=await probe(item.path);
+    const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
+    if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language})=>({id,label,language})),hasImages});
+    const track=tracks.find(t=>t.id===subtitles[2]);
+    if(!track)return json(res,404,{error:'Subtitle unavailable.'});
+    if(res.destroyed)return;
+    if(subtitleReaders>=3)return json(res,429,{error:'Other subtitles are loading. Try again shortly.'});
+    subtitleReaders++;
+    try{return await sendSubtitle(res,track,ffmpeg);}
+    finally{subtitleReaders--;}
    }
    const match=/^\/video\/([a-f0-9]{24})$/.exec(route);
    if(match&&req.method==='POST'&&ffmpeg){
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const {retry}=await readJSON(req);
-    const {state}=await prepare(item,retry===true);
-    return json(res,200,{state});
+    const {retry,hevc}=await readJSON(req);
+    const {state,copyHEVC}=await prepare(item,retry===true,hevc===true);
+    return json(res,200,{state,copyHEVC});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
     const item=items().find(file=>file.id===match[1]);
@@ -186,9 +222,9 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
     const profileId=req.headers['x-lunaflix-profile'];
     if(!profiles.list().some(profile=>profile.id===profileId))return json(res,400,{error:'Choose a viewer profile.'});
     const profile=profiles.get(profileId);
-    const library=items();
     if(req.method==='POST'){
-     const {id,position,duration,ended,stopped,key,watched}=await readJSON(req);
+     const library=items();
+     const {id,position,duration,ended,stopped,key,watched,heartbeat}=await readJSON(req);
      if(typeof key==='string'){
       profiles.acknowledge(profile,key,watched,library);
      }else{
@@ -198,13 +234,14 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
       profiles.recordBrowserPlayback(profile,item,Math.floor(position),Math.ceil(duration),ended===true,stopped===true);
      }
      onProgress();
+     if(heartbeat===true&&!ended&&!stopped&&typeof key!=='string')return json(res,200,{ok:true});
     }
     return json(res,200,{states:profile.states,...profiles.view(profile,cache())});
    }
    return json(res,404,{error:'Page not found.'});
   }catch{
-   if(!res.headersSent&&!res.destroyed)json(res,400,{error:'The request could not be completed.'});
-   else res.destroy();
+   if(!res.headersSent&&!res.destroyed)return json(res,400,{error:'The request could not be completed.'});
+   res.destroy();
   }
  });
 }

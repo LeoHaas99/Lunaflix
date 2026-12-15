@@ -1,13 +1,16 @@
 import {continueFor} from './continue.js';
+import {face} from './avatar-presets.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
 const detail = $('detail');
 const profile = $('profile');
+const viewers = $('viewers');
+const subtitles = $('subtitles');
 const season = $('season');
 const search = $('search');
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
-let openedFiles;
+let openedFiles, people=[], matches=[];
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -30,10 +33,54 @@ function handleError(error) {
  $('status').textContent = error.message;
  if(error.status===401){
   if(detail.open)detail.close();
+  if(viewers.open)viewers.close();
   $('library').hidden = profile.hidden = true;
   $('login').hidden = false;
  }
 }
+
+function selectViewer(person){
+ profile.value=person.id;
+ profile.replaceChildren(face(person.avatar),element('span',person.name,'name'));
+ profile.setAttribute('aria-label','Switch profile. Current viewer: '+person.name);
+}
+
+function viewerTiles(){
+ $('viewer-list').replaceChildren(...people.map(person=>{
+  const button=element('button');
+  button.setAttribute('aria-pressed',String(person.id===profile.value));
+  button.append(face(person.avatar),element('span',person.name));
+  button.onclick=()=>{
+   selectViewer(person);
+   try{localStorage.setItem('lunaflix-phone-profile',person.id);}catch{}
+   viewers.close();
+   applyHistory({});
+   void loadHistory();
+  };
+  return button;
+ }));
+}
+
+function openViewers(){
+ viewerTiles();
+ viewers.showModal();
+ $('viewer-list').querySelector('[aria-pressed=true]')?.focus();
+}
+
+profile.onclick=async()=>{
+ openViewers();
+ try{
+  const {profiles}=await api('/api/profiles');
+  if(!viewers.open||JSON.stringify(profiles)===JSON.stringify(people))return;
+  people=profiles;
+  const current=people.find(p=>p.id===profile.value);
+  selectViewer(current||people[0]);
+  if(!current){applyHistory({});void loadHistory();}
+  viewerTiles();
+ }catch(error){handleError(error);}
+};
+$('close-viewers').onclick=()=>viewers.close();
+$('viewers').onclose=()=>$('viewer-list').replaceChildren();
 
 function label(file) {
  if(file.kind==='movie')return file.edition || file.title;
@@ -48,7 +95,8 @@ function applyHistory(result){
 }
 
 function renderContinue(){
- const entries=groups.map(files=>({files,entry:continueFor({kind:files[0].kind,files},history.positions)}))
+ const entries=groups.filter(files=>files.some(f=>history.positions?.[f.id]))
+  .map(files=>({files,entry:continueFor({kind:files[0].kind,files},history.positions)}))
   .filter(({entry})=>entry&&(entry.file.playable||conversion))
   .sort((a,b)=>a.entry.rank-b.entry.rank);
  $('continue-list').replaceChildren(...entries.map(({files,entry})=>{
@@ -105,11 +153,12 @@ function checkpoint(ended = false, stopped = false, leaving = false){
  if(!active?.started||!Number.isFinite(video.duration)||video.duration<=0)return;
  const {file,viewer} = active;
  const position = ended ? video.duration : Math.min(video.currentTime,video.duration);
- const body = {id:file.id,position,duration:video.duration,ended,stopped};
+ const heartbeat=!ended&&!stopped&&!leaving;
+ const body = {id:file.id,position,duration:video.duration,ended,stopped,heartbeat};
  const save = async()=>{
   try{
    const result = await api('/api/history',{viewer,body,keepalive:true});
-   if(profile.value===viewer)applyHistory(result);
+   if(!heartbeat&&profile.value===viewer)applyHistory(result);
   }catch(error){
    if(detail.open)$('player-status').textContent = 'Playback position could not be saved.';
    handleError(error);
@@ -123,6 +172,10 @@ function stopVideo(){
  checkpoint(video.ended,true);
  active = undefined;
  video.pause();
+ video.replaceChildren();
+ subtitles.replaceChildren();
+ $('subtitle-picker').hidden=true;
+ $('subtitle-status').textContent='';
  video.removeAttribute('src');
  video.load();
  video.hidden = true;
@@ -135,6 +188,58 @@ function showAction(text,onClick){
  const button=element('button',text);
  button.onclick=onClick;
  $('player-actions').replaceChildren(button);
+}
+
+function syncSubtitles(){
+ const track=Array.from(video.querySelectorAll('track')).find(node=>node.track.mode==='showing');
+ subtitles.value=track?.src||'';
+ $('subtitle-status').textContent=track&&track.readyState<2?'Loading subtitles…':'';
+}
+video.textTracks.addEventListener('change',()=>{
+ if(!$('subtitle-picker').hidden)syncSubtitles();
+});
+subtitles.onchange=()=>{
+ for(const node of video.querySelectorAll('track')){
+  node.track.mode=node.src===subtitles.value?'showing':'disabled';
+ }
+ syncSubtitles();
+};
+
+async function loadSubtitles(playback){
+ const base='/subtitles/'+playback.file.id;
+ const status=$('subtitle-status');
+ status.textContent='Checking for subtitles…';
+ try{
+  const {tracks,hasImages}=await api(base);
+  if(active!==playback)return;
+  status.textContent='';
+  if(!tracks.length){
+   if(hasImages)status.textContent='Image subtitles can’t be displayed. Add a matching SRT or VTT file.';
+   return;
+  }
+  subtitles.replaceChildren(new Option('Off',''));
+  for(const {id,label,language} of tracks){
+   const node=element('track');
+   node.kind='subtitles';
+   node.label=label;
+   node.srclang=language;
+   node.src=base+'/'+id+'.vtt';
+   node.onload=()=>{if(active===playback)syncSubtitles();};
+   node.onerror=()=>{
+    if(active===playback&&node.track.mode==='showing'){
+     status.textContent='Couldn’t load these subtitles. Try another track.';
+    }
+   };
+   subtitles.append(new Option(label,node.src));
+   video.append(node);
+  }
+  $('subtitle-picker').hidden=false;
+  syncSubtitles();
+ }catch(error){
+  if(active!==playback)return;
+  if(error.status===401)handleError(error);
+  else status.textContent='Couldn’t check for subtitles.';
+ }
 }
 
 async function startVideo(playback){
@@ -152,7 +257,7 @@ async function startVideo(playback){
  }
 }
 
-async function play(file,prepare = conversion&&file.prepareFirst){
+async function play(file,prepare = conversion&&file.prepareFirst,hevc = !!video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0"')){
  stopVideo();
  const entry = history.positions?.[file.id];
  const playback = active = {file,viewer:profile.value,resume:entry?.inProgress?entry.position:0,started:false,prepare};
@@ -169,10 +274,11 @@ async function play(file,prepare = conversion&&file.prepareFirst){
   try{
    let retry = true;
    while(active===playback && detail.open){
-    const {state} = await api('/video/'+file.id,{body:{retry}});
+    const {state,copyHEVC} = await api('/video/'+file.id,{body:{retry,hevc}});
     retry = false;
     if(active!==playback || !detail.open)return;
-    if(state==='ready')break;
+    if(state==='ready'){playback.copyHEVC=copyHEVC;break;}
+    if(state==='failed'&&copyHEVC)return play(file,true,false);
     if(state==='failed')throw new Error('This video could not be prepared.');
     if(state==='busy')throw new Error('Another title is being prepared or played. Try again when it finishes.');
     await new Promise(resolve=>setTimeout(resolve,2000));
@@ -193,6 +299,7 @@ async function play(file,prepare = conversion&&file.prepareFirst){
  video.hidden = false;
  video.src = '/video/'+file.id+(prepare?'?prepared=1':'');
  void startVideo(playback);
+ void loadSubtitles(playback);
 }
 
 video.addEventListener('loadedmetadata',()=>{
@@ -210,12 +317,16 @@ video.addEventListener('error',()=>{
  if(!active)return;
  const status=$('player-status');
  status.textContent = 'This video could not play. Check that the media drive is connected.';
- if(conversion&&!active.prepare){
+ if(active.copyHEVC){
+  const file=active.file;
+  status.textContent='This phone couldn’t play the HEVC copy.';
+  showAction('Prepare H.264 copy',()=>play(file,true,false));
+ }else if(conversion&&!active.prepare){
   const file=active.file;
   showAction('Prepare for phone',()=>play(file,true));
  }else{
   const {file,prepare}=active;
-  showAction('Try again',()=>play(file,prepare));
+  showAction('Try again',()=>play(file,prepare,false));
  }
 });
 setInterval(()=>{if(!video.paused&&!video.seeking)checkpoint();},15000);
@@ -274,7 +385,7 @@ function makeCard(file,description){
  fallback.setAttribute('aria-hidden','true');
  if(file.poster){
   const cover=element('img','','cover');
-  cover.alt=''; cover.loading='lazy'; cover.src=file.poster;
+  cover.alt=''; cover.loading='lazy'; cover.decoding='async'; cover.src=file.poster;
   cover.onerror=()=>cover.replaceWith(fallback);
   card.append(cover);
  }else card.append(fallback);
@@ -282,18 +393,32 @@ function makeCard(file,description){
  return card;
 }
 
-function renderCatalogue(){
- const query = search.value.trim().toLocaleLowerCase();
- const kind = $('kind').querySelector('[aria-pressed=true]').value;
- const cards = groups.filter(([file])=>(!kind||file.kind===kind)&&`${file.title} ${file.year||''}`.toLocaleLowerCase().includes(query));
- $('grid').replaceChildren(...cards.map(files=>{
+function showMore(){
+ const offset=$('grid').childElementCount;
+ $('grid').append(...matches.slice(offset,offset+36).map(files=>{
   const file = files[0];
   const card=makeCard(file,file.kind==='series'?`${files.length} episode${files.length===1?'':'s'}`:file.year);
   card.onclick = ()=>openGroup(files);
   return card;
  }));
- $('count').textContent = cards.length===1?'1 title':cards.length+' titles';
- $('reset').hidden=!!cards.length||!groups.length;
+ $('more').hidden=$('grid').childElementCount>=matches.length;
+}
+$('more').onclick=showMore;
+if('IntersectionObserver' in window){
+ const observer=new IntersectionObserver(entries=>{
+  if(entries.some(entry=>entry.isIntersecting)&&!$('more').hidden)showMore();
+ },{rootMargin:'600px'});
+ observer.observe($('more'));
+}
+
+function renderCatalogue(){
+ const query = search.value.trim().toLocaleLowerCase();
+ const kind = $('kind').querySelector('[aria-pressed=true]').value;
+ matches = groups.filter(([file])=>(!kind||file.kind===kind)&&(!query||`${file.title} ${file.year||''}`.toLocaleLowerCase().includes(query)));
+ $('grid').replaceChildren();
+ showMore();
+ $('count').textContent = matches.length===1?'1 title':matches.length+' titles';
+ $('reset').hidden=!!matches.length||!groups.length;
  const offset=$('grid').getBoundingClientRect().top-$('filters').offsetHeight;
  if(offset<0)window.scrollBy(0,offset);
 }
@@ -310,15 +435,18 @@ async function start(){
   }
   groups = Array.from(grouped.values(),files=>files.sort((a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||label(a).localeCompare(label(b))));
   groups.sort(([a],[b])=>a.title.localeCompare(b.title)||String(a.year??'').localeCompare(String(b.year??'')));
-  profile.replaceChildren(...profiles.map(({id,name})=>{
-   const option = element('option',name); option.value=id; return option;
-  }));
-  const saved = localStorage.getItem('lunaflix-phone-profile');
-  if(profiles.some(p=>p.id===saved))profile.value=saved;
+  people=profiles;
+  let saved;
+  try{
+   const id=localStorage.getItem('lunaflix-phone-profile');
+   saved=people.find(p=>p.id===id);
+  }catch{}
+  selectViewer(saved||people[0]);
   $('login').hidden = true;
   $('status').textContent = '';
   $('library').hidden = profile.hidden = false;
   renderCatalogue();
+  if(!saved&&people.length>1)openViewers();
   await loadHistory();
  }catch(error){handleError(error);}
 }
@@ -330,10 +458,6 @@ $('login').onsubmit = async event=>{
   $('password').value='';
   await start();
  }catch(error){handleError(error);}
-};
-profile.onchange = ()=>{
- localStorage.setItem('lunaflix-phone-profile',profile.value);
- applyHistory({}); void loadHistory();
 };
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('library').hidden)void loadHistory();});
 search.oninput=renderCatalogue;

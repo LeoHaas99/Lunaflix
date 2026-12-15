@@ -1,4 +1,4 @@
-import {presets,defaultPresets} from './avatar-presets.js';
+import {presets,defaultPresets,face,glyph} from './avatar-presets.js';
 const $=s=>document.querySelector(s);
 const context=new URL(location.href).searchParams.get('layout')==='tv'?'tv':'desk';
 const key='lunaflix.viewer.'+context;
@@ -9,23 +9,6 @@ function remember(id){selected=id;try{sessionStorage.setItem(key,id);localStorag
 export async function resolveViewer(){
  const r=await fetch('/api/profiles');if(!r.ok)throw Error('Could not load profiles.');
  people=(await r.json()).profiles;if(!people.some(p=>p.id===selected))remember(people[0].id);
-}
-const svgNS='http://www.w3.org/2000/svg';
-function glyph(id,sheet='icons'){
- const svg=document.createElementNS(svgNS,'svg'),use=document.createElementNS(svgNS,'use');
- svg.setAttribute('aria-hidden','true');svg.setAttribute('class',sheet==='icons'?'icon':'avatar-drawing');svg.setAttribute('viewBox',sheet==='icons'?'0 0 24 24':'0 0 120 120');
- use.setAttribute('href','/'+sheet+'.svg#'+id);svg.append(use);return svg;
-}
-function face(avatar){
- const box=document.createElement('span');box.className='avatar-tile';
- if(avatar?.type==='photo'){
-  const img=new Image();img.alt='';img.className='avatar-photo';img.src=avatar.url||avatar.data;box.append(img);
- }else{
-  const preset=presets.find(p=>p.id===avatar?.id)||defaultPresets[0];box.dataset.face=preset.id;
-  if(preset.image){const img=new Image();img.alt='';img.className='avatar-portrait';img.src=preset.image;box.append(img);}
-  else box.append(glyph(preset.id,'avatars'));
- }
- return box;
 }
 function chip(){
  const p=people.find(p=>p.id===selected);if(!p)return;

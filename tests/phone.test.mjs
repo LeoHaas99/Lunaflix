@@ -1,13 +1,96 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
+import {subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {ProfilePictures} from '../app/profile-pictures.mjs';
 import {continueFor} from '../app/public/continue.js';
 import {Profiles} from '../app/profiles.mjs';
+
+test('phone preparation copies compatible video and stereo audio with a fallback for HEVC',()=>{
+ const video={codec_type:'video',width:1920,height:1080,codec_name:'h264',pix_fmt:'yuv420p',level:41};
+ const audio={codec_type:'audio',codec_name:'aac',profile:'LC',channels:2};
+ assert.deepEqual(videoOptions([video,audio],false).args,['-c:v','copy','-c:a','copy']);
+ const hevc={...video,codec_name:'hevc',pix_fmt:'yuv420p10le'};
+ const fast=videoOptions([{...video,disposition:{attached_pic:1}},hevc,{...audio,channels:6}],true);
+ assert.equal(fast.copyHEVC,true);
+ assert.ok(fast.args.includes('hvc1'));
+ assert.ok(fast.args.includes('aac'));
+ assert.ok(videoOptions([hevc],false).args.includes('libx264'));
+ assert.ok(videoOptions([],true).args.includes('libx264'));
+});
+
+test('only embedded text streams are offered, with distinct language and accessibility labels',async()=>{
+ const track={codec_type:'subtitle',codec_name:'subrip',tags:{language:'eng'}};
+ const streams=[{codec_type:'video'},{...track,index:1},{...track,index:2},
+  {...track,index:3,codec_name:'ass',disposition:{forced:1}},
+  {...track,index:4,codec_name:'hdmv_pgs_subtitle'}];
+ const {tracks,hasImages}=await subtitleTracks(path.join(os.tmpdir(),'unused-folder','file.mkv'),{streams,key:'fixture'},'ffmpeg');
+ assert.equal(hasImages,true);
+ assert.deepEqual(tracks.map(t=>t.label),['English','English (2)','English · Forced']);
+ assert.equal(new Set(tracks.map(t=>t.id)).size,3);
+});
+
+test('mobile artwork, profile photos and subtitles require login and stay scoped to the library',async t=>{
+ const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-phone-assets-'));
+ t.after(()=>rm(data,{recursive:true,force:true}));
+ const file={id:'a'.repeat(24),groupId:'film',kind:'movie',title:'Movie',path:path.join(data,'Film.mp4')};
+ await writeFile(file.path,'fixture');
+ await writeFile(path.join(data,'Film.en.srt'),'\uFEFF1\r\n00:00:02,500 --> 00:00:03,000\r\nHello\r\n');
+ await writeFile(path.join(data,'Film.de.vtt'),'WEBVTT\n\n00:02.000 --> 00:03.000\nHallo\n');
+ await writeFile(path.join(data,'Film 2.en.srt'),'Different film');
+ await mkdir(path.join(data,'artwork'));
+ await writeFile(path.join(data,'artwork','movie-12-poster.jpg'),'poster');
+ const profiles=new Profiles((_,fallback)=>fallback,()=>{},[file]);
+ profiles.add('Guest');
+ const pictures=new ProfilePictures((_,fallback)=>fallback,()=>{});
+ const photo=Buffer.from('test image');
+ pictures.save('main',{type:'photo',revision:'b'.repeat(24),data:photo.toString('base64')});
+ const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
+ const url=viewers()[0].avatar.url;
+ const password='phone test access code';
+ const server=createPhoneServer({host:'127.0.0.1',password,data,items:()=>[file],profiles,pictures,viewers,
+  catalogue:()=>Array(40).fill(file),artwork:()=>({}),publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const subs='/subtitles/'+file.id,poster='/artwork/movie-12-poster.jpg';
+ for(const route of [subs,poster,url,'/api/profiles'])assert.equal((await fetch(base+route)).status,401);
+ const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
+ const cookie=login.headers.get('set-cookie').split(';')[0];
+ const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});
+ const catalogue=await get('/api/catalogue',{'Accept-Encoding':'gzip'});
+ assert.equal(catalogue.headers.get('content-encoding'),'gzip');
+ assert.deepEqual((await catalogue.json()).profiles,viewers());
+ assert.deepEqual((await (await get('/api/profiles')).json()).profiles,viewers());
+ assert.equal((await get('/api/catalogue',{'Accept-Encoding':'gzip;q=0'})).headers.get('content-encoding'),null);
+ assert.deepEqual(Buffer.from(await (await get(url)).arrayBuffer()),photo);
+ assert.equal((await get(url.slice(0,-1)+'a')).status,404);
+ const image=await get(poster);
+ assert.equal(await image.text(),'poster');
+ assert.equal((await get(poster,{'If-None-Match':image.headers.get('etag')})).status,304);
+ const {tracks}=await (await get(subs)).json();
+ assert.deepEqual(tracks.map(t=>t.language).sort(),['de','en']);
+ for(const track of tracks){
+  assert.deepEqual(Object.keys(track).sort(),['id','label','language']);
+  const route=subs+'/'+track.id+'.vtt';
+  assert.equal((await fetch(base+route)).status,401);
+  const response=await get(route);
+  assert.match(response.headers.get('content-type'),/^text\/vtt/);
+  const text=await response.text();
+  assert.match(text,/^WEBVTT/);
+  assert.match(text,track.language==='en'?/00:00:02\.500 --> 00:00:03\.000\nHello/:/Hallo/);
+ }
+ assert.equal((await get(subs+'/'+'e'.repeat(24)+'.vtt')).status,404);
+ assert.equal((await get('/subtitles/'+'e'.repeat(24))).status,404);
+ profiles.remove('main');
+ assert.equal((await get(url)).status,404);
+});
 
 test('a shorter phone code requires an explicit local opt-in',()=>{
  assert.equal(validPhoneCode('x'.repeat(20)),true);
@@ -75,7 +158,7 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal(range.headers.get('content-range'),'bytes 2-5/10');
  assert.equal(await range.text(),'2345');
  assert.equal((await fetch(base+'/video/'+item.id,{headers:{...headers,Range:'bytes=10-'}})).status,416);
- assert.equal((await post('/api/history',{id:item.id,position:300,duration:2000},headers)).status,200);
+ assert.deepEqual(await (await post('/api/history',{id:item.id,position:300,duration:2000,heartbeat:true},headers)).json(),{ok:true});
  assert.equal(profiles.startTime(profiles.get(guest.id),item.id,{}),300);
  assert.equal(profiles.startTime(profiles.get(),item.id,{}),0);
  const completion={id:item.id,position:2000,duration:2000,ended:true};
