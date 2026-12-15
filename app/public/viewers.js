@@ -81,12 +81,15 @@ export function connectViewers(post){
  function paint(){
   $('#viewerPreview').replaceChildren(face(draft));for(const b of $('#avatarPalette').children)b.setAttribute('aria-pressed',String(draft?.type==='preset'&&draft.id===b.dataset.avatar));
   $('#viewerSave').disabled=saving||loadingPhoto;
+  $('#viewerDelete').disabled=saving||loadingPhoto;
  }
  function startEdit(person){
   returnMode=mode;mode='edit';editing=person||null;generation++;loadingPhoto=false;dialog.dataset.mode=mode;
   original=person?.avatar;draft=original||{type:'preset',id:(defaultPresets.find(p=>!people.some(v=>v.avatar?.id===p.id))||defaultPresets[0]).id};
   chooser.hidden=true;form.hidden=false;dialog.setAttribute('aria-labelledby','editorHeading');$('#editorHeading').textContent=person?'Edit profile':'Add profile';
   input.value=person?.name||'';$('#viewerSave').textContent=person?'Save changes':'Create profile';$('#viewerMessage').textContent='';fileInput.value='';
+  $('#viewerDelete').hidden=!person||people.length<2;
+  form.classList.remove('confirming');$('#viewerWarning').hidden=true;
   const buttons=presets.map(p=>{const b=document.createElement('button');b.className='avatar-choice';b.type='button';b.dataset.avatar=p.id;b.setAttribute('aria-label',p.name+' avatar');b.title=p.name;b.append(face({type:'preset',id:p.id}));return b;});
   $('#avatarPalette').replaceChildren(...buttons);paint();focus(input);
  }
@@ -102,13 +105,30 @@ export function connectViewers(post){
   catch(err){if(request===generation)$('#viewerMessage').textContent=err.message;}
   finally{if(request===generation){loadingPhoto=false;paint();}}
  };
- const cancelEdit=()=>grid(returnMode,editing?.id||selected);
+ function confirmDelete(show){
+  form.classList.toggle('confirming',show);$('#viewerWarning').hidden=!show;
+  $('#editorHeading').textContent=show?'Delete “'+editing.name+'”?':'Edit profile';
+  $('#viewerMessage').textContent='';focus($(show?'#viewerKeep':'#viewerDelete'));
+ }
+ $('#viewerDelete').onclick=()=>confirmDelete(true);
+ $('#viewerKeep').onclick=()=>confirmDelete(false);
+ $('#viewerConfirm').onclick=async()=>{
+  if(saving||!editing||$('#viewerWarning').hidden)return;
+  saving=true;form.querySelectorAll('button,input').forEach(b=>b.disabled=true);
+  try{
+   people=(await post('profiles/delete',{id:editing.id})).profiles;
+   if(!people.some(p=>p.id===selected)){choose(people[0].id);return;}
+   chip();grid('manage');
+  }catch(err){$('#viewerMessage').textContent=err.message;}
+  finally{saving=false;form.querySelectorAll('button,input').forEach(b=>b.disabled=false);}
+ };
+ const cancelEdit=()=>$('#viewerWarning').hidden?grid(returnMode,editing?.id||selected):confirmDelete(false);
  $('#viewerCancel').onclick=()=>{if(!saving)cancelEdit();};
  $('#exitProfiles').onclick=()=>{if(!saving)dialog.close();};
  dialog.addEventListener('cancel',e=>{if(saving){e.preventDefault();return;}if(mode==='edit'){e.preventDefault();cancelEdit();}else if(mode==='manage'){e.preventDefault();grid();}});
  dialog.addEventListener('close',()=>{generation++;loadingPhoto=false;});
  form.onsubmit=async e=>{
-  e.preventDefault();if(saving||loadingPhoto)return;
+  e.preventDefault();if(saving||loadingPhoto||!$('#viewerWarning').hidden)return;
   const isEdit=!!editing,request=generation;saving=true;form.querySelectorAll('button,input').forEach(b=>b.disabled=true);
   try{
    const body={name:input.value.trim()};if(editing)body.id=editing.id;if(draft!==original)body.avatar=draft;

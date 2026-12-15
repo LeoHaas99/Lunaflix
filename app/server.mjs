@@ -127,7 +127,7 @@ const server=http.createServer(async(req,res)=>{
  try {
   if(req.headers.host!==`127.0.0.1:${port}`) return json(res,403,{error:'Invalid host'});
   const url=new URL(req.url,origin);
-  const viewer=()=>profiles.get(req.headers['x-lunaflix-profile']||'main');
+  const viewer=()=>profiles.get(req.headers['x-lunaflix-profile']);
   if(req.method==='GET' && url.pathname==='/api/version') return json(res,200,{version:appVersion});
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-ancestors 'none'");
@@ -208,6 +208,26 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/window-startup'){
     if(!['desktop','tv'].includes(arg.launcher)||typeof arg.fullscreen!=='boolean')return json(res,400,{error:'Choose a launcher and its fullscreen setting.'});
     const next={...windowStartup(),[arg.launcher]:arg.fullscreen};put('windowStartup',next);return json(res,200,next);
+   }
+   if(url.pathname==='/api/profiles/delete'){
+    return await sessions.serial(()=>{
+     const previous=profiles.data,existing=viewers(),id=arg?.id;
+     db.exec('BEGIN IMMEDIATE');
+     try{
+      profiles.remove(id);
+      db.prepare('DELETE FROM kv WHERE key IN (?,?,?)').run('profilePicture.'+id,favoritesKey(arg),browseDefaultsKey(arg));
+      db.prepare('DELETE FROM hidden_collection_titles WHERE profile_id=?').run(id);
+      // Preserve default avatars when removing a viewer shifts the list.
+      for(const p of existing)if(p.id!==id&&!pictures.stored(p.id))pictures.save(p.id,p.avatar);
+      db.exec('COMMIT');
+     }catch(e){
+      db.exec('ROLLBACK');profiles.data=previous;pictures.cached.clear();
+      if(e instanceof RangeError)return json(res,400,{error:e.message});
+      throw e;
+     }
+     pictures.cached.delete(id);
+     return json(res,200,{profiles:viewers()});
+    });
    }
    if(['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)){
     const create=url.pathname.endsWith('/create');let chosen,record,name;

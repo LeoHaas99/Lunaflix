@@ -402,3 +402,8 @@ main[data-section=collections] .grid.folder-grid{--tile-min:max(246px,calc(var(-
 .version-action .icon {width:.85em;height:.85em;stroke-width:1.8}
 .version-action:is(:hover,:focus-visible),.version-name:has(input:not([hidden])) .version-action {color:var(--accent)}
 .version-action[aria-disabled=true] {opacity:.55;cursor:wait}
+.profile-editor .editor-actions{flex-wrap:wrap}
+#viewerDelete{margin-left:auto;color:#ff9b95}
+#viewerConfirm{background:#ae2929;color:white}
+#viewerWarning,#editorHeading{overflow-wrap:anywhere}
+.profile-editor.confirming>.editor-main,.profile-editor.confirming>.editor-actions{display:none}

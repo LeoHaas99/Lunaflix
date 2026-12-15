@@ -30,6 +30,7 @@ export class ProfilePlayback {
  }
  closed(){return this.serial(async()=>{if((this.profiles.data.sessions.length||this.profiles.data.legacyBaseline)&&!await this.isRunning())await this.collect();});}
  start(p,item,{fullscreen=false,launcher=null}={}){return this.serial(async()=>{
+  this.profiles.get(p.id); // A queued deletion may have run first.
   await this.initialize();
   const previous=this.profiles.data.sessions;
   if(previous.length){

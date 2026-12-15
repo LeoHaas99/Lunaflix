@@ -100,7 +100,11 @@
   <div class="editor-main"><div class="preview-column"><div id="viewerPreview" class="editor-avatar"></div><button type="button" class="photo-btn" id="uploadAvatar"><svg class="icon" aria-hidden="true"><use href="/icons.svg#photo"></use></svg><span>Upload photo</span></button><input id="avatarFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></div>
   <div class="editor-fields"><label for="viewerName">Profile name</label><input id="viewerName" required maxlength="40" autocomplete="off" placeholder="Name"><fieldset><legend>Choose an avatar</legend><div id="avatarPalette" class="avatar-palette"></div></fieldset>
   <p class="editor-tip">Or upload a JPG, PNG, or WebP. You’ll see a square preview before saving.</p></div></div>
-  <p id="viewerMessage" role="status" class="editor-status"></p><div class="editor-actions"><button id="viewerSave" class="primary">Create profile</button><button id="viewerCancel" type="button" class="secondary">Cancel</button></div>
+  <p id="viewerMessage" role="status" class="editor-status"></p><div class="editor-actions"><button id="viewerSave" class="primary">Create profile</button><button id="viewerCancel" type="button" class="secondary">Cancel</button><button id="viewerDelete" type="button" class="secondary" hidden>Delete profile</button></div>
+  <section id="viewerWarning" hidden>
+   <p>This permanently deletes the profile, watch history, progress, favorites and browsing preferences. Your media and other profiles will stay intact.</p>
+   <div class="editor-actions"><button type="button" id="viewerKeep" class="secondary">Cancel</button><button type="button" id="viewerConfirm" class="primary">Delete profile</button></div>
+  </section>
  </form></dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><button class="close" aria-label="Close settings">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div><h2 id="settingsTitle">Settings</h2>
  <section class="app-status" aria-label="Library storage">

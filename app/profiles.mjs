@@ -22,7 +22,17 @@ export class Profiles {
  save(){this.put(key,this.data);}
  rank(){return --this.data.serial;}
  list(){return this.data.people.map(({id,name})=>({id,name}));}
- get(id=main){const p=this.data.people.find(p=>p.id===id);if(!p)throw Error('This profile no longer exists.');return p;}
+ get(id=this.data.people[0].id){const p=this.data.people.find(p=>p.id===id);if(!p)throw Error('This profile no longer exists.');return p;}
+ remove(id){
+  if(!this.data.people.some(p=>p.id===id))throw new RangeError('Choose an existing profile to delete.');
+  if(this.data.people.length===1)throw new RangeError('Keep at least one profile.');
+  const next={...this.data,people:this.data.people.filter(p=>p.id!==id),
+   sessions:this.data.sessions.filter(s=>s.profileId!==id),
+   owners:Object.fromEntries(Object.entries(this.data.owners).filter(([,owner])=>owner!==id))};
+  // Legacy player history belongs only to the original viewer.
+  if(id===main){next.seeded=true;delete next.legacyBaseline;}
+  this.put(key,next);this.data=next;
+ }
  name(value,except){if(typeof value!=='string'||!value.trim()||value.trim().length>40)throw Error('Enter a profile name of 1 to 40 characters.');
   const name=value.trim();if(this.data.people.some(p=>p.id!==except&&p.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('A profile with this name already exists.');return name;}
  add(value){const p=blank(randomUUID(),this.name(value));this.data.people.push(p);this.save();return {id:p.id,name:p.name};}

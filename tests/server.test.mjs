@@ -314,6 +314,20 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
         assert.equal((await open(url)).status,400,url);
       }
     });
+    await t.test('deletion persists, preserves remaining avatars and protects the last viewer',async()=>{
+      const {token}=await(await fetch(base+'/api/session')).json();
+      const remove=id=>fetch(base+'/api/profiles/delete',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id})});
+      const list=async()=>(await(await fetch(base+'/api/profiles')).json()).profiles;
+      const people=await list(),last=people.at(-1);
+      assert.ok(people.length>1);
+      assert.equal((await remove()).status,400);
+      for(const p of people.slice(0,-1))assert.equal((await remove(p.id)).status,200);
+      assert.equal((await remove('main')).status,400);
+      assert.equal((await remove(last.id)).status,400);
+      child.kill();await done;await start();
+      assert.deepEqual(await list(),[last]);
+      assert.equal((await(await fetch(base+'/api/library')).json()).profile.id,last.id);
+    });
   } finally {
     if(child&&child.exitCode===null){child.kill();await done;}
     const resolved=await fs.realpath(dir);

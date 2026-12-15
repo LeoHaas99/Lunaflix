@@ -7,6 +7,21 @@ import {PlaybackProgress} from '../app/progress.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+test('removing the original viewer retires legacy history and only their playback records',async()=>{
+ const {profiles,first,other,get,put,service}=fixture();
+ profiles.data.legacyBaseline={f:120};
+ profiles.data.owners={f:first.id,ep:other.id};
+ profiles.data.sessions=[{profileId:first.id},{profileId:other.id}];
+ profiles.remove(first.id);
+ await assert.rejects(service.start(first,items[0]),/no longer exists/);
+ const saved=new Profiles(get,put);
+ assert.deepEqual(saved.get(),other);
+ assert.deepEqual(saved.data.owners,{ep:other.id});
+ assert.deepEqual(saved.data.sessions,[{profileId:other.id}]);
+ assert.equal(saved.data.legacyBaseline,undefined);
+ assert.equal(saved.seed({readable:true,positions:{}},items),false);
+ assert.throws(()=>saved.remove(other.id),/at least one/);
+});
 const items=[{id:'f',groupId:'film',path:'E:/Movies/F.mkv',kind:'movie',size:1},{id:'ep',groupId:'show',path:'E:/TV/1.mkv',kind:'series',season:1,episode:1},{id:'next',groupId:'show',path:'E:/TV/2.mkv',kind:'series',season:1,episode:2},{id:'old',groupId:'legacy',importedWatched:true,kind:'movie'}];
 function fixture(){
  const store={states:{film:{watched:true}}},get=(k,d)=>structuredClone(store[k]??d),put=(k,v)=>{store[k]=structuredClone(v);};
