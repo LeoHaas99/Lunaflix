@@ -1,9 +1,36 @@
-const mime=audio=>'video/mp4; codecs="avc1.42C01F'+(audio?', mp4a.40.2':'')+'"';
+const mime=(audio,level)=>'video/mp4; codecs="avc1.42C0'+level.toString(16)+(audio?', mp4a.40.2':'')+'"';
 const nativeHls=video=>!!video.canPlayType('application/vnd.apple.mpegurl');
-const mediaSource=audio=>!!window.MediaSource?.isTypeSupported(mime(audio));
+const mediaSource=(audio,level)=>!!window.MediaSource?.isTypeSupported(mime(audio,level));
 
 export function canStream(video){
- return nativeHls(video)||mediaSource(true);
+ return nativeHls(video)||mediaSource(true,31);
+}
+
+export function canStreamUHD(video){
+ return mediaSource(true,51)||!!(nativeHls(video)&&video.canPlayType(mime(true,51)));
+}
+
+// Measure the whole trip, including PC encoding. Step down quickly if a
+// fragment arrives late. Require several fast fragments before stepping up.
+export function adaptiveQuality(variants,connection){
+ const slow=connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType);
+ const fullHD=variants.findIndex(v=>v.height===1080);
+ let index=slow?0:fullHD<0?variants.length-1:fullHD;
+ let fast=0;
+ return {
+  get current(){return variants[index];},
+  sample(elapsed,seconds,ahead){
+   if(elapsed>seconds*.9&&ahead<12){
+    index=Math.max(0,index-1);
+    fast=0;
+   }else if(elapsed<seconds*.5&&!connection?.saveData){
+    if(++fast>=3&&ahead>=8){
+     index=Math.min(variants.length-1,index+1);
+     fast=0;
+    }
+   }else fast=0;
+  },
+ };
 }
 
 // Use the same timed fragments for native HLS and browsers with MediaSource.
@@ -11,13 +38,17 @@ export function attachStream(video,plan,failed){
  const base='/stream/'+plan.token+'/';
  // Some native HLS players fetch the opening segments before seeking. On
  // resume or a PGS change, go straight to the requested segment when possible.
- if(nativeHls(video)&&(!plan.start||!mediaSource(plan.audio))){
+ const {duration,count,seconds,start,audio,variants}=plan;
+ const level=variants.at(-1).level;
+ if(nativeHls(video)&&((variants.length===1&&!start)||!mediaSource(audio,level))){
   video.src=base+'index.m3u8';
   return ()=>{};
  }
  const source=new MediaSource();
  const url=URL.createObjectURL(source);
- const {duration,count,seconds,start,audio}=plan;
+ const quality=adaptiveQuality(variants,navigator.connection);
+ const ahead=level>=51?12:20;
+ let loaded=quality.current;
  let next=Math.min(count-1,Math.floor(start/seconds));
  let buffer,request,busy=false,closed=false;
 
@@ -28,9 +59,10 @@ export function attachStream(video,plan,failed){
    action();
   });
  }
- async function read(name){
+ async function read(size,name){
   request=new AbortController();
-  const response=await fetch(base+name,{signal:request.signal});
+  const path=variants.length>1?size.id+'/':'';
+  const response=await fetch(base+path+name,{signal:request.signal});
   if(!response.ok)throw Error('Stream unavailable.');
   return response.arrayBuffer();
  }
@@ -50,20 +82,32 @@ export function attachStream(video,plan,failed){
   if(closed||busy||!buffer)return;
   busy=true;
   try{
-   while(!closed&&next<count&&next*seconds<(video.readyState?video.currentTime:start)+20){
+   while(!closed&&next<count&&next*seconds<(video.readyState?video.currentTime:start)+ahead){
     const index=next;
-    const bytes=await read(index+'.m4s');
+    const size=quality.current;
+    const before=performance.now();
+    const bytes=await read(size,index+'.m4s');
+    const elapsed=(performance.now()-before)/1000;
     if(closed||index!==next)continue;
     const time=index*seconds;
-    if(buffer.buffered.length&&buffer.buffered.start(0)<time-48){
-     await update(()=>buffer.remove(0,time-36));
+    if(buffer.buffered.length&&buffer.buffered.start(0)<time-2*ahead-4){
+     await update(()=>buffer.remove(0,time-2*ahead));
     }
-    if(buffer.buffered.length&&buffer.buffered.end(buffer.buffered.length-1)>time+32){
-     await update(()=>buffer.remove(time+24,duration+1));
+    if(buffer.buffered.length&&buffer.buffered.end(buffer.buffered.length-1)>time+ahead+8){
+     await update(()=>buffer.remove(time+ahead,duration+1));
+    }
+    if(!closed&&size!==loaded){
+     const init=await read(size,'init.mp4');
+     if(closed||index!==next)continue;
+     await update(()=>buffer.appendBuffer(init));
+     loaded=size;
     }
     if(closed||index!==next)continue;
     await update(()=>buffer.appendBuffer(bytes));
-    if(index===next)next++;
+    if(index===next){
+     next++;
+     quality.sample(elapsed,seconds,next*seconds-video.currentTime);
+    }
    }
    if(!closed&&next===count&&source.readyState==='open')source.endOfStream();
   }catch(error){
@@ -74,8 +118,8 @@ export function attachStream(video,plan,failed){
  source.addEventListener('sourceopen',async()=>{
   if(closed)return;
   try{
-   buffer=source.addSourceBuffer(mime(audio));
-   const init=await read('init.mp4');
+   buffer=source.addSourceBuffer(mime(audio,level));
+   const init=await read(loaded,'init.mp4');
    if(closed)return;
    await update(()=>buffer.appendBuffer(init));
    if(closed)return;

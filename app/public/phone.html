@@ -40,6 +40,17 @@
           <button value="small">Small</button><button value="medium">Medium</button><button value="large">Large</button>
         </div>
       </fieldset>
+      <div id="quality-setting">
+        <label for="quality">Streaming quality</label>
+        <select id="quality" aria-describedby="quality-note">
+          <option value="auto">Auto</option>
+          <option value="480">480p · Data saver</option>
+          <option value="720">720p · HD</option>
+          <option value="1080">1080p · Full HD</option>
+          <option value="original">Original</option>
+        </select>
+        <small id="quality-note"></small>
+      </div>
       <label for="language">Preferred subtitles</label>
       <select id="language">
         <option value="">Off</option>
@@ -113,7 +124,11 @@
         <progress id="preparing" aria-label="Preparing video" hidden></progress>
         <p id="player-status" role="status"></p>
         <video id="video" controls playsinline hidden></video>
-        <label id="subtitle-picker" hidden>Subtitles
+        <label id="quality-picker" class="player-picker" hidden>Quality
+          <select id="play-quality"></select>
+        </label>
+        <small id="stream-info"></small>
+        <label id="subtitle-picker" class="player-picker" hidden>Subtitles
           <select id="subtitles"></select>
         </label>
         <small id="subtitle-status" role="status"></small>

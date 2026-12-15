@@ -57,6 +57,19 @@ test('PGS overlays require encoding even for compatible H.264 and HEVC streams',
  }
 });
 
+test('prepared phone copies obey quality caps, even for compatible video and PGS',()=>{
+ const video={codec_type:'video',width:3840,height:2160,codec_name:'hevc',pix_fmt:'yuv420p10le'};
+ assert.equal(videoOptions([video],true,null,'original').copyHEVC,true);
+ for(const [quality,width] of [['480',854],['720',1280],['1080',1920],['auto',1920]]){
+  const {args,copyHEVC}=videoOptions([video],true,null,quality);
+  assert.equal(copyHEVC,false);
+  assert.ok(args[args.indexOf('-vf')+1].includes('min('+width+',iw)'));
+ }
+ const pgs=videoOptions([video],true,2,'original');
+ assert.equal(pgs.copyHEVC,false);
+ assert.ok(pgs.args[pgs.args.indexOf('-filter_complex')+1].includes('min(3840,iw)'));
+});
+
 test('a preferred language selects full text before PGS, then forced tracks',()=>{
  const forced={language:'en',label:'English · Forced'};
  const pgs={language:'en',label:'English · PGS',pgs:true};

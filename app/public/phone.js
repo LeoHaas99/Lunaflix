@@ -1,6 +1,6 @@
 import {continueFor} from './continue.js';
 import {face} from './avatar-presets.js';
-import {attachStream,canStream} from './phone-stream.js';
+import {attachStream,canStream,canStreamUHD} from './phone-stream.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 
 const $ = id => document.getElementById(id);
@@ -44,7 +44,7 @@ function handleError(error) {
 }
 
 function selectViewer(person){
- settings.load(person);
+ settings.load(person,conversion);
  profile.value=person.id;
  profile.replaceChildren(face(person.avatar),element('span',person.name,'name'));
  profile.setAttribute('aria-label','Switch profile. Current viewer: '+person.name);
@@ -175,12 +175,15 @@ function checkpoint(ended = false, stopped = false, leaving = false){
 
 function stopVideo(){
  checkpoint(video.ended,true);
+ clearTimeout(active?.waiting);
  if(active?.stream)closeStream(active);
  active = undefined;
  video.pause();
  video.replaceChildren();
  subtitles.replaceChildren();
  $('subtitle-picker').hidden=true;
+ $('quality-picker').hidden=true;
+ $('stream-info').textContent='';
  $('subtitle-status').textContent='';
  video.removeAttribute('src');
  video.load();
@@ -201,8 +204,26 @@ function closeStream(playback){
 }
 
 function playbackPosition(playback){
- return video.readyState?video.currentTime:playback.resume;
+ return playback.started||video.readyState?video.currentTime:playback.resume;
 }
+
+function showResolution(){
+ if(!active||!video.videoWidth||video.hidden)return;
+ const mode=active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
+ $('stream-info').textContent=mode+' · '+video.videoWidth+' × '+video.videoHeight;
+}
+video.addEventListener('resize',showResolution);
+
+function changePlayback(playback,options={}){
+ const {file,subtitle,choices}=playback;
+ return play(file,{subtitle,choices,position:playbackPosition(playback),paused:video.paused&&!playback.interrupted,...options});
+}
+
+$('play-quality').onchange=()=>{
+ if(!active)return;
+ settings.quality=$('play-quality').value;
+ void changePlayback(active);
+};
 
 function offerFullCopy(playback){
  const {file,subtitle}=playback;
@@ -217,6 +238,10 @@ function offerFullCopy(playback){
 function streamFailed(playback){
  if(active!==playback||playback.interrupted)return;
  playback.interrupted=true;
+ if(settings.quality==='auto'&&playback.stream?.variants.some(v=>v.height>1080)){
+  void changePlayback(playback,{prepare:true,uhd:false});
+  return;
+ }
  playback.resume=playbackPosition(playback);
  video.pause();
  closeStream(playback);
@@ -227,6 +252,18 @@ function streamFailed(playback){
 
 function watchBuffer(playback){
  clearTimeout(playback.waiting);
+ // Auto initially keeps compatible files untouched. If direct playback
+ // stalls on a slow connection, resume via the adaptive stream instead.
+ if(!playback.stream){
+  if(!playback.prepare&&settings.quality==='auto'&&conversion&&canStream(video)){
+   playback.waiting=setTimeout(()=>{
+    if(active===playback&&!video.paused&&video.readyState<3){
+     void changePlayback(playback,{prepare:true,uhd:false});
+    }
+   },5000);
+  }
+  return;
+ }
  playback.waiting=setTimeout(()=>{
   if(active!==playback||!playback.stream||video.paused||video.readyState>=3)return;
   $('player-status').textContent='Still buffering. Keep waiting or prepare a full copy.';
@@ -263,8 +300,7 @@ subtitles.onchange=()=>{
  if(!active?.choices)return;
  const subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
  if(active.subtitle?.pgs||subtitle?.pgs){
-  void play(active.file,{subtitle,choices:active.choices,position:playbackPosition(active),
-   paused:video.paused&&!active.interrupted,stream:!active.fullCopy});
+  void changePlayback(active,{subtitle,stream:!active.fullCopy});
   return;
  }
  for(const node of video.querySelectorAll('track')){
@@ -330,7 +366,7 @@ async function startVideo(playback){
 async function play(file,{
  prepare=conversion&&file.prepareFirst,
  hevc=!!video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0"'),
- stream=true,position,subtitle,choices,paused=false,
+ stream=true,position,subtitle,choices,paused=false,uhd=canStreamUHD(video),
 }={}){
  stopVideo();
  const entry = history.positions?.[file.id];
@@ -353,7 +389,10 @@ async function play(file,{
   if(active!==playback||!detail.open)return;
  }
  const pgs=subtitle?.pgs?subtitle.id:undefined;
- if(pgs)prepare=true;
+ const quality=settings.quality;
+ const direct=!prepare&&!pgs;
+ const fixed=quality!=='original'&&quality!=='auto';
+ if(pgs||(conversion&&(fixed||(quality==='auto'&&navigator.connection?.saveData))))prepare=true;
  playback.prepare=prepare;
  playback.subtitle=subtitle;
  video.preload=paused?'auto':'metadata';
@@ -361,12 +400,14 @@ async function play(file,{
   $('preparing').hidden=false;
   $('player-status').textContent='Starting stream…';
   try{
-   const result=await api('/stream/'+file.id,{body:{resume:playback.resume,subtitle:pgs}});
+   const result=await api('/stream/'+file.id,{body:{resume:playback.resume,subtitle:pgs,quality,uhd,direct:direct&&fixed}});
    playback.stream=result.stream;
    if(active!==playback||!detail.open){closeStream(playback);return;}
+   if(result.direct)playback.prepare=prepare=false;
    if(playback.stream){
     playback.detach=attachStream(video,playback.stream,()=>streamFailed(playback));
     video.hidden=false;
+    $('quality-picker').hidden=!conversion;
     watchBuffer(playback);
     if(!paused)void startVideo(playback);
     void loadSubtitles(playback);
@@ -385,7 +426,7 @@ async function play(file,{
   try{
    let retry = true;
    while(active===playback && detail.open){
-    const {state,copyHEVC} = await api('/video/'+file.id,{body:{retry,hevc,subtitle:pgs}});
+    const {state,copyHEVC} = await api('/video/'+file.id,{body:{retry,hevc,subtitle:pgs,quality}});
     retry = false;
     if(active!==playback || !detail.open)return;
     if(state==='ready'){playback.copyHEVC=copyHEVC;break;}
@@ -409,12 +450,15 @@ async function play(file,{
  }
  $('player-status').textContent='Loading video…';
  video.hidden = false;
- video.src = '/video/'+file.id+(prepare?'?prepared=1':'')+(pgs?'&subtitle='+pgs:'');
+ $('quality-picker').hidden=!conversion;
+ video.src = '/video/'+file.id+(prepare?'?prepared=1&quality='+quality:'')+(pgs?'&subtitle='+pgs:'');
+ if(!prepare)watchBuffer(playback);
  if(!paused)void startVideo(playback);
  void loadSubtitles(playback);
 }
 
 video.addEventListener('loadedmetadata',()=>{
+ showResolution();
  $('preparing').hidden=true;
  if(active?.resume && active.resume<video.duration)video.currentTime=active.resume;
  if(active?.paused)$('player-status').textContent='';
@@ -426,7 +470,7 @@ video.addEventListener('playing',()=>{
  $('player-status').textContent='';
  $('player-actions').replaceChildren();
 });
-video.addEventListener('waiting',()=>{if(active?.stream)watchBuffer(active);});
+video.addEventListener('waiting',()=>{if(active)watchBuffer(active);});
 video.addEventListener('pause',()=>{if(!video.ended)checkpoint(false,true);});
 video.addEventListener('ended',()=>checkpoint(true));
 video.addEventListener('error',()=>{
@@ -435,6 +479,10 @@ video.addEventListener('error',()=>{
  const status=$('player-status');
  const {file,prepare,subtitle}=active;
  const position=playbackPosition(active);
+ if(!prepare&&conversion&&settings.quality==='auto'){
+  void changePlayback(active,{prepare:true,paused:false});
+  return;
+ }
  status.textContent = 'This video could not play. Check that the media drive is connected.';
  if(subtitle?.pgs){
   showAction('Play without subtitles',()=>play(file,{subtitle:null,position}));

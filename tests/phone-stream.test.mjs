@@ -6,16 +6,19 @@ import path from 'node:path';
 import test from 'node:test';
 import {fragments,phoneStreams,playlist,streamPlan} from '../app/phone-stream.mjs';
 import {createPhoneServer} from '../app/phone.mjs';
+import {adaptiveQuality} from '../app/public/phone-stream.js';
 
 const source={duration:18.25,streams:[
  {codec_type:'video',disposition:{attached_pic:1}},
- {codec_type:'video',avg_frame_rate:'24000/1001'},
+ {codec_type:'video',avg_frame_rate:'24000/1001',width:3840,height:2160},
  {codec_type:'audio'},
 ]};
 
 test('stream advertises the entire movie including resume and a partial final segment',()=>{
  const plan=streamPlan(source,12.5);
- assert.deepEqual(plan,{duration:18.25,rate:24,seconds:4,count:5,audio:true,start:12.5});
+ const {variants,...timeline}=plan;
+ assert.deepEqual(timeline,{duration:18.25,rate:24,seconds:4,count:5,audio:true,start:12.5});
+ assert.deepEqual(variants.map(v=>v.height),[480,720,1080,2160]);
  const list=playlist(plan);
  assert.match(list,/^#EXTM3U/);
  assert.match(list,/#EXT-X-START:TIME-OFFSET=12\.500,PRECISE=YES/);
@@ -25,6 +28,57 @@ test('stream advertises the entire movie including resume and a partial final se
  assert.equal(streamPlan(source,-2).start,0);
  assert.equal(streamPlan({...source,duration:NaN}),null);
  assert.equal(streamPlan({...source,streams:[]}),null);
+});
+
+test('quality is bounded by the source, device and fixed setting',()=>{
+ const heights=(media,quality,uhd)=>streamPlan(media,0,quality,uhd).variants.map(v=>v.height);
+ for(const height of [480,720,1080])assert.deepEqual(heights(source,String(height)),[height]);
+ assert.deepEqual(heights(source,'original'),[2160]);
+ assert.deepEqual(heights(source,'auto',false),[480,720,1080]);
+ assert.deepEqual(heights(source,'original',false),[1080]);
+ const hd={...source,streams:[{codec_type:'video',width:1280,height:536}]};
+ assert.deepEqual(heights(hd,'auto'),[480,720]);
+ assert.deepEqual(heights(hd,'1080'),[720]);
+ for(const invalid of [null,{},['auto'],'2160','-vf',720])assert.throws(()=>heights(source,invalid),/Invalid phone quality/);
+});
+
+test('Auto adapts to delivery speed and does not promote a data saver connection',()=>{
+ const {variants}=streamPlan(source);
+ const auto=adaptiveQuality(variants);
+ assert.equal(auto.current.height,1080);
+ auto.sample(1,4,5);
+ auto.sample(1,4,7);
+ assert.equal(auto.current.height,1080);
+ auto.sample(1,4,10);
+ assert.equal(auto.current.height,2160);
+ for(const height of [1080,720,480,480]){
+  auto.sample(4.5,4,3);
+  assert.equal(auto.current.height,height);
+ }
+ const saver=adaptiveQuality(variants,{saveData:true});
+ for(let i=0;i<6;i++)saver.sample(.1,4,16);
+ assert.equal(saver.current.height,480);
+ const fixed=adaptiveQuality(streamPlan(source,0,'1080').variants,{saveData:true});
+ fixed.sample(9,4,0);
+ assert.equal(fixed.current.height,1080);
+});
+
+test('HLS Auto offers only available variants and keeps the same resume time',async()=>{
+ const streams=phoneStreams('unused');
+ const file={id:'a'.repeat(24),path:'movie.mkv'};
+ const {token}=streams.open(file,source,8.5,null,'auto',false);
+ const get=name=>streams.read(token,name,[file]);
+ const master=(await get('index.m3u8')).body.toString();
+ assert.match(master,/avc1.42C028,mp4a.40.2"\n1080\/index.m3u8/);
+ assert.doesNotMatch(master,/2160/);
+ assert.equal(await get('2160/init.mp4'),null);
+ for(const height of [480,720,1080]){
+  assert.ok(master.includes(height+'/index.m3u8'));
+  const list=(await get(height+'/index.m3u8')).body.toString();
+  assert.match(list,/#EXT-X-START:TIME-OFFSET=8\.500/);
+  assert.match(list,/4\.m4s\n#EXT-X-ENDLIST/);
+ }
+ streams.close(token);
 });
 
 function box(name){

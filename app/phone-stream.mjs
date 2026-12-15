@@ -1,13 +1,15 @@
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {availableParallelism} from 'node:os';
-import {videoFilter,pgsIndex} from './phone-media.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {videoFilter,pgsIndex,renditions,scaleVideo} from './phone-media.mjs';
 
 const seconds=4;
-const maxBox=12*1024*1024;
+// Allow for a four-second UHD fragment plus a burst from the encoder buffer.
+const maxBox=20*1024*1024;
 
 // Advertise the full timeline up front. Only requested segments are encoded.
-export function streamPlan({streams,duration},resume=0){
+export function streamPlan({streams,duration},resume=0,quality='auto',uhd=true){
  const video=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
  if(!video||!Number.isFinite(duration)||duration<=0||duration>86400)return null;
  const [num,den]=String(video.avg_frame_rate).split('/').map(Number);
@@ -17,7 +19,21 @@ export function streamPlan({streams,duration},resume=0){
  // Container durations can include a few extra milliseconds of audio padding.
  const count=Math.max(1,Math.ceil((duration-.08)/seconds));
  const start=Number.isFinite(resume)&&resume>0&&resume<duration?resume:0;
- return {seconds,count,duration,audio,rate,start};
+ const variants=renditions(video,quality,uhd);
+ return {seconds,count,duration,audio,rate,start,variants};
+}
+
+// The native HLS player picks a rendition based on measured download speed.
+// Offer Full HD first so that an unknown connection needn't start at 4K.
+export function masterPlaylist({variants,audio}){
+ const lines=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-INDEPENDENT-SEGMENTS'];
+ const initial=variants.find(v=>v.id==='1080')||variants.at(-1);
+ for(const v of [initial,...variants.filter(v=>v!==initial)]){
+  const codecs='avc1.42C0'+v.level.toString(16)+(audio?',mp4a.40.2':'');
+  const bandwidth=Math.ceil((v.mbps*1.2+.2)*1e6);
+  lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},CODECS="${codecs}"`,v.id+'/index.m3u8');
+ }
+ return lines.join('\n')+'\n';
 }
 
 export function playlist({duration,count,start}){
@@ -66,15 +82,16 @@ export async function* fragments(input){
  if(used||first)throw Error('Incomplete stream.');
 }
 
-function encoder(ffmpeg,file,{rate,audio},index,pgs){
+function encoder(ffmpeg,file,{rate,audio},index,pgs,size){
  const start=index*seconds;
  const threads=String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2))));
  const child=spawn(ffmpeg,[
   '-v','error','-nostdin','-protocol_whitelist','file','-ss',String(start),'-i',file,
   '-map',pgs==null?'0:V:0':'[captioned]','-map','0:a:0?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
-  ...videoFilter(`fps=${rate}:start_time=0,scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,pgs),
+  ...videoFilter(`fps=${rate}:start_time=0,${scaleVideo(size)}`,pgs),
   '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads',threads,
-  '-profile:v','baseline','-level:v','3.1','-pix_fmt','yuv420p','-crf','22','-maxrate','5M','-bufsize','8M',
+  '-profile:v','baseline','-level:v',(size.level/10).toFixed(1),'-pix_fmt','yuv420p','-crf','22',
+  '-maxrate',size.mbps+'M','-bufsize',size.buffer+'M',
   '-g',String(rate*seconds),'-sc_threshold','0',
   ...(audio?['-af','aresample=48000:async=1:first_pts=0','-c:a','aac','-ar','48000','-ac','2','-b:a','128k']:[]),
   // Keep timestamps on the original timeline after a seek. AAC has one frame of delay.
@@ -100,7 +117,6 @@ function stop(session){
 // FFmpeg between requests. A distant seek starts a new encoder at that time.
 async function readPart(session,index,ffmpeg){
  const {plan,file}=session;
- if(index===-1&&session.init)return session.init;
  let job=session.job;
  if(job&&index>=0&&!job.cache.has(index)&&(index<job.next||index>job.next+2)){
   // Native HLS may request segment zero alongside init even on resume.
@@ -112,7 +128,7 @@ async function readPart(session,index,ffmpeg){
  }
  if(!job){
   const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/seconds)):index;
-  job=session.job=encoder(ffmpeg,file,plan,first,session.pgs);
+  job=session.job=encoder(ffmpeg,file,plan,first,session.pgs,session.size);
  }
  clearTimeout(job.timer);
  job.timer=setTimeout(()=>stop(session),60000).unref();
@@ -127,7 +143,7 @@ async function readPart(session,index,ffmpeg){
     job.cache.set(-1,value);
    }else{
     job.cache.set(job.next++,value);
-    job.cache.delete(job.next-5);
+    job.cache.delete(job.next-(session.size.height>1080?3:5));
    }
    job.reading=undefined;
   });
@@ -141,31 +157,51 @@ export function phoneStreams(ffmpeg){
  const sessions=new Map();
  function close(token){
   const session=sessions.get(token);
-  if(session)stop(session);
+  if(session)for(const variant of session.variants)stop(variant);
   sessions.delete(token);
  }
  return {
-  open(item,source,resume,subtitle){
+  open(item,source,resume,subtitle,quality,uhd){
    const pgs=pgsIndex(source,subtitle);
-   const plan=streamPlan(source,resume);
+   const plan=streamPlan(source,resume,quality,uhd);
    if(!plan)return null;
    if(sessions.size>=12){
-    const idle=[...sessions.values()].find(s=>!s.job);
+    const idle=[...sessions.values()].find(s=>s.variants.every(v=>!v.job));
     if(!idle)return null;
     close(idle.token);
    }
    const token=randomBytes(16).toString('hex');
-   sessions.set(token,{token,id:item.id,file:item.path,plan,pgs});
+   const variants=plan.variants.map(size=>({size,file:item.path,plan,pgs}));
+   sessions.set(token,{token,id:item.id,file:item.path,plan,variants});
    return {token,...plan};
   },
   async read(token,name,items){
    const session=sessions.get(token);
    if(!session||!items.some(f=>f.id===session.id&&f.path===session.file))return null;
-   if(name==='index.m3u8')return {type:'application/vnd.apple.mpegurl',body:Buffer.from(playlist(session.plan))};
-   const index=name==='init.mp4'?-1:Number.parseInt(name,10);
+   const part=/^(?:(\d+)\/)?(index\.m3u8|init\.mp4|\d{1,6}\.m4s)$/.exec(name);
+   if(!part)return null;
+   const {variants,plan}=session;
+   const variant=part[1]?variants.find(v=>v.size.id===part[1]):variants.find(v=>v.size.id==='1080')||variants.at(-1);
+   if(!variant)return null;
+   if(part[2]==='index.m3u8'){
+    const text=!part[1]&&variants.length>1?masterPlaylist(plan):playlist(plan);
+    return {type:'application/vnd.apple.mpegurl',body:Buffer.from(text)};
+   }
+   const index=part[2]==='init.mp4'?-1:Number.parseInt(part[2],10);
    if(!Number.isInteger(index)||index>=session.plan.count||index< -1)return null;
-   if(!session.job&&[...sessions.values()].filter(s=>s.job).length>=3)throw Error('Busy.');
-   const body=await readPart(session,index,ffmpeg);
+   // Native HLS often asks for the header and the next fragment together.
+   // Let the numbered request start the encoder at the correct timestamp.
+   if(index===-1&&!variant.init&&!variant.job&&variants.some(v=>v.job)){
+    await delay(20);
+    if(!sessions.has(token))return null;
+   }
+   if(index===-1&&variant.init)return {type:'video/mp4',body:variant.init};
+   // Switching quality must not leave idle encoders running at every size.
+   for(const other of variants){
+    if(other!==variant&&other.job&&!other.job.reading)stop(other);
+   }
+   if(!variant.job&&[...sessions.values()].flatMap(s=>s.variants).filter(v=>v.job).length>=3)throw Error('Busy.');
+   const body=await readPart(variant,index,ffmpeg);
    return {type:'video/mp4',body};
   },
   close,

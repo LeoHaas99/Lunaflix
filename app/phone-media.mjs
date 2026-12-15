@@ -48,14 +48,50 @@ export function videoFilter(filter,pgs){
  return ['-filter_complex',`[0:V:0]${filter},format=yuv420p[main];[0:${pgs}][main]scale2ref=w=iw:h=ih[sub][base];[base][sub]overlay=eof_action=pass[captioned]`];
 }
 
-export function videoOptions(streams,hevc,pgs){
+// Keep the encoder limits, the HLS manifest and the browser's codec in sync.
+const sizes=[
+ {id:'480', width:854, height:480, level:31,mbps:2,buffer:3},
+ {id:'720', width:1280,height:720, level:31,mbps:5,buffer:8},
+ {id:'1080',width:1920,height:1080,level:40,mbps:9,buffer:14},
+ {id:'2160',width:3840,height:2160,level:51,mbps:24,buffer:32},
+];
+
+export function phoneQuality(value='auto'){
+ if(!['480','720','1080','original','auto'].includes(value))throw Error('Invalid phone quality.');
+ return value;
+}
+
+export function fits(video,size){
+ return video?.width>0&&video.height>0&&video.width<=size.width&&video.height<=size.height;
+}
+
+export function renditions(video,quality='auto',uhd=true){
+ phoneQuality(quality);
+ const target=quality==='original'||quality==='auto'?(uhd?'2160':'1080'):quality;
+ const available=[];
+ for(const size of sizes){
+  available.push(size);
+  if(fits(video,size)||size.id===target)break;
+ }
+ return quality==='auto'?available:available.slice(-1);
+}
+
+export function scaleVideo({width,height}){
+ return `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
+}
+
+export function videoOptions(streams,hevc,pgs,quality='auto'){
  const v=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
  const a=streams.find(s=>s.codec_type==='audio');
- const copyH264=pgs==null&&v?.codec_name==='h264'&&v.pix_fmt==='yuv420p'&&v.width<=1920&&v.height<=1080&&v.level>0&&v.level<=42;
- const copyHEVC=pgs==null&&hevc&&v?.codec_name==='hevc'&&['yuv420p','yuv420p10le'].includes(v.pix_fmt)&&v.width<=3840&&v.height<=2160;
+ // A single fallback MP4 cannot adapt. Prefer Full HD unless Original was requested.
+ const size=renditions(v,quality==='auto'?'1080':quality)[0];
+ const copy=pgs==null&&fits(v,size);
+ const copyH264=copy&&v.codec_name==='h264'&&v.pix_fmt==='yuv420p'&&v.level>0&&v.level<=42;
+ const copyHEVC=copy&&hevc&&v.codec_name==='hevc'&&['yuv420p','yuv420p10le'].includes(v.pix_fmt);
  const video=copyHEVC?['-c:v','copy','-tag:v','hvc1']:copyH264?['-c:v','copy']:[
-  ...videoFilter("scale=-2:'trunc(min(720,ih)/2)*2'",pgs),
+  ...videoFilter(scaleVideo(size),pgs),
   '-c:v','libx264','-preset','ultrafast','-crf','23','-pix_fmt','yuv420p',
+  '-maxrate',size.mbps+'M','-bufsize',size.buffer+'M',
   '-threads',String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2)))),
  ];
  const audio=a?.codec_name==='aac'&&a.profile==='LC'&&a.channels===2?['-c:a','copy']:['-c:a','aac','-ac','2','-b:a','128k'];
