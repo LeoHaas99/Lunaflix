@@ -69,7 +69,7 @@ main>.topbar{display:flex;flex-wrap:nowrap;align-items:center;height:auto;min-he
 .section-head h2,.panel-dialog h2{font:500 var(--section-type)/1.15 Georgia,serif;letter-spacing:-.038em;margin:0}
 .section-head h2 span{font:500 var(--meta)/1.2 "Segoe UI",sans-serif;color:var(--muted);white-space:nowrap;letter-spacing:0;margin-left:.3em}
 .filters{align-items:center;gap:10px;flex-wrap:wrap}.watch-switch,.layout-bar #movieLayouts{box-shadow:none}
-.filters .watch-switch button,#movieLayouts button{font-size:var(--ui);line-height:1.22}
+.watch-switch button,#movieLayouts button{font-size:var(--ui);line-height:1.22}
 .layout-bar{margin:-1px 0 18px;gap:14px}
 #movieLayouts{display:inline-flex;align-items:stretch;gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 #movieLayouts button{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:2.6em;padding:.42em .9em;border:1px solid transparent;border-radius:7px;font-weight:650;color:var(--muted)}

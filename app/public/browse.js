@@ -7,11 +7,19 @@ export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
- const kind=$('#continueKind'),order=$('#continueSort');
- fields.continueKind.innerHTML=kind.innerHTML;
+ const kinds=document.querySelectorAll('#continueKind button'),order=$('#continueSort');
+ let continueKind='all';
+ function selectKind(value){
+  continueKind=value;
+  for(const button of kinds)button.setAttribute('aria-pressed',String(button.value===value));
+ }
+ for(const button of kinds)button.onclick=()=>{
+  if(button.value===continueKind)return;
+  selectKind(button.value);redraw();
+ };
  fields.continueSort.innerHTML=order.innerHTML;
- kind.onchange=order.onchange=()=>redraw();
- function applyContinue(){kind.value=saved.continueWatching.kind;order.value=saved.continueWatching.sort;}
+ order.onchange=()=>redraw();
+ function applyContinue(){selectKind(saved.continueWatching.kind);order.value=saved.continueWatching.sort;}
  const missing=$('#missingDirectorMovies'),scope=$('#directorDiscoveryScope'),released=$('#hideUnreleasedDirectorMovies');
  const cm=$('#missingCollectionMovies'),cs=$('#collectionDiscoveryScope'),cr=$('#hideUnreleasedCollectionMovies');
  const split=$('#splitCollectionSeasons');
@@ -124,6 +132,7 @@ export function connectBrowse(redraw,post){
   },
   enter(key){if(active===key)return;active=key;if(active)applyView();else applyContinue();if(key==='directors')applyDiscovery();if(key==='collections')applyCollectionDiscovery();},
   open(){if(saving)return;draft=structuredClone(saved);showEditor(active||'home');message.textContent='';},
+  get continueKind(){return continueKind;},
   get defaultSort(){return saved.views[active||'titles'].sort;},
   get defaultSplitSeasons(){return !!saved.splitCollectionSeasons;},
   get defaultShowSingles(){return !!saved.showSingleMovieDirectors;},

@@ -71,7 +71,7 @@ function filtered(discoverShelves=false,splitSeasons=false){
   &&(!q||[g.title,g.year,...(g.directors||[]),...(mixed?[]:g.collections)].join(' ').toLocaleLowerCase().includes(q))
   &&(!col||g.collections.includes(col))&&(discoverShelves||!status||splitSeasons&&g.kind==='series'||(status==='watched')===watched(g))
   &&(discoverShelves||home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
- return home?continueList(list,progressFor,$('#continueKind').value,$('#continueSort').value):sortCatalogue(list,library.artwork,$('#sort').value);
+ return home?continueList(list,progressFor,browse.continueKind,$('#continueSort').value):sortCatalogue(list,library.artwork,$('#sort').value);
 }
 const browse=connectBrowse(()=>{if(library){collections();render();}},post);
 const filmography=createFilmography((shelf,options)=>post('directors/filmography',{shelf,...options}),render);
@@ -907,12 +907,12 @@ document.addEventListener('click',async e=>{if(e.target.closest('#resetProgress'
 
 function continueEmptyMessage(){
  if($('#search').value.trim())return 'No titles in Continue watching match your search and filter.';
- const kind=$('#continueKind').value;
+ const kind=browse.continueKind;
  if(kind!=='all')return 'No '+(kind==='movie'?'movies':'TV shows')+' to continue. Choose All to see both types.';
  return 'Nothing to continue yet. Start a film or episode and your place will appear here.';
 }
 function renderContinuePages(list){
- const n=pageSize();$('#grid').style.setProperty('--page-size',n);$('#continueNext').setAttribute('aria-label','Next '+n+' titles');$('#continuePrev').setAttribute('aria-label','Previous '+n+' titles');const key=[n,$('#continueKind').value,$('#continueSort').value].join('|')+'|'+list.map(g=>g.id).join('|');if(key!==continueKey){continuePage=0;continueKey=key;}
+ const n=pageSize();$('#grid').style.setProperty('--page-size',n);$('#continueNext').setAttribute('aria-label','Next '+n+' titles');$('#continuePrev').setAttribute('aria-label','Previous '+n+' titles');const key=[n,browse.continueKind,$('#continueSort').value].join('|')+'|'+list.map(g=>g.id).join('|');if(key!==continueKey){continuePage=0;continueKey=key;}
  const cards=[...$('#grid').children],pages=[];
  for(let i=0;i<cards.length;i+=n){const page=document.createElement('div');page.className='continue-page';page.append(...cards.slice(i,i+n));pages.push(page);}
  $('#grid').replaceChildren(...pages);updateContinuePage();

@@ -100,7 +100,7 @@ function nearest(from,options,key) {
 }
 function mainFirst(){const saved=lastMain&&document.querySelector('main '+lastMain);return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||$('#search');}
 function viewControl(){
- for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('.watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
+ for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
  return null;
 }
 function enterGrid(){const last=lastMain&&$('#grid '+lastMain);return focus(visible(last)?last:$('#grid .card,#grid .folder-card'));}

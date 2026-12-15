@@ -8,7 +8,8 @@ test('each browsing view has its own draft, temporary filters and reset target',
  const keys=['continueKind','continueSort','section','status','sort','splitCollectionSeasons','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
- globalThis.document={querySelector:get,querySelectorAll:()=>[],addEventListener(){}};
+ const kinds=['all','movie','series'].map(value=>({value,setAttribute(key,state){this[key]=state;}}));
+ globalThis.document={querySelector:get,querySelectorAll:s=>s==='#continueKind button'?kinds:[],addEventListener(){}};
  globalThis.ResizeObserver=class {observe(){}};
  t.after(()=>{delete globalThis.document;delete globalThis.ResizeObserver;});
  const {connectBrowse}=await import('../app/public/browse.js');
@@ -59,12 +60,17 @@ test('each browsing view has its own draft, temporary filters and reset target',
  control.open();edit('titles');fields.sort.value='newest';control.open();assert.equal(fields.section.value,'collections');
  edit('titles');assert.equal(fields.sort.value,'oldest','closing and reopening discards unsaved changes');
  control.enter(browseView('home'));control.open();assert.equal(fields.section.value,'home');
- const home=()=>[get('#continueKind').value,get('#continueSort').value];
+ const home=()=>{
+  assert.deepEqual(kinds.filter(b=>b['aria-pressed']==='true').map(b=>b.value),[control.continueKind]);
+  return [control.continueKind,get('#continueSort').value];
+ };
  assert.deepEqual(home(),['all','recent']);
  fields.continueKind.value='series';fields.continueSort.value='remaining';edit('titles');edit('home');
  await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
  assert.deepEqual(home(),['series','remaining']);
- get('#continueKind').value='movie';control.load('p',initial);assert.deepEqual(home(),['movie','remaining']);
+ kinds[0].onclick();assert.deepEqual(home(),['all','remaining']);
+ kinds[2].onclick();assert.deepEqual(home(),['series','remaining']);
+ kinds[1].onclick();control.load('p',initial);assert.deepEqual(home(),['movie','remaining']);
  control.enter('series');control.enter(null);assert.deepEqual(home(),['series','remaining']);
  control.load('different profile',readBrowseDefaults());assert.deepEqual(live(),['unwatched','oldest']);assert.deepEqual(control.collectionTV,{enabled:false,scope:'scripted'});
  assert.deepEqual(home(),['all','recent']);

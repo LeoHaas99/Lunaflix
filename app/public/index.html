@@ -36,7 +36,11 @@
   <section class="library" aria-labelledby="heading">
    <div class="section-head"><div class="section-heading"><h2 id="heading">Continue watching <span id="resultCount"></span></h2></div>
     <div class="continue-filters">
-     <select id="continueKind" aria-label="Filter Continue watching"><option value="all">All</option><option value="movie">Movies</option><option value="series">TV shows</option></select>
+     <div id="continueKind" class="watch-switch" role="group" aria-label="Filter Continue watching">
+      <button type="button" value="all" aria-pressed="true">All</button>
+      <button type="button" value="movie" aria-pressed="false">Movies</button>
+      <button type="button" value="series" aria-pressed="false">TV shows</button>
+     </div>
      <select id="continueSort" aria-label="Sort Continue watching"><option value="recent">Last watched</option><option value="remaining">Fewest minutes left</option><option value="oldest">Least recently watched</option><option value="title">Title A–Z</option></select>
     </div>
     <div id="continueControls" hidden aria-label="Continue watching pages"><button id="continuePrev" class="secondary" aria-label="Previous titles">←</button><span id="continuePage" aria-live="polite"></span><button id="continueNext" class="secondary" aria-label="Next titles">→</button></div>
@@ -122,7 +126,7 @@
    <label>Library view<select name="section" aria-describedby="browseViewHint"><option value="home">Continue watching</option><option value="titles">Movies · Titles</option><option value="directors">Movies · Directors</option><option value="series">TV shows</option><option value="collections">Collections</option></select></label>
    <small class="muted" id="browseViewHint">Choose how the movie title grid opens.</small>
    <div id="defaultContinueFields" class="panel-fields" hidden>
-    <label>Default type<select name="continueKind"></select></label>
+    <label>Default type<select name="continueKind"><option value="all">All</option><option value="movie">Movies</option><option value="series">TV shows</option></select></label>
     <label>Default sort order<select name="continueSort"></select></label>
    </div>
    <div id="defaultCatalogueFields" class="panel-fields">
