@@ -4,6 +4,8 @@ const $ = id => document.getElementById(id);
 const video = $('video');
 const detail = $('detail');
 const profile = $('profile');
+const season = $('season');
+const search = $('search');
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let openedFiles;
 
@@ -35,7 +37,7 @@ function handleError(error) {
 
 function label(file) {
  if(file.kind==='movie')return file.edition || file.title;
- const number = file.episode==null ? '' : `S${file.season} E${file.episode}`;
+ const number = file.episode==null ? '' : file.season==null ? `E${file.episode}` : `S${file.season} E${file.episode}`;
  return [number,file.episodeTitle].filter(Boolean).join(' · ') || file.title;
 }
 
@@ -51,12 +53,22 @@ function renderContinue(){
   .sort((a,b)=>a.entry.rank-b.entry.rank);
  $('continue-list').replaceChildren(...entries.map(({files,entry})=>{
   const {file}=entry;
-  const action=entry.nextUp?'Up next':`Resume · ${Math.floor(entry.position/60)} min in`;
-  const card=makeCard(file,file.kind==='series'?`${action} · ${label(file)}`:action);
+  const action=entry.nextUp?'Up next':entry.duration>entry.position
+   ? `Resume · ${Math.ceil((entry.duration-entry.position)/60)} min left`
+   : `Resume · ${Math.floor(entry.position/60)} min in`;
+  const card=makeCard(file,file.kind==='series'?label(file):file.edition||file.year);
+  card.append(element('span',action,'action'));
+  if(!entry.nextUp&&entry.duration>0){
+   const bar=element('progress');
+   bar.max=entry.duration;
+   bar.value=entry.position;
+   bar.setAttribute('aria-label','Playback progress');
+   card.append(bar);
+  }
   card.onclick=()=>openGroup(files,file);
   return card;
  }));
- $('continue-empty').hidden=entries.length>0;
+ $('continue').hidden=!entries.length;
 }
 
 function renderPrompts(){
@@ -145,6 +157,7 @@ async function play(file,prepare = conversion&&file.prepareFirst){
  const entry = history.positions?.[file.id];
  const playback = active = {file,viewer:profile.value,resume:entry?.inProgress?entry.position:0,started:false,prepare};
  $('files').hidden=true;
+ season.hidden=true;
  $('player').hidden=false;
  $('back-to-episodes').textContent=file.kind==='series'?'Back to episodes':'Back to versions';
  $('playing-title').textContent=file.kind==='series'?label(file):file.edition||file.title;
@@ -209,38 +222,49 @@ setInterval(()=>{if(!video.paused&&!video.seeking)checkpoint();},15000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint(video.ended);});
 window.addEventListener('pagehide',()=>checkpoint(video.ended,true,true));
 
-function showFiles(){
+const seasonKey=file=>file.kind==='series'?String(file.season??''):'';
+
+function showFiles(selected){
  stopVideo();
  $('player').hidden=true;
  $('files').hidden=false;
- $('files').replaceChildren(...openedFiles.map(file=>{
+ season.hidden=season.options.length<2;
+ detail.scrollTop=0;
+ const files=openedFiles.filter(file=>seasonKey(file)===season.value);
+ $('files').replaceChildren(...files.map(file=>{
   const position = history.positions?.[file.id];
   const prefix = position?.inProgress ? 'Resume' : 'Play';
   const watched = history.states?.[file.id]?.watched ?? history.states?.[file.groupId]?.watched;
   const playable = file.playable||conversion;
   const button = element('button',playable?`${prefix} · ${label(file)}${watched?' ✓':''}`:`${label(file)} · Format unavailable`);
   button.disabled = !playable;
+  if(file===selected)button.className='current';
   button.onclick = ()=>play(file);
   return button;
  }));
+ if(detail.open)$('files').querySelector('.current')?.focus();
 }
+
+season.onchange=()=>showFiles();
 
 function openGroup(files,file){
  if($('library').hidden||detail.open)return;
  openedFiles=files;
  $('title').textContent = files[0].title;
- showFiles();
+ const selected=file||continueFor({kind:files[0].kind,files},history.positions)?.file;
+ const seasons=[...new Set(files.map(seasonKey))];
+ season.replaceChildren(...seasons.map(key=>new Option(key===''?'Other episodes':key==='0'?'Specials':'Season '+key,key)));
+ season.value=seasonKey(selected||files[0]);
+ showFiles(selected);
  detail.showModal();
  detail.scrollTop=0;
+ if(selected&&!file)$('files').querySelector('.current')?.scrollIntoView({block:'center'});
  if(file)void play(file);
 }
 
 $('close').onclick = ()=>detail.close();
 $('back-to-episodes').onclick = ()=>{
- const id=active?.file.id;
- showFiles();
- const index=openedFiles.findIndex(file=>file.id===id);
- $('files').children[index]?.focus();
+ showFiles(active?.file);
 };
 detail.addEventListener('close',stopVideo);
 
@@ -259,16 +283,19 @@ function makeCard(file,description){
 }
 
 function renderCatalogue(){
- const query = $('search').value.trim().toLocaleLowerCase();
- const kind = $('kind').value;
- const cards = groups.filter(([file])=>(!kind||file.kind===kind)&&`${file.title} ${file.year}`.toLocaleLowerCase().includes(query));
+ const query = search.value.trim().toLocaleLowerCase();
+ const kind = $('kind').querySelector('[aria-pressed=true]').value;
+ const cards = groups.filter(([file])=>(!kind||file.kind===kind)&&`${file.title} ${file.year||''}`.toLocaleLowerCase().includes(query));
  $('grid').replaceChildren(...cards.map(files=>{
   const file = files[0];
   const card=makeCard(file,file.kind==='series'?`${files.length} episode${files.length===1?'':'s'}`:file.year);
   card.onclick = ()=>openGroup(files);
   return card;
  }));
- $('status').textContent = cards.length?'':'No titles found.';
+ $('count').textContent = cards.length===1?'1 title':cards.length+' titles';
+ $('reset').hidden=!!cards.length||!groups.length;
+ const offset=$('grid').getBoundingClientRect().top-$('filters').offsetHeight;
+ if(offset<0)window.scrollBy(0,offset);
 }
 
 async function start(){
@@ -282,13 +309,14 @@ async function start(){
    grouped.get(file.groupId).push(file);
   }
   groups = Array.from(grouped.values(),files=>files.sort((a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||label(a).localeCompare(label(b))));
-  groups.sort(([a],[b])=>a.title.localeCompare(b.title)||a.year.localeCompare(b.year));
+  groups.sort(([a],[b])=>a.title.localeCompare(b.title)||String(a.year??'').localeCompare(String(b.year??'')));
   profile.replaceChildren(...profiles.map(({id,name})=>{
    const option = element('option',name); option.value=id; return option;
   }));
   const saved = localStorage.getItem('lunaflix-phone-profile');
   if(profiles.some(p=>p.id===saved))profile.value=saved;
   $('login').hidden = true;
+  $('status').textContent = '';
   $('library').hidden = profile.hidden = false;
   renderCatalogue();
   await loadHistory();
@@ -308,5 +336,16 @@ profile.onchange = ()=>{
  applyHistory({}); void loadHistory();
 };
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('library').hidden)void loadHistory();});
-$('search').oninput = $('kind').onchange = renderCatalogue;
+search.oninput=renderCatalogue;
+search.onkeydown=event=>{if(event.key==='Enter')search.blur();};
+for(const button of $('kind').children){
+ button.onclick=()=>{
+  for(const option of $('kind').children)option.setAttribute('aria-pressed',String(option===button));
+  renderCatalogue();
+ };
+}
+$('reset').onclick=()=>{
+ search.value='';
+ $('kind').firstElementChild.click();
+};
 void start();

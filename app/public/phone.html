@@ -12,7 +12,7 @@
 </head>
 <body>
   <main>
-    <header><h1>Lunaflix</h1><select id="profile" aria-label="Viewer profile" hidden></select></header>
+    <header><h1><img src="/icon-192.png" alt="" width="36" height="36">Lunaflix</h1><select id="profile" aria-label="Viewer profile" hidden></select></header>
     <form id="login" hidden>
       <label for="password">Phone access code</label>
       <input id="password" type="password" required autocomplete="current-password">
@@ -21,20 +21,30 @@
     <p id="status" role="status"></p>
     <section id="library" aria-label="Library" hidden>
       <div id="prompts"></div>
-      <section id="continue" aria-labelledby="continue-title">
+      <section id="continue" aria-labelledby="continue-title" hidden>
         <h2 id="continue-title">Continue watching</h2>
         <div id="continue-list"></div>
-        <p id="continue-empty">In-progress titles and next episodes will appear here.</p>
       </section>
-      <div class="filters">
-        <input id="search" type="search" placeholder="Search your library" aria-label="Search your library">
-        <select id="kind" aria-label="Title type"><option value="">All titles</option><option value="movie">Movies</option><option value="series">TV shows</option></select>
+      <div class="heading"><h2>Library</h2><span id="count" role="status"></span></div>
+      <div id="filters">
+        <input id="search" type="search" placeholder="Search by title or year" aria-label="Search by title or year" enterkeyhint="search">
+        <div id="kind" role="group" aria-label="Title type">
+          <button value="" aria-pressed="true">All titles</button>
+          <button value="movie" aria-pressed="false">Movies</button>
+          <button value="series" aria-pressed="false">TV shows</button>
+        </div>
       </div>
+      <button id="reset" class="secondary" hidden>No matches · Clear filters</button>
       <div id="grid"></div>
     </section>
     <dialog id="detail" aria-labelledby="title">
-      <button id="close" class="close" type="button" aria-label="Close title">×</button>
-      <h2 id="title"></h2>
+      <div class="detail-head">
+        <div class="heading">
+          <h2 id="title"></h2>
+          <button id="close" class="secondary" type="button" aria-label="Close title">×</button>
+        </div>
+        <select id="season" aria-label="Season" hidden></select>
+      </div>
       <section id="player" aria-labelledby="playing-title" hidden>
         <button id="back-to-episodes" type="button" class="secondary">Back to episodes</button>
         <h3 id="playing-title" tabindex="-1"></h3>
