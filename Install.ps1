@@ -115,6 +115,7 @@ if (!$DisablePhoneAccess) {
       $password = [Convert]::ToBase64String($bytes)
     }
     $config.phone = @{host=$PhoneAddress;password=$password}
+    if ($previous.phone.allowShortCode -is [bool] -and $previous.phone.allowShortCode) { $config.phone.allowShortCode = $true }
   } elseif ($previous.phone) { $config.phone = $previous.phone }
   if ($config.phone) {
     if ($PhoneFFmpeg) { $config.phone.ffmpeg = (Get-Item -LiteralPath $PhoneFFmpeg).FullName }

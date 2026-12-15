@@ -64,6 +64,7 @@ async function streamVideo(req,res,file,type){
 export function createPhoneServer({host,password,publicDir,data,items,artwork,profiles,cache,ready,onProgress,ffmpeg}){
  const secret=digest(password);
  const session=randomBytes(32).toString('hex');
+ const failedLogins=password.length<20?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const ffprobe=ffmpeg&&path.join(path.dirname(ffmpeg),'ffprobe'+path.extname(ffmpeg));
  let preparation, preparedReaders=0;
@@ -122,7 +123,24 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
    if(req.method==='POST'&&req.headers.origin!==origin)return json(res,403,{error:'Invalid request origin.'});
    if(req.method==='POST'&&route==='/api/login'){
     const {password}=await readJSON(req);
-    if(typeof password!=='string'||!timingSafeEqual(secret,digest(password)))return json(res,401,{error:'Incorrect phone access code.'});
+    const address=req.socket.remoteAddress;
+    let failures=failedLogins?.get(address);
+    if(failures?.count>=5){
+     res.setHeader('Retry-After','60');
+     return json(res,429,{error:'Too many attempts. Try again in a minute.'});
+    }
+    if(typeof password!=='string'||!timingSafeEqual(secret,digest(password))){
+     if(failedLogins&&!failures){
+      failures={count:0,timer:setTimeout(()=>failedLogins.delete(address),60000).unref()};
+      failedLogins.set(address,failures);
+     }
+     if(failures)failures.count++;
+     return json(res,401,{error:'Incorrect phone access code.'});
+    }
+    if(failures){
+     clearTimeout(failures.timer);
+     failedLogins.delete(address);
+    }
     res.setHeader('Set-Cookie',`lunaflix_phone=${session}; Path=/; HttpOnly; SameSite=Strict`);
     return json(res,200,{ok:true});
    }
@@ -190,11 +208,15 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
  });
 }
 
+export function validPhoneCode(password,allowShortCode){
+ return typeof password==='string'&&(password.length>=20||allowShortCode===true&&password.trim().length>=10);
+}
+
 export function startPhoneServer(options){
  const {host,port,password}=options;
  if(!host)return;
- if(!privateIP(host)||!Number.isInteger(port)||port<1024||port>65535||typeof password!=='string'||password.length<20){
-  console.error('Phone access needs a private IPv4 address, a valid port and an access code of at least 20 characters.');
+ if(!privateIP(host)||!Number.isInteger(port)||port<1024||port>65535||!validPhoneCode(password,options.allowShortCode)){
+  console.error(`Phone access needs a private IPv4 address, a valid port and an access code of at least ${options.allowShortCode===true?10:20} characters.`);
   return;
  }
  const server=createPhoneServer(options);

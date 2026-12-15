@@ -5,9 +5,39 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {createPhoneServer} from '../app/phone.mjs';
+import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
 import {continueFor} from '../app/public/continue.js';
 import {Profiles} from '../app/profiles.mjs';
+
+test('a shorter phone code requires an explicit local opt-in',()=>{
+ assert.equal(validPhoneCode('x'.repeat(20)),true);
+ assert.equal(validPhoneCode('x'.repeat(19)),false);
+ assert.equal(validPhoneCode('x'.repeat(10),'true'),false);
+ assert.equal(validPhoneCode('x'.repeat(10),true),true);
+ assert.equal(validPhoneCode('x'.repeat(9),true),false);
+ assert.equal(validPhoneCode(undefined,true),false);
+});
+
+test('phone login throttles repeated failures and resets on success or timeout',async t=>{
+ const password='test-code!';
+ const server=createPhoneServer({host:'127.0.0.1',password,data:os.tmpdir()});
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const login=async code=>{
+  const response=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin},body:JSON.stringify({password:code})});
+  await response.json();
+  return response.status;
+ };
+ t.mock.timers.enable({apis:['setTimeout']});
+ assert.equal(await login('wrong'),401);
+ assert.equal(await login(password),200);
+ for(let i=0;i<5;i++)assert.equal(await login('wrong'),401);
+ assert.equal(await login(password),429);
+ t.mock.timers.tick(60000);
+ assert.equal(await login(password),200);
+});
 
 test('phone access protects the library, supports video seeking and shares viewer history',async t=>{
  const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-phone-'));
