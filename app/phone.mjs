@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
 const digest = value => createHash('sha256').update(value).digest();
+const defaultCodeLength=20, shortCodeLength=7;
 const run = promisify(execFile);
 const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm', '.mov':'video/quicktime', '.mkv':'video/x-matroska'};
 const posterPath = /^\/artwork\/movie-\d+-poster\.(jpg|png)$|^\/artwork\/tv-\d+-poster\.(jpg|png)$/;
@@ -64,7 +65,7 @@ async function streamVideo(req,res,file,type){
 export function createPhoneServer({host,password,publicDir,data,items,artwork,profiles,cache,ready,onProgress,ffmpeg}){
  const secret=digest(password);
  const session=randomBytes(32).toString('hex');
- const failedLogins=password.length<20?new Map():null;
+ const failedLogins=password.length<defaultCodeLength?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const ffprobe=ffmpeg&&path.join(path.dirname(ffmpeg),'ffprobe'+path.extname(ffmpeg));
  let preparation, preparedReaders=0;
@@ -209,14 +210,14 @@ export function createPhoneServer({host,password,publicDir,data,items,artwork,pr
 }
 
 export function validPhoneCode(password,allowShortCode){
- return typeof password==='string'&&(password.length>=20||allowShortCode===true&&password.trim().length>=10);
+ return typeof password==='string'&&(password.length>=defaultCodeLength||allowShortCode===true&&password.trim().length>=shortCodeLength);
 }
 
 export function startPhoneServer(options){
  const {host,port,password}=options;
  if(!host)return;
  if(!privateIP(host)||!Number.isInteger(port)||port<1024||port>65535||!validPhoneCode(password,options.allowShortCode)){
-  console.error(`Phone access needs a private IPv4 address, a valid port and an access code of at least ${options.allowShortCode===true?10:20} characters.`);
+  console.error(`Phone access needs a private IPv4 address, a valid port and an access code of at least ${options.allowShortCode===true?shortCodeLength:defaultCodeLength} characters.`);
   return;
  }
  const server=createPhoneServer(options);

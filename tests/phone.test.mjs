@@ -12,14 +12,14 @@ import {Profiles} from '../app/profiles.mjs';
 test('a shorter phone code requires an explicit local opt-in',()=>{
  assert.equal(validPhoneCode('x'.repeat(20)),true);
  assert.equal(validPhoneCode('x'.repeat(19)),false);
- assert.equal(validPhoneCode('x'.repeat(10),'true'),false);
- assert.equal(validPhoneCode('x'.repeat(10),true),true);
- assert.equal(validPhoneCode('x'.repeat(9),true),false);
+ assert.equal(validPhoneCode('x'.repeat(7),'true'),false);
+ assert.equal(validPhoneCode('x'.repeat(7),true),true);
+ assert.equal(validPhoneCode('x'.repeat(6),true),false);
  assert.equal(validPhoneCode(undefined,true),false);
 });
 
 test('phone login throttles repeated failures and resets on success or timeout',async t=>{
- const password='test-code!';
+ const password='fixture';
  const server=createPhoneServer({host:'127.0.0.1',password,data:os.tmpdir()});
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
