@@ -8,6 +8,7 @@ import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {mediaProbe,videoOptions,subtitleTracks,sendSubtitle} from './phone-media.mjs';
+import {phoneStreams} from './phone-stream.mjs';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -20,6 +21,7 @@ const posterPath = /^\/artwork\/movie-\d+-poster\.(jpg|png)$|^\/artwork\/tv-\d+-
 const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
+ '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
  '/phone.css':['phone.css','text/css; charset=utf-8'],
  '/continue.js':['continue.js','text/javascript; charset=utf-8'],
  '/avatar-presets.js':['avatar-presets.js','text/javascript; charset=utf-8'],
@@ -92,6 +94,7 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
  const failedLogins=password.length<defaultCodeLength?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const probe=mediaProbe(ffmpeg);
+ const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
  async function prepare(item,retry,hevc){
@@ -117,11 +120,11 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
   return current;
  }
 
- return http.createServer(async(req,res)=>{
+ const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https://image.tmdb.org/t/p/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; img-src 'self' https://image.tmdb.org/t/p/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try{
    const authority=`${host}:${req.socket.localPort}`;
    const origin=`http://${authority}`;
@@ -196,6 +199,26 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
     try{return await sendSubtitle(res,track,ffmpeg);}
     finally{subtitleReaders--;}
    }
+   const startStream=/^\/stream\/([a-f0-9]{24})$/.exec(route);
+   if(ffmpeg&&startStream&&req.method==='POST'){
+    const item=items().find(file=>file.id===startStream[1]);
+    if(!item)return json(res,404,{error:'Title unavailable.'});
+    const {resume}=await readJSON(req);
+    const source=await probe(item.path);
+    return json(res,200,{stream:streams.open(item,source,resume)});
+   }
+   const part=/^\/stream\/([a-f0-9]{32})\/(index\.m3u8|init\.mp4|\d{1,6}\.m4s|stop)$/.exec(route);
+   if(part&&part[2]==='stop'&&req.method==='POST'){
+    streams.close(part[1]);
+    return json(res,200,{ok:true});
+   }
+   if(part&&['GET','HEAD'].includes(req.method)){
+    const segment=await streams.read(part[1],part[2],items());
+    if(!segment)return json(res,404,{error:'Stream unavailable.'});
+    const {type,body}=segment;
+    res.writeHead(200,{'Content-Type':type,'Content-Length':body.length});
+    return res.end(req.method==='HEAD'?undefined:body);
+   }
    const match=/^\/video\/([a-f0-9]{24})$/.exec(route);
    if(match&&req.method==='POST'&&ffmpeg){
     const item=items().find(file=>file.id===match[1]);
@@ -244,6 +267,8 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
    res.destroy();
   }
  });
+ server.on('close',()=>streams.shutdown());
+ return server;
 }
 
 export function validPhoneCode(password,allowShortCode){

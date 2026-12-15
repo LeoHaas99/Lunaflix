@@ -17,17 +17,18 @@ export function mediaProbe(ffmpeg){
  const ffprobe=ffmpeg&&path.join(path.dirname(ffmpeg),'ffprobe'+path.extname(ffmpeg));
  let current;
  return async file=>{
-  const info=await stat(file);
-  const key=[file,info.size,info.mtimeMs].join('|');
+  const details=await stat(file);
+  const key=[file,details.size,details.mtimeMs].join('|');
   if(current?.key!==key){
-   const streams=ffprobe?run(ffprobe,[
+   const info=ffprobe?run(ffprobe,[
     '-v','error','-protocol_whitelist','file','-show_entries',
-    'stream=index,codec_type,codec_name,profile,pix_fmt,width,height,level,channels:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired',
+    'format=duration:stream=index,codec_type,codec_name,profile,pix_fmt,width,height,level,channels,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired',
     '-of','json',file,
-   ],{windowsHide:true,timeout:10000}).then(({stdout})=>JSON.parse(stdout).streams||[]).catch(()=>[]):[];
-   current={key,streams};
+   ],{windowsHide:true,timeout:10000}).then(({stdout})=>JSON.parse(stdout)).catch(()=>({})):{};
+   current={key,info};
   }
-  return {key,streams:await current.streams};
+  const {streams=[],format}=await current.info;
+  return {key,streams,duration:Number(format?.duration)};
  };
 }
 
