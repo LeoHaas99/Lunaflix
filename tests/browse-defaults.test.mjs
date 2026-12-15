@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {browseView,collectionDiscoveryDefaults,readBrowseDefaults,updateBrowseDefaults} from '../app/public/browse-defaults.js';
 
 test('each browsing view has its own draft, temporary filters and reset target',async t=>{
- const nodes=new Map(),node=()=>({value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
+ const nodes=new Map(),node=()=>({querySelectorAll:()=>[],value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
  const get=s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);};
  const keys=['continueKind','continueSort','section','status','sort','splitCollectionSeasons','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
@@ -76,6 +76,17 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.deepEqual(home(),['all','recent']);
  assert.equal(get('#missingDirectorMovies').checked,false);assert.equal(get('#splitCollectionSeasons').checked,false);
  assert.equal(get('#directorDiscoveryScope').value,'features');assert.equal(get('#hideUnreleasedDirectorMovies').checked,true);
+});
+
+test('runtime defaults are available only for movie grids and director shelves',()=>{
+ const views={titles:{status:'',sort:'shortest'},directors:{status:'watched',sort:'longest'}};
+ const saved=readBrowseDefaults(updateBrowseDefaults(null,{views}));
+ assert.deepEqual(saved.views.titles,views.titles);
+ assert.deepEqual(saved.views.directors,views.directors);
+ for(const key of ['series','collections']){
+  assert.equal(saved.views[key].sort,'oldest');
+  assert.throws(()=>updateBrowseDefaults(saved,{views:{[key]:views.titles}}));
+ }
 });
 
 test('collection TV defaults are optional on older clients and validate both preferences',()=>{

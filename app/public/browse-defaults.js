@@ -3,7 +3,9 @@ export function browseView(section,movieLayout){
  if(section==='movie')return movieLayout==='folders'?'directors':'titles';
  return section==='series'||section==='collections'?section:null;
 }
-const validPair=p=>p&&['','unwatched','watched'].includes(p.status)&&['title','oldest','newest'].includes(p.sort);
+export const movieView=key=>key==='titles'||key==='directors';
+const validPair=(p,key)=>p&&['','unwatched','watched'].includes(p.status)&&
+ (['title','oldest','newest'].includes(p.sort)||movieView(key)&&['shortest','longest'].includes(p.sort));
 const pair=({status,sort})=>({status,sort});
 const tvScopes=['scripted','noTalk','all'];
 // Preserve the 0.44.0 TV-grid flags for older open clients. Only Collections still uses a split view.
@@ -18,7 +20,7 @@ const validContinue=p=>['all','movie','series'].includes(p?.kind)&&['recent','re
 const continuePair=({kind,sort})=>({kind,sort});
 export function readBrowseDefaults(record){
  const fallback=validPair(record)?record:{status:'unwatched',sort:'oldest'};
- const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key])?record.views[key]:fallback)]));
+ const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key],key)?record.views[key]:fallback)]));
  // The flat fields keep already-open older clients working.
  return {...views.titles,views,
   continueWatching:validContinue(record?.continueWatching)?continuePair(record.continueWatching):{kind:'all',sort:'recent'},
@@ -50,7 +52,7 @@ export function updateBrowseDefaults(stored,patch){
  }else{
   if(!patch.views||typeof patch.views!=='object'||Array.isArray(patch.views))invalid();
   for(const [key,value] of Object.entries(patch.views)){
-   if(!browseViews.includes(key)||!validPair(value))invalid();
+   if(!browseViews.includes(key)||!validPair(value,key))invalid();
    current.views[key]=pair(value);
   }
  }

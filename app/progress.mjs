@@ -75,8 +75,12 @@ export class PlaybackProgress{
   }
   return {positions,readable:!!entries||!error,found:!!entries,message:entries?'Saved MPC-BE positions · Updates when the player closes.':error?'Playback history could not be read.':'No MPC-BE history yet.'};
  }
+ durationFor(file){
+  const cached=this.cache[file.id];
+  return cached&&cached.size===file.size&&cached.duration>0?cached.duration:null;
+ }
  async warm(files){
-  const pending=files.filter(f=>this.cache[f.id]?.size!==f.size).slice(0,100);
+  const pending=files.filter(f=>!this.durationFor(f)).slice(0,100);
   if(!pending.length)return;
   const values=await durations(pending.map(e=>({id:e.id,path:e.path}))).catch(()=>({}));
   let changed=false;

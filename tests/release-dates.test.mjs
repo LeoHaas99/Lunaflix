@@ -4,7 +4,19 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Artwork} from '../app/tmdb.mjs';
-import {validReleaseDate,dateLabel,yearLabel,sortCatalogue} from '../app/public/release-dates.js';
+import {validReleaseDate,dateLabel,yearLabel,movieSeconds,sortCatalogue} from '../app/public/release-dates.js';
+
+test('movie runtime sorts choose the matching edition, break ties by title and keep unknowns last',()=>{
+ const film=(title,...times)=>({id:title,title,files:times.map(duration=>({duration}))});
+ const cuts=film('Cuts',7000,4000),groups=[film('Unknown',null,0),film('B',5000),cuts,film('A',5000),{id:'x',title:'Missing'}];
+ assert.equal(movieSeconds(cuts,'shortest'),4000);
+ assert.equal(movieSeconds(cuts,'longest'),7000);
+ const ids=sort=>sortCatalogue(groups,{},sort).map(g=>g.title);
+ for(const order of ['shortest','longest'])assert.deepEqual(ids(order),['Cuts','A','B','Missing','Unknown']);
+ groups.push(film('Short',1200));
+ assert.deepEqual(ids('shortest'),['Short','Cuts','A','B','Missing','Unknown']);
+ assert.deepEqual(ids('longest'),['Cuts','A','B','Short','Missing','Unknown']);
+});
 
 test('release dates reject partial and impossible days and display without a time zone shift',()=>{
  for(const value of [undefined,null,1999,'2024','2024-02','0000-01-01','2023-02-29','2024-04-31','2024-9-1','2024-01-01T21:00:00Z']){

@@ -1,5 +1,5 @@
 import {yearLabel} from './release-dates.js';
-import {browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
+import {movieView,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -46,7 +46,10 @@ export function connectBrowse(redraw,post){
   status.value=value;
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.status===value));
  }
- function applyView(){split.checked=active==='collections'&&!!saved.splitCollectionSeasons;const defaults=saved.views[active||'titles'];setStatus(defaults.status);sort.value=defaults.sort;}
+ function runtimeOptions(select,key){
+  for(const option of select.querySelectorAll('[data-runtime]'))option.hidden=option.disabled=!movieView(key);
+ }
+ function applyView(){runtimeOptions(sort,active);split.checked=active==='collections'&&!!saved.splitCollectionSeasons;const defaults=saved.views[active||'titles'];setStatus(defaults.status);sort.value=defaults.sort;}
  function applyDiscovery(){missing.checked=saved.showMissingDirectorMovies;scope.value=saved.directorDiscoveryScope;released.checked=saved.hideUnreleasedDirectorMovies;}
  function applyDefaults(){applyView();single.checked=saved.showSingleMovieDirectors;applyDiscovery();applyCollectionDiscovery();}
  function showEditor(key){
@@ -55,6 +58,7 @@ export function connectBrowse(redraw,post){
   if(key==='home'){
    fields.continueKind.value=draft.continueWatching.kind;fields.continueSort.value=draft.continueWatching.sort;
   }else{
+   runtimeOptions(fields.sort,key);
    fields.status.value=draft.views[key].status;fields.sort.value=draft.views[key].sort;
   }
   fields.splitCollectionSeasons.checked=!!draft.splitCollectionSeasons;$('#defaultSplitSeasonsField').hidden=key!=='collections'||fields.sort.value!=='oldest';

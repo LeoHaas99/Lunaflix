@@ -45,10 +45,9 @@ let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
 function itemsWithEditionLabels() {
   const labels = get('movieEditionLabels', {});
   return items.map(file => {
-    const saved = labels[file.id];
-    return file.kind === 'movie' && saved && saved.size === file.size
-      ? { ...file, edition: saved.label }
-      : file;
+    if(file.kind!=='movie')return file;
+    const saved=labels[file.id],duration=playback.durationFor(file);
+    return {...file,...(saved&&saved.size===file.size?{edition:saved.label}:{}),...(duration?{duration}:{})};
   });
 }
 const playback=new PlaybackProgress(get,put);
@@ -199,6 +198,12 @@ const server=http.createServer(async(req,res)=>{
     try{next=updateFavorites(saved,arg,catalog);}catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
     if(next.length!==saved.length)put(favoritesKey(p),next);
     return json(res,200,{favorites:next});
+   }
+   if(url.pathname==='/api/movie-durations'){
+    if(!Array.isArray(arg?.ids)||arg.ids.length>100||!arg.ids.every(id=>typeof id==='string'))return json(res,400,{error:'Choose up to 100 movie files.'});
+    const ids=new Set(arg.ids),files=items.filter(f=>f.kind==='movie'&&ids.has(f.id));
+    if(fs.existsSync(settings.movies))await playback.warm(files);
+    return json(res,200,Object.fromEntries(files.map(f=>[f.id,playback.durationFor(f)])));
    }
    if(url.pathname==='/api/browse-defaults'){
     const key=browseDefaultsKey(viewer());let defaults;

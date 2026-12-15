@@ -57,6 +57,8 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
         method:'POST', headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},
         body:JSON.stringify(body),
       });
+      assert.equal((await post('movie-durations',{ids:Array(101).fill('test')})).status,400);
+      assert.deepEqual(await (await post('movie-durations',{ids:['unknown']})).json(),{});
       const snapshot = async () => (await fetch(base+'/api/library')).json();
       const plain = at('movies/(2001) Edition fixture.mp4');
       const extended = at('movies/(2001) Edition fixture Extended 1080p.mkv');

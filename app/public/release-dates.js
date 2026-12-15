@@ -13,7 +13,18 @@ export function dateLabel(group,art){
  return date?dateFormat.format(new Date(date+'T00:00:00Z')):String(group?.year||'');
 }
 const byTitle=(a,b)=>a.title.localeCompare(b.title)||(a.seriesId&&a.seriesId===b.seriesId?(Number.isInteger(a.season)?a.season:Infinity)-(Number.isInteger(b.season)?b.season:Infinity):0)||a.id.localeCompare(b.id);
+export const runtimeSort=sort=>sort==='shortest'||sort==='longest';
+export function movieSeconds(group,sort){
+ const times=(group.files||[]).map(f=>f.duration).filter(n=>Number.isFinite(n)&&n>0);
+ return times.length?(sort==='shortest'?Math.min(...times):Math.max(...times)):null;
+}
 export function sortCatalogue(groups,artwork,sort){
+ if(runtimeSort(sort)){
+  const direction=sort==='shortest'?1:-1;
+  return groups.map(group=>({group,seconds:movieSeconds(group,sort)})).sort((a,b)=>
+   Number(!a.seconds)-Number(!b.seconds)||direction*(a.seconds-b.seconds)||byTitle(a.group,b.group)
+  ).map(entry=>entry.group);
+ }
  if(sort!=='oldest'&&sort!=='newest')return groups.slice().sort(byTitle);
  const direction=sort==='oldest'?1:-1;
  return groups.map(group=>{
