@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
-import {subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {pgsIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {preferredSubtitle} from '../app/public/phone-settings.js';
 import {ProfilePictures} from '../app/profile-pictures.mjs';
 import {continueFor} from '../app/public/continue.js';
 import {Profiles} from '../app/profiles.mjs';
@@ -24,15 +25,48 @@ test('phone preparation copies compatible video and stereo audio with a fallback
  assert.ok(videoOptions([],true).args.includes('libx264'));
 });
 
-test('only embedded text streams are offered, with distinct language and accessibility labels',async()=>{
+test('embedded text and Blu-ray PGS tracks have distinct labels and file-specific IDs',async()=>{
  const track={codec_type:'subtitle',codec_name:'subrip',tags:{language:'eng'}};
  const streams=[{codec_type:'video'},{...track,index:1},{...track,index:2},
   {...track,index:3,codec_name:'ass',disposition:{forced:1}},
   {...track,index:4,codec_name:'hdmv_pgs_subtitle'}];
- const {tracks,hasImages}=await subtitleTracks(path.join(os.tmpdir(),'unused-folder','file.mkv'),{streams,key:'fixture'},'ffmpeg');
- assert.equal(hasImages,true);
- assert.deepEqual(tracks.map(t=>t.label),['English','English (2)','English · Forced']);
- assert.equal(new Set(tracks.map(t=>t.id)).size,3);
+ const source={streams,key:'fixture'};
+ const file=path.join(os.tmpdir(),'unused-folder','file.mkv');
+ const {tracks,hasImages}=await subtitleTracks(file,source,'ffmpeg');
+ assert.equal(hasImages,false);
+ assert.deepEqual(tracks.map(t=>t.label),['English','English (2)','English · Forced','English · PGS']);
+ assert.equal(new Set(tracks.map(t=>t.id)).size,4);
+ assert.equal(tracks[3].pgs,true);
+ assert.equal(pgsIndex(source,tracks[3].id),4);
+ assert.equal(pgsIndex(source),undefined);
+ for(const invalid of [4,'4','0:4',tracks[0].id,'-vf']){
+  assert.throws(()=>pgsIndex(source,invalid),/PGS track unavailable/);
+ }
+ assert.throws(()=>pgsIndex({...source,key:'changed'},tracks[3].id),/PGS track unavailable/);
+ const other=await subtitleTracks(file,{streams:[{...track,index:5,codec_name:'dvd_subtitle'}]},'ffmpeg');
+ assert.deepEqual(other,{tracks:[],hasImages:true});
+});
+
+test('PGS overlays require encoding even for compatible H.264 and HEVC streams',()=>{
+ for(const codec_name of ['h264','hevc']){
+  const stream={codec_type:'video',codec_name,width:1280,height:720,pix_fmt:'yuv420p',level:41};
+  const {args,copyHEVC}=videoOptions([stream],true,4);
+  assert.equal(copyHEVC,false);
+  assert.ok(args.includes('libx264'));
+  assert.match(args[args.indexOf('-filter_complex')+1],/\[0:4\].*overlay=.*\[captioned\]/);
+ }
+});
+
+test('a preferred language selects full text before PGS, then forced tracks',()=>{
+ const forced={language:'en',label:'English · Forced'};
+ const pgs={language:'en',label:'English · PGS',pgs:true};
+ const text={language:'en',label:'English'};
+ const tracks=[forced,pgs,text];
+ assert.equal(preferredSubtitle(tracks,''),null);
+ assert.equal(preferredSubtitle(tracks,'de'),null);
+ assert.equal(preferredSubtitle(tracks,'en'),text);
+ assert.equal(preferredSubtitle([forced,pgs],'en'),pgs);
+ assert.equal(preferredSubtitle([forced],'en'),forced);
 });
 
 test('mobile artwork, profile photos and subtitles require login and stay scoped to the library',async t=>{

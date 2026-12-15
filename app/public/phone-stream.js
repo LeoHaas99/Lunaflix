@@ -1,14 +1,17 @@
 const mime=audio=>'video/mp4; codecs="avc1.42C01F'+(audio?', mp4a.40.2':'')+'"';
 const nativeHls=video=>!!video.canPlayType('application/vnd.apple.mpegurl');
+const mediaSource=audio=>!!window.MediaSource?.isTypeSupported(mime(audio));
 
 export function canStream(video){
- return nativeHls(video)||!!window.MediaSource?.isTypeSupported(mime(true));
+ return nativeHls(video)||mediaSource(true);
 }
 
 // Use the same timed fragments for native HLS and browsers with MediaSource.
 export function attachStream(video,plan,failed){
  const base='/stream/'+plan.token+'/';
- if(nativeHls(video)){
+ // Some native HLS players fetch the opening segments before seeking. On
+ // resume or a PGS change, go straight to the requested segment when possible.
+ if(nativeHls(video)&&(!plan.start||!mediaSource(plan.audio))){
   video.src=base+'index.m3u8';
   return ()=>{};
  }

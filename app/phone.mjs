@@ -7,7 +7,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import {mediaProbe,videoOptions,subtitleTracks,sendSubtitle} from './phone-media.mjs';
+import {mediaProbe,videoOptions,pgsIndex,subtitleTracks,sendSubtitle} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 
 const privateIP = address => isIPv4(address) &&
@@ -22,6 +22,8 @@ const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
+ '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
+ '/icons.svg':['icons.svg','image/svg+xml'],
  '/phone.css':['phone.css','text/css; charset=utf-8'],
  '/continue.js':['continue.js','text/javascript; charset=utf-8'],
  '/avatar-presets.js':['avatar-presets.js','text/javascript; charset=utf-8'],
@@ -97,19 +99,20 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
  const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
- async function prepare(item,retry,hevc){
+ async function prepare(item,retry,hevc,subtitle){
   const source=await probe(item.path);
-  const {args,copyHEVC}=videoOptions(source.streams,hevc);
-  const key=source.key+'|'+copyHEVC;
+  const pgs=pgsIndex(source,subtitle);
+  const {args,copyHEVC}=videoOptions(source.streams,hevc,pgs);
+  const key=source.key+'|'+copyHEVC+'|'+(subtitle??'');
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
-  const current=preparation={key,id:item.id,state:'pending',copyHEVC};
+  const current=preparation={key,id:item.id,state:'pending',copyHEVC,subtitle:subtitle??null};
   void (async()=>{
    try{
     await rm(preparedFile,{force:true});
     await run(ffmpeg,[
      '-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-i',item.path,
-     '-map','0:V:0','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
+     '-map',pgs==null?'0:V:0':'[captioned]','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
     ],{windowsHide:true,timeout:60*60*1000});
     current.state='ready';
    }catch{
@@ -190,8 +193,8 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const source=await probe(item.path);
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
-    if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language})=>({id,label,language})),hasImages});
-    const track=tracks.find(t=>t.id===subtitles[2]);
+    if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language,pgs})=>({id,label,language,pgs})),hasImages});
+    const track=tracks.find(t=>!t.pgs&&t.id===subtitles[2]);
     if(!track)return json(res,404,{error:'Subtitle unavailable.'});
     if(res.destroyed)return;
     if(subtitleReaders>=3)return json(res,429,{error:'Other subtitles are loading. Try again shortly.'});
@@ -203,9 +206,9 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
    if(ffmpeg&&startStream&&req.method==='POST'){
     const item=items().find(file=>file.id===startStream[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const {resume}=await readJSON(req);
+    const {resume,subtitle}=await readJSON(req);
     const source=await probe(item.path);
-    return json(res,200,{stream:streams.open(item,source,resume)});
+    return json(res,200,{stream:streams.open(item,source,resume,subtitle)});
    }
    const part=/^\/stream\/([a-f0-9]{32})\/(index\.m3u8|init\.mp4|\d{1,6}\.m4s|stop)$/.exec(route);
    if(part&&part[2]==='stop'&&req.method==='POST'){
@@ -223,14 +226,14 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
    if(match&&req.method==='POST'&&ffmpeg){
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const {retry,hevc}=await readJSON(req);
-    const {state,copyHEVC}=await prepare(item,retry===true,hevc===true);
+    const {retry,hevc,subtitle}=await readJSON(req);
+    const {state,copyHEVC}=await prepare(item,retry===true,hevc===true,subtitle);
     return json(res,200,{state,copyHEVC});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
     const item=items().find(file=>file.id===match[1]);
     if(url.searchParams.has('prepared')){
-     if(!item||preparation?.id!==item.id||preparation.state!=='ready')
+     if(!item||preparation?.id!==item.id||preparation.state!=='ready'||preparation.subtitle!==url.searchParams.get('subtitle'))
       return json(res,404,{error:'The phone copy is unavailable.'});
      preparedReaders++;
      try{return await streamVideo(req,res,preparedFile,'video/mp4');}

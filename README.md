@@ -18,7 +18,11 @@ Tap your profile picture to switch viewers. The phone remembers your choice and 
 
 If streaming stalls or fails, choose **Prepare full MP4**. Lunaflix also uses this fallback when the browser can't stream segments or the movie duration is unavailable. This can take several minutes. It keeps one prepared copy in its data folder and leaves your original media untouched. If the phone can't play the HEVC copy, choose **Prepare H.264 copy**.
 
-**Phone subtitles.** During playback, use **Subtitles** under the video to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks and matching ASS or SSA files. Large files can take time to read. Image-based subtitles such as Blu-ray PGS require a separate text subtitle file.
+**Phone settings.** Tap the gear beside your profile picture to choose a theme, poster size, text subtitle size and preferred subtitle language. This browser saves settings separately for each viewer. With a language selected, Lunaflix tries a full text track first, then a full PGS track, then a forced track in that language. Choose **Off** to pick tracks manually.
+
+**Phone subtitles.** During playback, use **Subtitles** under the video to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks, embedded Blu-ray **PGS** tracks and matching ASS or SSA files. Large files can take time to read.
+
+For PGS, the PC draws the subtitle images on the video as it streams. Switching to or from PGS briefly reloads playback at the same position. PGS keeps the original artwork and relative size. If you use **Prepare full MP4**, changing the PGS track requires preparing another copy. Your original movie stays unchanged.
 
 **Browsing defaults.** In **Settings → Browsing defaults**, select **Movies · Titles**, **Movies · Directors**, **TV shows** or **Collections**. Each view has its own watched filter and sort order. You can edit several views before saving. An existing profile starts with its previous choices in all four views. New profiles start with **Unwatched** and **Oldest first**. Director and collection names stay alphabetical. Their sort order applies to the titles inside each shelf. While browsing, **Reset filters** restores the current view’s defaults.
 

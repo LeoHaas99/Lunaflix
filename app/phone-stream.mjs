@@ -1,6 +1,7 @@
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {availableParallelism} from 'node:os';
+import {videoFilter,pgsIndex} from './phone-media.mjs';
 
 const seconds=4;
 const maxBox=12*1024*1024;
@@ -65,13 +66,13 @@ export async function* fragments(input){
  if(used||first)throw Error('Incomplete stream.');
 }
 
-function encoder(ffmpeg,file,{rate,audio},index){
+function encoder(ffmpeg,file,{rate,audio},index,pgs){
  const start=index*seconds;
  const threads=String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2))));
  const child=spawn(ffmpeg,[
   '-v','error','-nostdin','-protocol_whitelist','file','-ss',String(start),'-i',file,
-  '-map','0:V:0','-map','0:a:0?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
-  '-vf',`fps=${rate}:start_time=0,scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+  '-map',pgs==null?'0:V:0':'[captioned]','-map','0:a:0?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
+  ...videoFilter(`fps=${rate}:start_time=0,scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,pgs),
   '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads',threads,
   '-profile:v','baseline','-level:v','3.1','-pix_fmt','yuv420p','-crf','22','-maxrate','5M','-bufsize','8M',
   '-g',String(rate*seconds),'-sc_threshold','0',
@@ -111,7 +112,7 @@ async function readPart(session,index,ffmpeg){
  }
  if(!job){
   const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/seconds)):index;
-  job=session.job=encoder(ffmpeg,file,plan,first);
+  job=session.job=encoder(ffmpeg,file,plan,first,session.pgs);
  }
  clearTimeout(job.timer);
  job.timer=setTimeout(()=>stop(session),60000).unref();
@@ -144,7 +145,8 @@ export function phoneStreams(ffmpeg){
   sessions.delete(token);
  }
  return {
-  open(item,source,resume){
+  open(item,source,resume,subtitle){
+   const pgs=pgsIndex(source,subtitle);
    const plan=streamPlan(source,resume);
    if(!plan)return null;
    if(sessions.size>=12){
@@ -153,7 +155,7 @@ export function phoneStreams(ffmpeg){
     close(idle.token);
    }
    const token=randomBytes(16).toString('hex');
-   sessions.set(token,{token,id:item.id,file:item.path,plan});
+   sessions.set(token,{token,id:item.id,file:item.path,plan,pgs});
    return {token,...plan};
   },
   async read(token,name,items){
