@@ -16,7 +16,9 @@ Tap your profile picture to switch viewers. The phone remembers your choice and 
 
 **Start watching right away.** For MKV, AVI and other files your phone browser can't play directly, install [FFmpeg Essentials](https://www.gyan.dev/ffmpeg/builds/) with ffprobe beside it and pass its executable path to the installer with `-PhoneFFmpeg "C:\path\to\ffmpeg.exe"`. On supported phones, Lunaflix streams four-second segments with stereo audio. Playback starts after a short buffer. Seeking or resuming starts conversion near that position. Keep the PC awake and connected to your home network.
 
-**Streaming quality.** With FFmpeg configured, use the gear beside your profile or **Quality** under the video. The choice is saved for this viewer in this browser. Changing it during playback briefly reloads the video at the same position. The player shows the current resolution.
+**Mobile player.** Tap the picture to show or hide the controls. Use the center buttons to play, pause or skip ten seconds. Drag the timeline to seek. The top bar shows the title and resolution, with buttons for sound and full screen. Choose playback speed, subtitles and quality along the bottom. For series, **Next** opens the next numbered episode.
+
+**Streaming quality.** With FFmpeg configured, use the gear beside your profile or tap the current quality in the player. The choice is saved for this viewer in this browser. Changing it during playback briefly reloads the video at the same position.
 
 - **Auto** is the default. It tries direct playback for compatible files. If that stalls or the file needs conversion, the stream can change resolution as delivery speeds change. A fast PC, phone and Wi-Fi connection can reach 4K with a 4K source.
 - **480p**, **720p** and **1080p** cap the resolution. Smaller sources stay at their own size.
@@ -26,7 +28,7 @@ If streaming stalls or fails, try a lower quality or choose **Prepare full MP4**
 
 **Phone settings.** Tap the gear beside your profile picture to choose a theme, poster size, text subtitle size and preferred subtitle language. This browser saves settings separately for each viewer. With a language selected, Lunaflix tries a full text track first, then a full PGS track, then a forced track in that language. Choose **Off** to pick tracks manually.
 
-**Phone subtitles.** During playback, use **Subtitles** under the video to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks, embedded Blu-ray **PGS** tracks and matching ASS or SSA files. Large files can take time to read.
+**Phone subtitles.** During playback, use **Subtitles** to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks, embedded Blu-ray **PGS** tracks and matching ASS or SSA files. Large files can take time to read.
 
 For PGS, the PC draws the subtitle images on the video as it streams. Switching to or from PGS briefly reloads playback at the same position. PGS keeps the original artwork and relative size. If you use **Prepare full MP4**, changing the PGS track requires preparing another copy. Your original movie stays unchanged.
 

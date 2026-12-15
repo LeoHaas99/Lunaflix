@@ -157,14 +157,6 @@ dialog::backdrop { background: #070b07d9; }
 #files { display: grid; gap: .5rem; }
 #files button { text-align: left; padding: .9rem; }
 #files button:not(:only-child):not(.current) { background: var(--bg); color: inherit; }
-video { width: 100%; max-height: 55dvh; background: black; }
-video::cue { font-size: clamp(14px,3.8vw,26px); }
-[data-captions=small] video::cue { font-size: clamp(12px,3vw,21px); }
-[data-captions=large] video::cue { font-size: clamp(18px,5vw,34px); }
-.player-picker { display: grid; grid-template-columns: 4.75rem minmax(0,1fr); align-items: center; gap: .75rem; margin-top: .75rem; }
-.player-picker select { background: var(--bg); text-overflow: ellipsis; }
-#subtitle-status:not(:empty), #stream-info:not(:empty) { display: block; margin-top: .5rem; }
-#player-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
 .prompt { border: 1px solid var(--line); border-radius: .8rem; padding: .75rem; margin-bottom: 1rem; }
 .prompt p { margin-top: 0; }
 .prompt button { margin: .2rem .4rem .2rem 0; }

@@ -8,9 +8,25 @@ import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
 import {pgsIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
 import {preferredSubtitle} from '../app/public/phone-settings.js';
+import {playbackTime} from '../app/public/phone-player.js';
 import {ProfilePictures} from '../app/profile-pictures.mjs';
-import {continueFor} from '../app/public/continue.js';
+import {continueFor,nextEpisode} from '../app/public/continue.js';
 import {Profiles} from '../app/profiles.mjs';
+
+test('player time handles seconds, long movies and the end of a timeline',()=>{
+ assert.equal(playbackTime(0),'0:00');
+ assert.equal(playbackTime(63.75),'1:03');
+ assert.equal(playbackTime(10822.187),'3:00:22');
+ assert.equal(playbackTime(-.02),'0:00');
+});
+
+test('next episode skips alternate files and moves to the following season',()=>{
+ const episode={season:1,episode:3};
+ const next={season:2,episode:1};
+ const files=[episode,{...episode},next,{season:2,episode:2}];
+ assert.equal(nextEpisode(files,episode),next);
+ assert.equal(nextEpisode(files,files.at(-1)),undefined);
+});
 
 test('phone preparation copies compatible video and stereo audio with a fallback for HEVC',()=>{
  const video={codec_type:'video',width:1920,height:1080,codec_name:'h264',pix_fmt:'yuv420p',level:41};

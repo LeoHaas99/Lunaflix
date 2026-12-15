@@ -1,7 +1,8 @@
-import {continueFor} from './continue.js';
+import {continueFor,nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD} from './phone-stream.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
+import {phonePlayer} from './phone-player.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -14,6 +15,7 @@ const search = $('search');
 const settings = phoneSettings();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let openedFiles, people=[], matches=[];
+const player=phonePlayer(()=>{if(active)void startVideo(active);});
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -184,6 +186,7 @@ function stopVideo(){
  $('subtitle-picker').hidden=true;
  $('quality-picker').hidden=true;
  $('stream-info').textContent='';
+ $('quality-label').textContent=settings.quality==='auto'?'Auto':settings.quality==='original'?'Original':settings.quality+'p';
  $('subtitle-status').textContent='';
  video.removeAttribute('src');
  video.load();
@@ -281,17 +284,20 @@ function syncSubtitles(){
  if(!active?.choices)return;
  const status=$('subtitle-status');
  const copyWarning='Changing PGS subtitles requires preparing another MP4.';
+ subtitles.dataset.hint=active.choices.tracks.some(t=>t.pgs)
+  ?active.fullCopy?copyWarning:'PGS subtitles are drawn on the video. Changing them briefly reloads playback.':'';
  if(active.subtitle?.pgs){
   subtitles.value=active.subtitle.id;
-  status.textContent=active.fullCopy?copyWarning:'Your PC draws PGS subtitles on the video. Changing tracks briefly reloads playback.';
+  status.textContent='';
+  $('subtitle-picker').classList.add('active');
   return;
  }
  const track=Array.from(video.querySelectorAll('track')).find(node=>node.track.mode==='showing');
  subtitles.value=track?.dataset.id||'';
  active.subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
+ $('subtitle-picker').classList.toggle('active',!!active.subtitle);
  status.textContent=track?.readyState===3?'Couldn’t load these subtitles. Try another track.'
-  :track&&track.readyState<2?'Loading subtitles…'
-  :active.fullCopy&&active.choices.tracks.some(t=>t.pgs)?copyWarning:'';
+  :track&&track.readyState<2?'Loading subtitles…':'';
 }
 video.textTracks.addEventListener('change',()=>{
  if(!$('subtitle-picker').hidden)syncSubtitles();
@@ -332,6 +338,7 @@ async function loadSubtitles(playback){
    node.label=label;
    node.srclang=language;
    node.src=base+'/'+id+'.vtt';
+   node.oncuechange=player.placeCaptions;
    node.onload=node.onerror=()=>{if(active===playback)syncSubtitles();};
    video.append(node);
    if(playback.subtitle?.id===id)node.track.mode='showing';
@@ -374,8 +381,17 @@ async function play(file,{
  $('files').hidden=true;
  season.hidden=true;
  $('player').hidden=false;
- $('back-to-episodes').textContent=file.kind==='series'?'Back to episodes':'Back to versions';
- $('playing-title').textContent=file.kind==='series'?label(file):file.edition||file.title;
+ player.start();
+ $('back-to-episodes').setAttribute('aria-label',openedFiles.length===1?'Back to library':file.kind==='series'?'Back to episodes':'Back to versions');
+ $('playing-title').textContent=file.title;
+ $('episode-info').textContent=file.kind==='series'?label(file):file.edition||file.year||'';
+ const next=file.kind==='series'&&nextEpisode(openedFiles,file);
+ $('next-episode').hidden=!next||!(next.playable||conversion);
+ $('next-episode').onclick=()=>{
+  if(!next)return;
+  season.value=seasonKey(next);
+  void play(next);
+ };
  detail.scrollTop=0;
  $('playing-title').focus({preventScroll:true});
  if(subtitle===undefined&&settings.language){
@@ -506,6 +522,7 @@ const seasonKey=file=>file.kind==='series'?String(file.season??''):'';
 
 function showFiles(selected){
  stopVideo();
+ player.leave();
  $('player').hidden=true;
  $('files').hidden=false;
  season.hidden=season.options.length<2;
@@ -544,9 +561,14 @@ function openGroup(files,file){
 
 $('close').onclick = ()=>detail.close();
 $('back-to-episodes').onclick = ()=>{
- showFiles(active?.file);
+ if(openedFiles.length===1)detail.close();
+ else showFiles(active?.file);
 };
-detail.addEventListener('close',stopVideo);
+detail.addEventListener('close',()=>{
+ player.leave();
+ stopVideo();
+ $('player').hidden=true;
+});
 
 function makeCard(file,description){
  const card=element('button','','card');
