@@ -1,5 +1,7 @@
 $ErrorActionPreference='Stop'
 try {
+ # Node may inherit module paths from PowerShell 7. Use Windows PowerShell's bundled cmdlets.
+ Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop
  $request=([Console]::In.ReadToEnd() | ConvertFrom-Json)
  if ($request.action -eq 'protect') {
   $secure=ConvertTo-SecureString -String $request.value -AsPlainText -Force
