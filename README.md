@@ -14,6 +14,15 @@ Connect your phone to your home Wi-Fi, open the phone URL in Safari or Chrome an
 
 Tap your profile picture to switch viewers. The phone remembers your choice and uses the same avatars, photos and watch history as the PC. **Continue watching** appears when you have something to resume or a next episode ready. Swipe through the row and tap a title to play it. Search by title or year, or tap **Movies** or **TV shows** to narrow the library. The phone saves progress every 15 seconds and when playback pauses or closes. Resume positions and watched confirmations are shared with desktop and TV.
 
+**Private HTTPS at home.** With phone access configured, run `Install.cmd -PhoneHttps` and restart Lunaflix. The PC advertises `lunaflix.local` on its home adapter and serves the phone app at `https://lunaflix.local` on TCP 443. If your Wi-Fi or VPN blocks multicast DNS (UDP 5353), use the HTTPS address with the PC's home IP instead. Reserve the PC's address on your router. Keep any firewall exceptions limited to the home subnet. No domain purchase or port forwarding is needed.
+
+The old HTTP address now serves only setup instructions and the public certificate. Transfer **only Lunaflix-Home.cer** directly from the PC, or verify the download's SHA-256 fingerprint against **Settings → Phone access** on the PC before trusting it. If you cannot verify the download, use a trusted file transfer. Trust applies across your device. Each installation creates its own issuer, discards the signing key and keeps the server key on the PC. Never share `server.pfx`.
+
+- **iPhone and iPad** — Open the certificate, install the downloaded profile in Settings, then enable trust under **General → About → Certificate Trust Settings**.
+- **Android** — Search Settings for **Install a certificate**, choose **CA certificate**, select the verified file and open Lunaflix in Chrome.
+
+Bookmark the HTTPS page and use your existing access code. Only sign in when the browser shows no certificate warning. Preferences saved by the browser are specific to the new address. Regular updates reuse the certificate. Before expiry, run `Install.cmd -RenewPhoneCertificate`, restart and replace the trusted certificate on each phone. Changing the configured PC address also creates a new certificate.
+
 **Movies on your phone.** Tap a movie poster in the library to see its backdrop, year, runtime, synopsis and director credits when available. Choose a version to see its own runtime and progress, then tap **Play**, **Resume** or **Start over**. If you have more films by the same director, swipe through their posters below the synopsis. Tapping a movie in **Continue watching** still resumes it immediately.
 
 **TV episodes on your phone.** Open a show to resume from the banner or choose a season and tap an episode. Each season shows how many episodes you've watched. A progress bar and time remaining appear for partially watched episodes with a known runtime. With FFmpeg configured, the PC reads small previews and runtimes from local videos as you scroll. You can start playback before the images load.

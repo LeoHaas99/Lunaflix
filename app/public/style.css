@@ -1,4 +1,5 @@
 @import url('data:text/css,');
+#phoneAccessStatus { overflow-wrap: anywhere; }
 /* Quiet, theme-aware scrollbars for the library, dialogs and menus. */
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text) 20%,var(--panel)) transparent}
 *::-webkit-scrollbar{width:7px;height:7px}

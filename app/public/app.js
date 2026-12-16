@@ -551,9 +551,18 @@ $('#phoneAccess').onclick=async()=>{
  try{
   const response=await fetch('/api/phone-access');
   if(!response.ok)throw Error();
-  const {enabled,url,code}=await response.json();
+  const {enabled,url,code,setup,fallback,fingerprint,expires}=await response.json();
   if(!$('#settingsDialog').open)return;
   status.textContent=enabled?`On your home Wi-Fi, open ${url} and enter ${code}.`:'Phone access is off on this PC.';
+  if(fingerprint){
+   const print=document.createElement('code');
+   print.textContent=fingerprint;
+   status.append(document.createElement('br'),`If the name doesn’t work, use ${fallback}.`,
+    document.createElement('br'),setup?`Set up iPhone or Android at ${setup}`:'Transfer Lunaflix-Home.cer from this PC.',
+    document.createElement('br'),'Check the certificate’s SHA-256 fingerprint before trusting it.',
+    document.createElement('br'),print,document.createElement('br'),
+    'Renew before '+new Date(expires).toLocaleDateString()+'.');
+  }
  }catch{status.textContent='Could not load phone access settings.';}
 };
 $('#settingsDialog').addEventListener('close',()=>{$('#phoneAccessStatus').textContent='';});

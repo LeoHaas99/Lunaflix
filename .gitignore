@@ -21,6 +21,7 @@ migration-pending.json
 *.pem
 *.key
 *.pfx
+*.cer
 *.token
 *.exe
 *.dll

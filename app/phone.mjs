@@ -1,4 +1,7 @@
 import http from 'node:http';
+import https from 'node:https';
+import {startPhoneHttps} from './phone-https.mjs';
+import {phoneName} from './phone-name.mjs';
 import {execFile} from 'node:child_process';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {open, readFile, rm, stat} from 'node:fs/promises';
@@ -96,7 +99,7 @@ async function streamVideo(req,res,file,type){
  }finally{await handle.close();}
 }
 
-export function createPhoneServer({host,password,publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg}){
+export function createPhoneServer({host,password,publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls}){
  const secret=digest(password);
  const session=randomBytes(32).toString('hex');
  const failedLogins=password.length<defaultCodeLength?new Map():null;
@@ -130,16 +133,21 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
   return current;
  }
 
- const server=http.createServer(async(req,res)=>{
+ const cookieName=tls?'__Host-lunaflix_phone':'lunaflix_phone';
+ const server=tls?https.createServer({pfx:tls.pfx,minVersion:'TLSv1.2'}):http.createServer();
+ server.on('request',async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; img-src 'self' blob: https://image.tmdb.org/t/p/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try{
-   const authority=`${host}:${req.socket.localPort}`;
-   const origin=`http://${authority}`;
-   if(req.headers.host!==authority||!(privateIP(req.socket.remoteAddress)||req.socket.remoteAddress==='127.0.0.1'))
+   const suffix=tls&&req.socket.localPort===443?'':':'+req.socket.localPort;
+   const authority=req.headers.host?.toLowerCase();
+   const allowed=authority===host+suffix||(tls&&authority===phoneName+suffix);
+   const local=tls?tls.onNetwork(req.socket.remoteAddress):privateIP(req.socket.remoteAddress)||req.socket.remoteAddress==='127.0.0.1';
+   if(!allowed||!local)
     return json(res,403,{error:'Use the home Wi-Fi address.'});
+   const origin=(tls?'https://':'http://')+authority;
    const url=new URL(req.url,origin);
    const route=url.pathname;
    if(req.method==='GET'&&Object.hasOwn(assets,route)){
@@ -170,10 +178,10 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
      clearTimeout(failures.timer);
      failedLogins.delete(address);
     }
-    res.setHeader('Set-Cookie',`lunaflix_phone=${session}; Path=/; HttpOnly; SameSite=Strict`);
+    res.setHeader('Set-Cookie',`${cookieName}=${session}; Path=/; HttpOnly; SameSite=Strict${tls?'; Secure':''}`);
     return json(res,200,{ok:true});
    }
-   if(!req.headers.cookie?.split(';').some(value=>value.trim()===`lunaflix_phone=${session}`))
+   if(!req.headers.cookie?.split(';').some(value=>value.trim()===`${cookieName}=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork();
@@ -327,6 +335,10 @@ export function startPhoneServer(options){
  if(!privateIP(host)||!Number.isInteger(port)||port<1024||port>65535||!validPhoneCode(password,options.allowShortCode)){
   console.error(`Phone access needs a private IPv4 address, a valid port and an access code of at least ${options.allowShortCode===true?shortCodeLength:defaultCodeLength} characters.`);
   return;
+ }
+ if(options.tlsDirectory){
+  try{return startPhoneHttps(options,createPhoneServer);}
+  catch(error){console.error('Phone HTTPS unavailable:',error.message);return;}
  }
  const server=createPhoneServer(options);
  server.on('error',error=>console.error('Phone access could not start:',error.message));

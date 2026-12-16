@@ -8,6 +8,8 @@ param(
   [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$LetterboxdProfile,
   [ValidatePattern('^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$')][string]$PhoneAddress,
   [string]$PhoneFFmpeg,
+  [switch]$PhoneHttps,
+  [switch]$RenewPhoneCertificate,
   [switch]$DisablePhoneAccess,
   [switch]$NoShortcut
 )
@@ -22,6 +24,9 @@ if (!$DataDir) {
   $DataDir = if ($previous.dataDirectory) { $previous.dataDirectory } else { Join-Path $env:LOCALAPPDATA 'Lunaflix\data' }
 }
 $DataDir = [IO.Path]::GetFullPath($DataDir)
+if (($PhoneHttps -or $RenewPhoneCertificate) -and ($DisablePhoneAccess -or (!$PhoneAddress -and !$previous.phone.host))) {
+  throw 'Phone HTTPS needs phone access enabled and a home IPv4 address.'
+}
 if (!$PSBoundParameters.ContainsKey('BackupFolder')) {
   if ($previous -and $previous.PSObject.Properties['backupDirectory']) { $BackupFolder = $previous.backupDirectory }
   else {
@@ -120,6 +125,16 @@ if (!$DisablePhoneAccess) {
   if ($config.phone) {
     if ($PhoneFFmpeg) { $config.phone.ffmpeg = (Get-Item -LiteralPath $PhoneFFmpeg).FullName }
     elseif ($previous.phone.ffmpeg) { $config.phone.ffmpeg = $previous.phone.ffmpeg }
+    if ($PhoneHttps -or $RenewPhoneCertificate -or $previous.phone.tlsDirectory) {
+      $tls = $previous.phone.tlsDirectory
+      if (!$tls -or $RenewPhoneCertificate -or $config.phone.host -ne $previous.phone.host) {
+        $tls = Join-Path $InstallDir ('phone-tls\'+[guid]::NewGuid().ToString('N'))
+        & (Join-Path $PSScriptRoot 'scripts\New-PhoneCertificate.ps1') -Directory $tls -Address $config.phone.host
+        Write-Output "Transfer only Lunaflix-Home.cer from $tls to your phone."
+      }
+      if ($config.phone -is [hashtable]) { $config.phone.tlsDirectory = $tls }
+      else { $config.phone | Add-Member -MemberType NoteProperty -Name tlsDirectory -Value $tls -Force }
+    }
   }
 }
 [IO.File]::WriteAllText($configPath,($config | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
@@ -133,7 +148,10 @@ if (!$NoShortcut) {
   $shortcut.Save()
 }
 Write-Output "Installed Lunaflix in $InstallDir."
-if ($PhoneAddress -and $config.phone) {
+if ($config.phone.tlsDirectory) {
+  Write-Output 'Phone address: https://lunaflix.local'
+  Write-Output "Phone setup: http://$($config.phone.host):47832/"
+} elseif ($PhoneAddress -and $config.phone) {
   Write-Output "Phone address: http://${PhoneAddress}:47832"
   Write-Output "Phone access code: $($config.phone.password)"
 }
