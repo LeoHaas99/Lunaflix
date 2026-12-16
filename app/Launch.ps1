@@ -71,15 +71,22 @@ if (Test-Path -LiteralPath $edge) {
     $startFull=$true
     try { $startFull=[bool](Invoke-RestMethod -Uri "$url/api/window-startup" -TimeoutSec 3).$role } catch {}
     if ($startFull) {
-        Show-LunaflixFullWindow -Edge $edge -Url $windowUrl -ProfileDir $screenProfile -Role $role
-        exit
+        $window = Show-LunaflixFullWindow -Edge $edge -Url $windowUrl -ProfileDir $screenProfile -Role $role
+    } else {
+        $previousWindows = @([ReelroomAppWindow]::Find())
+        $windowInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $windowInfo.FileName = $edge
+        $windowInfo.Arguments = '--user-data-dir="' + $screenProfile + '" --no-first-run --no-default-browser-check --disable-background-mode --app="' + $windowUrl + '" --start-maximized'
+        $windowInfo.UseShellExecute = $true
+        $windowInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Maximized
+        $null = [System.Diagnostics.Process]::Start($windowInfo)
+        $window = Set-ReelroomMaximized -PreviousWindows $previousWindows
     }
-    $previousWindows = @([ReelroomAppWindow]::Find())
-    $windowInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $windowInfo.FileName = $edge
-    $windowInfo.Arguments = '--user-data-dir="' + $screenProfile + '" --no-first-run --no-default-browser-check --disable-background-mode --app="' + $windowUrl + '" --start-maximized'
-    $windowInfo.UseShellExecute = $true
-    $windowInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Maximized
-    $null = [System.Diagnostics.Process]::Start($windowInfo)
-    Set-ReelroomMaximized -PreviousWindows $previousWindows
+    if ($window) {
+        $ownerId = [ReelroomAppWindow]::WindowOwner($window)
+        $browser = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerId" -ErrorAction SilentlyContinue
+        if ($browser.CommandLine -and $browser.CommandLine.IndexOf($screenProfile,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            Start-Process -FilePath (Join-Path $appFolder 'Lunaflix-AirRemote.exe') -ArgumentList $window.ToInt64(),$ownerId -WindowStyle Hidden -ErrorAction SilentlyContinue
+        }
+    }
 } else { $null = [System.Diagnostics.Process]::Start($windowUrl) }

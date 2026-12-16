@@ -8,6 +8,10 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Test.** Run `npm test` on Windows. No package installation is needed.
 
+**Fantec AIR-300.** Before using the red button, set the Windows power button action to **Do nothing** in your power plan. This also affects the PC's case button. The installer leaves Windows power settings alone. The remote can independently switch a TV off over infrared.
+
+With the AIR-300 receiver (USB 1915:1025) and a Lunaflix desktop or TV launcher window open, tap red during playback to close the active Lunaflix player and return to the library. When no MPC-BE is running, tap red with the library in front to close that window. Leave at least 1.5 seconds between taps. Other apps keep their normal controls.
+
 **Watch on your phone at home.** Run `ipconfig` on the Windows PC and find the IPv4 address of its home Ethernet or Wi-Fi adapter. From the repository, run `.\Install.cmd -PhoneAddress 192.168.1.114` with that address. Keep the same `-InstallDir` if you installed Lunaflix somewhere custom. The installer prints the phone URL and access code. Restart the installed server with `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Lunaflix\Launch.ps1" -Restart` or substitute your custom installation path.
 
 Connect your phone to your home Wi-Fi, open the phone URL in Safari or Chrome and enter the access code. You can find both again under **Settings → Phone access** on the PC. If Windows Firewall blocks the connection, allow inbound TCP port 47832 for Lunaflix's Node executable from the home subnet on the home network adapter. Keep the PC awake with your library drive connected. Phone access uses HTTP on your home network. Use it on trusted Wi-Fi and leave router port forwarding off. To turn off phone access, run `.\Install.cmd -DisablePhoneAccess` and restart the server.

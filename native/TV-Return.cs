@@ -17,6 +17,7 @@ internal sealed class TvReturn : NativeWindow, IDisposable {
     readonly uint originPid;
     readonly System.Windows.Forms.Timer timer;
     readonly EventWaitHandle stop;
+    readonly EventWaitHandle remoteClose;
     readonly Action done;
     readonly ForegroundEvent foregroundEvent;
     IntPtr foregroundHook;
@@ -89,28 +90,32 @@ internal sealed class TvReturn : NativeWindow, IDisposable {
         }
         bool active=ActivePlayer();lastWasPlayer=active;
         if(requested&&clock.ElapsedMilliseconds-requestedAt>3500)requested=false;
+        if(remoteClose.WaitOne(0)&&active&&!requested)RequestClose();
         Bind(active&&!requested);
+    }
+    void RequestClose(){
+        requestedAt=clock.ElapsedMilliseconds;
+        // Normal close flushes native history and triggers watch confirmation.
+        requested=PostMessage(target,WM_CLOSE,IntPtr.Zero,IntPtr.Zero);
+        if(requested)Bind(false);
     }
     void Finish(bool restore){ended=true;Bind(false);if(restore)Restore();done();}
     protected override void WndProc(ref Message m){
         if(m.Msg==WM_HOTKEY&&m.WParam.ToInt32()==Hotkey){
-            if(bound&&!requested&&TargetAlive()&&ActivePlayer()){
-                requestedAt=clock.ElapsedMilliseconds;
-                // The normal close path flushes native history and invokes Lunaflix's existing watch confirmation.
-                requested=PostMessage(target,WM_CLOSE,IntPtr.Zero,IntPtr.Zero);if(requested)Bind(false);
-            }
+            if(bound&&!requested&&TargetAlive()&&ActivePlayer())RequestClose();
             return;
         }
         base.WndProc(ref m);
     }
     TvReturn(Process p,IntPtr main,IntPtr back,uint backPid,EventWaitHandle end,Action finished){
         player=p;target=main;origin=back;originPid=backPid;stop=end;done=finished;
+        remoteClose=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Lunaflix.TV.Close."+p.Id);
         CreateHandle(new CreateParams{Caption="Lunaflix TV playback controls",Parent=new IntPtr(-3)});
         foregroundEvent=delegate{Update();};
         foregroundHook=SetWinEventHook(3,3,IntPtr.Zero,foregroundEvent,0,0,0);
         timer=new System.Windows.Forms.Timer{Interval=150};timer.Tick+=delegate{Update();};timer.Start();
     }
-    public void Dispose(){ended=true;timer.Stop();timer.Dispose();if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);Bind(false);DestroyHandle();}
+    public void Dispose(){ended=true;timer.Stop();timer.Dispose();if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);Bind(false);remoteClose.Dispose();DestroyHandle();}
     [STAThread] static int Main(string[] args){
         int pid;uint backPid;long hwnd,back;
         if(args.Length!=4||!int.TryParse(args[0],out pid)||pid<=0||!long.TryParse(args[1],out hwnd)||hwnd==0||!long.TryParse(args[2],out back)||!uint.TryParse(args[3],out backPid))return 2;

@@ -1,0 +1,100 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
+
+// Read only the AIR-300 system-control collection. Windows still applies
+// its own power policy independently of this listener.
+internal static class AirRemote {
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+    static extern SafeFileHandle CreateFile(string path,uint access,FileShare share,IntPtr security,FileMode mode,uint flags,IntPtr template);
+    [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_List_SizeW(out uint size, ref Guid type, string device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_ListW(ref Guid type, string device, [Out] char[] paths, uint size, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder title,int size);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+
+    static string Receiver(){
+        var hid=new Guid("4d1e55b2-f16f-11cf-88cb-001111000030");
+        uint size;
+        if(CM_Get_Device_Interface_List_SizeW(out size,ref hid,null,0)!=0)return null;
+        var paths=new char[size];
+        if(CM_Get_Device_Interface_ListW(ref hid,null,paths,size,0)!=0)return null;
+        foreach(string path in new string(paths).Split('\0'))
+            if(path.StartsWith(@"\\?\hid#vid_1915&pid_1025&mi_03&col03#",StringComparison.OrdinalIgnoreCase))return path;
+        return null;
+    }
+    static uint Owner(IntPtr window){
+        uint pid;
+        GetWindowThreadProcessId(window,out pid);
+        return pid;
+    }
+    static void Press(IntPtr library,uint pid){
+        var foreground=GetForegroundWindow();
+        if(foreground!=library){
+            // Only a player launched by Lunaflix has this event. Its own
+            // watcher rechecks focus and excludes dialogs before closing.
+            EventWaitHandle close;
+            if(EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+Owner(foreground),out close))
+                using(close)close.Set();
+            return;
+        }
+        foreach(var name in new[]{"mpc-be64","mpc-be"}){
+            var players=Process.GetProcessesByName(name);
+            foreach(var player in players)player.Dispose();
+            if(players.Length!=0)return;
+        }
+        var title=new StringBuilder(256);
+        GetWindowText(library,title,title.Capacity);
+        if(title.ToString().StartsWith("Lunaflix",StringComparison.Ordinal)&&Owner(library)==pid&&GetForegroundWindow()==library)
+            PostMessage(library,0x10,IntPtr.Zero,IntPtr.Zero);
+    }
+    static void Listen(IntPtr library,uint pid){
+        var quiet=new Stopwatch();
+        while(Owner(library)==pid){
+            try{
+                string path=Receiver();
+                if(path!=null){
+                    // .NET Framework requires an overlapped device handle for async HID reads.
+                    using(var device=CreateFile(path,0x80000000,FileShare.ReadWrite,IntPtr.Zero,FileMode.Open,0x40000000,IntPtr.Zero)){
+                        if(device.IsInvalid)throw new IOException();
+                        using(var stream=new FileStream(device,FileAccess.Read,64,true)){
+                            var report=new byte[64];
+                            while(Owner(library)==pid){
+                                var read=stream.ReadAsync(report,0,report.Length);
+                                while(!read.Wait(1000))if(Owner(library)!=pid)return;
+                                if(read.Result==0)break;
+                                // Report 3, System Power Down (usage 0x81). Ignore releases.
+                                if(read.Result!=3||report[0]!=3||report[1]!=1||report[2]!=0)continue;
+                                bool repeat=quiet.IsRunning&&quiet.ElapsedMilliseconds<1500;
+                                quiet.Restart();
+                                if(!repeat&&Owner(library)==pid)Press(library,pid);
+                            }
+                        }
+                    }
+                }
+            }catch(IOException){}catch(AggregateException){}catch(UnauthorizedAccessException){}
+            Thread.Sleep(3000);
+        }
+    }
+    static int Main(string[] args){
+        long handle;
+        uint pid;
+        if(args.Length!=2||!long.TryParse(args[0],out handle)||!uint.TryParse(args[1],out pid)||pid==0)return 2;
+        try{
+            using(var browser=Process.GetProcessById((int)pid))
+                if(browser.ProcessName!="msedge")return 3;
+            bool first;
+            using(var mutex=new Mutex(true,@"Local\Lunaflix.AirRemote."+handle,out first)){
+                if(first)Listen(new IntPtr(handle),pid);
+            }
+            return 0;
+        }catch(Exception){return 4;}
+    }
+}

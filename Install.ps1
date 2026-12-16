@@ -81,7 +81,7 @@ foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $source 'public') -File)) 
   if ($f.Extension -in @('.js','.html','.css','.svg','.ico','.png','.webmanifest')) { Copy-Changed $f.FullName (Join-Path $public $f.Name) }
 }
 Copy-Changed $NodePath (Join-Path $runtime 'node.exe')
-foreach ($pair in @(@('Launcher.cs','Lunaflix.exe'),@('TV-Return.cs','Lunaflix-TV-Return.exe'))) {
+foreach ($pair in @(@('Launcher.cs','Lunaflix.exe'),@('TV-Return.cs','Lunaflix-TV-Return.exe'),@('AirRemote.cs','Lunaflix-AirRemote.exe'))) {
   $cs = Join-Path (Join-Path $PSScriptRoot 'native') $pair[0]
   $out = Join-Path $InstallDir $pair[1]
   & $compiler /nologo /target:winexe /optimize+ /reference:System.Windows.Forms.dll "/win32icon:$(Join-Path $InstallDir 'Lunaflix.ico')" "/out:$out" $cs

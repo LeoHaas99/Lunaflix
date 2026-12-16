@@ -82,7 +82,7 @@ function Set-ReelroomMaximized([IntPtr[]]$PreviousWindows) {
             if ($target -ne $selected) { $stable = 0; $selected = $target }
             if ([ReelroomAppWindow]::IsZoomed($target)) { $stable++ }
             else { $stable = 0; $null = [ReelroomAppWindow]::ShowWindowAsync($target,3) }
-            if ($stable -ge 4) { return }
+            if ($stable -ge 4) { return $selected }
         }
         Start-Sleep -Milliseconds 200
     }
@@ -94,7 +94,7 @@ function Show-LunaflixFullWindow([string]$Edge,[string]$Url,[string]$ProfileDir,
         [ReelroomAppWindow]::Activate($existing)
         Start-Sleep -Milliseconds 250
         [ReelroomAppWindow]::EnterFullIfNeeded($existing)
-        return
+        return $existing
     }
     $before=@([ReelroomAppWindow]::Find())
     $open=New-Object System.Diagnostics.ProcessStartInfo
@@ -120,7 +120,7 @@ function Show-LunaflixFullWindow([string]$Edge,[string]$Url,[string]$ProfileDir,
             # Edge applies --start-fullscreen asynchronously on startup.
             for($k=0;$k -lt 14 -and ![ReelroomAppWindow]::FullBounds($handle);$k++){Start-Sleep -Milliseconds 100}
             [ReelroomAppWindow]::EnterFullIfNeeded($handle)
-            return
+            return $handle
         }
     }
 }
