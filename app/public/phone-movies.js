@@ -17,9 +17,34 @@ export function versionName(file,files){
  return [label,'Version '+(same.indexOf(file)+1)].filter(Boolean).join(' · ');
 }
 
+function relatedNavigation(row){
+ const controls=$('related-controls'),prev=$('related-prev'),next=$('related-next');
+ function sync(){
+  const end=row.scrollWidth-row.clientWidth;
+  controls.hidden=end<=1;
+  prev.disabled=row.scrollLeft<=1;
+  next.disabled=row.scrollLeft>=end-1;
+ }
+ for(const button of [prev,next]){
+  button.append(glyph('arrow'));
+  button.onclick=()=>{
+   const [first,second]=row.children;
+   if(!second)return;
+   const step=second.offsetLeft-first.offsetLeft;
+   const count=Math.max(1,Math.floor(row.clientWidth/step));
+   const behavior=matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
+   row.scrollBy({left:(button===next?1:-1)*step*count,behavior});
+  };
+ }
+ row.addEventListener('scroll',sync);
+ new ResizeObserver(sync).observe(row);
+ return sync;
+}
+
 export function movieDetails({api,handleError,play,makeCard}){
  const info=$('movie-info'),edition=$('edition'),primary=$('play-movie'),previous=$('previous-movie');
  const progress=$('movie-progress'),bar=progress.querySelector('progress');
+ const row=$('related-movies'),syncNavigation=relatedNavigation(row);
  const stack=[],details=new WeakMap();
  let groups,history,conversion,files,selected,file;
 
@@ -67,16 +92,16 @@ export function movieDetails({api,handleError,play,makeCard}){
    .sort(([a],[b])=>b.year-a.year).slice(0,12):[];
   $('related').hidden=!related.length;
   $('related-title').textContent=more?'More by '+more.name:'';
-  const row=$('related-movies');
   row.replaceChildren(...related.map(group=>{
    const card=makeCard(group[0],group[0].year);
    card.onclick=()=>{
-    stack.push({files,choice:file});
+    stack.push({files,choice:file,offset:row.scrollLeft});
     show(group);
    };
    return card;
   }));
   row.scrollLeft=0;
+  syncNavigation();
  }
 
  async function load(target){
@@ -121,8 +146,9 @@ export function movieDetails({api,handleError,play,makeCard}){
  $('restart-movie').onclick=()=>{selected=file;void play(file,{position:0});};
  previous.append(glyph('arrow'));
  previous.onclick=()=>{
-  const {files,choice}=stack.pop();
+  const {files,choice,offset}=stack.pop();
   show(files,choice);
+  row.scrollLeft=offset;
  };
  return {
   update,
@@ -137,7 +163,7 @@ export function movieDetails({api,handleError,play,makeCard}){
    file=selected=files=groups=history=undefined;
    stack.length=0;
    previous.hidden=info.hidden=true;
-   $('related-movies').replaceChildren();
+   row.replaceChildren();
   },
  };
 }

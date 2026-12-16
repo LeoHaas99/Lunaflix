@@ -186,7 +186,7 @@ dialog::backdrop { background: #070b07d9; }
  margin: .55rem var(--gutter) 0; color: var(--muted); font-size: .9rem; font-weight: 550;
 }
 #movie-info { padding: 0 var(--gutter); margin-top: 1.1rem; }
-#movie-info button:not(.card), #edition { width: 100%; border-radius: .7rem; }
+#movie-info > button, #edition { width: 100%; border-radius: .7rem; }
 #edition { margin-bottom: .65rem; font-weight: 550; }
 #play-movie {
  display: flex; justify-content: center; align-items: center; gap: .45rem;
@@ -204,7 +204,9 @@ dialog::backdrop { background: #070b07d9; }
 #director strong { color: var(--text); font-weight: 600; }
 #movie-info :is(#director,#synopsis):empty { display: none; }
 #related { margin-top: 1.25rem; border-top: 1px solid var(--line); }
+#related-heading { display: contents; }
 #related-title { font-size: 1.05rem; margin: 1.1rem 0 .75rem; }
+#related-controls { display: none; }
 #related-movies {
  display: grid; grid-auto-flow: column; grid-auto-columns: clamp(5.5rem,29%,7.3rem); gap: .7rem;
  margin-inline: calc(-1 * var(--gutter)); padding: .25rem var(--gutter);
@@ -212,6 +214,44 @@ dialog::backdrop { background: #070b07d9; }
 }
 #related-movies .card { scroll-snap-align: start; }
 #related-movies strong { font-size: .85rem; }
+@media (any-pointer: fine), (width > 43rem) and (height > 32rem) {
+ #related-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+ #related-controls { display: flex; flex: none; margin: .3rem -.65rem 0 0; }
+ #related-controls button {
+  display: grid; place-items: center; width: 44px; padding: 0; background: transparent;
+  color: var(--text); border: 0; border-radius: 50%;
+ }
+ #related-controls button:hover:enabled { background: var(--panel); color: var(--accent); }
+ #related-controls button:disabled { opacity: .3; }
+ #related-controls .icon { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 2; }
+ #related-prev .icon { transform: rotate(180deg); }
+ #related-movies {
+  overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  mask-image: linear-gradient(90deg,var(--left-edge,black),black var(--gutter),black calc(100% - var(--gutter)),var(--right-edge,black));
+ }
+ #related-movies::-webkit-scrollbar { display: none; }
+ #related:has(#related-prev:enabled) { --left-edge: transparent; }
+ #related:has(#related-next:enabled) { --right-edge: transparent; }
+}
+/* In the wider dialog, let the backdrop absorb small amounts of overflow first. */
+@media (width > 43rem) and (height > 32rem) {
+ #detail:not(.series) .detail-head {
+  display: flex; flex-direction: column; position: relative;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+ }
+ #detail:not(.series) .show-banner { display: contents; }
+ #detail:not(.series) #show-art { min-height: clamp(11rem,24dvh,16rem); object-position: 50% 24%; }
+ #detail:not(.series) .detail-head :is(.heading,#show-meta,#movie-info) { flex: none; }
+ #related-movies { grid-auto-columns: clamp(5.5rem,12.5dvh,7.3rem); }
+}
+@media (width > 43rem) and (32rem < height <= 52rem) {
+ #detail:not(.series) .detail-head { padding-bottom: 1rem; }
+ #detail:not(.series) #show-art {
+  object-position: 50% 14%;
+  mask-image: linear-gradient(black 40%,#000a 60%,transparent 93%);
+ }
+ #related { margin-top: .75rem; }
+}
 @media (max-width: 43rem), (max-height: 32rem) {
  #detail:not(.series):has(#player[hidden]) { width: min(100%,62rem); max-height: 100dvh; border-radius: 0; }
  #detail:not(.series) .detail-head { height: 100dvh; max-height: 100dvh; }
