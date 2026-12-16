@@ -1,5 +1,6 @@
 @import url('data:text/css,');
 #phoneAccessStatus { overflow-wrap: anywhere; }
+#update-notice { padding: 12px 16px; background: var(--panel); color: var(--accent); border-radius: 10px; }
 /* Quiet, theme-aware scrollbars for the library, dialogs and menus. */
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text) 20%,var(--panel)) transparent}
 *::-webkit-scrollbar{width:7px;height:7px}

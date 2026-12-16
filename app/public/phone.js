@@ -16,6 +16,10 @@ const subtitles = $('subtitles');
 const season = $('season');
 const search = $('search');
 const settings = phoneSettings();
+if('serviceWorker' in navigator&&window.isSecureContext){
+ navigator.serviceWorker.register('/phone-worker.js').catch(()=>{});
+}
+$('reconnect').onclick=()=>location.reload();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let openedFiles, people=[], matches=[];
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
@@ -35,13 +39,24 @@ async function api(route, {body, viewer, keepalive} = {}) {
  const headers = {};
  if(viewer)headers['x-lunaflix-profile'] = viewer;
  if(body)headers['Content-Type'] = 'application/json';
- const response = await fetch(route, {method:body?'POST':'GET', headers, body:JSON.stringify(body), keepalive});
+ const signal=['/api/catalogue','/api/history'].includes(route)&&!body?AbortSignal.timeout?.(15000):undefined;
+ let response;
+ try{
+  response=await fetch(route, {method:body?'POST':'GET', headers, body:JSON.stringify(body), keepalive,signal});
+ }catch(cause){
+  throw new Error('Can’t reach Lunaflix. Connect to your home Wi-Fi and check that your PC is awake and running Lunaflix.',{cause});
+ }
+ if(!$('reconnect').hidden){
+  $('reconnect').hidden=true;
+  $('status').textContent='';
+ }
  const result = await response.json();
  if(!response.ok)throw Object.assign(new Error(result.error), {status:response.status});
  return result;
 }
 
 function handleError(error) {
+ $('reconnect').hidden=!error.cause;
  $('status').textContent = error.message;
  if(error.status===401){
   if(detail.open)detail.close();

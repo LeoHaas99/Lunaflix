@@ -12,6 +12,7 @@ import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {episodePreviews,mediaProbe,videoOptions,pgsIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
+import {checkUpdates} from './updates.mjs';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -40,6 +41,10 @@ const assets = {
  '/lunaflix-logo.png':['icon-192.png','image/png'],
  '/jaydy-avatar.png':['jaydy-avatar.png','image/png'],
  '/icon-192.png':['icon-192.png','image/png'],
+ '/icon-512.png':['icon-512.png','image/png'],
+ '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],
+ '/phone-worker.js':['phone-worker.js','text/javascript; charset=utf-8'],
+ '/updates.js':['updates.js','text/javascript; charset=utf-8'],
 };
 
 async function json(res,status,value){
@@ -192,6 +197,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    }
    if(!direct&&!req.headers.cookie?.split(';').some(value=>value.trim()===`${cookieName}=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
+   if(req.method==='GET'&&route==='/api/updates')return json(res,200,await checkUpdates());
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork();
     const catalog=catalogue().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,path:file})=>({

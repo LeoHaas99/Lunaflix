@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#131812">
   <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-192.png">
   <link rel="stylesheet" href="/phone.css">
   <link rel="stylesheet" href="/phone-player.css">
@@ -24,6 +25,12 @@
         <button id="close-settings" class="close secondary" aria-label="Close settings">×</button>
       </div>
       <small id="settings-note" role="status"></small>
+      <fieldset>
+        <legend>Lunaflix Mobile</legend>
+        <button id="install-phone" aria-describedby="install-help">Install Lunaflix Mobile</button>
+        <small id="install-help" role="status">Add Lunaflix to your Home Screen. Requires home Wi-Fi and your PC.</small>
+        <small id="update-status" role="status">Checking for updates…</small>
+      </fieldset>
       <fieldset>
         <legend>Theme</legend>
         <div id="themes" class="choices">
@@ -87,7 +94,9 @@
       <div id="viewer-list"></div>
     </dialog>
     <p id="status" role="status"></p>
+    <button id="reconnect" hidden>Try again</button>
     <section id="library" aria-label="Library" hidden>
+      <p id="update-notice" role="status" hidden></p>
       <div id="prompts"></div>
       <section id="continue" aria-labelledby="continue-title" hidden>
         <div class="row-heading">

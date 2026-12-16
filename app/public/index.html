@@ -26,6 +26,7 @@
   <button id="libraryTools" aria-label="Library tools" title="Library tools" class="header-button" aria-haspopup="dialog" aria-controls="toolsDialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#tools"></use></svg><span>Library tools</span></button>
   <button id="chooseProfile" class="profile-chip" aria-haspopup="dialog" aria-controls="profilesDialog" aria-label="Switch profile"><span id="chipAvatar"></span><span id="chipName">Profile</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button>
  </header>
+ <p id="update-notice" role="status" hidden></p>
  <div class="content-stage">
   <section class="hero feature" aria-labelledby="featureTitle">
    <div class="feature-art" aria-hidden="true"><div class="feature-orbit"></div><img id="featureImage" alt="" hidden></div>
@@ -115,6 +116,7 @@
   </section>
  </form></dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><button class="close" aria-label="Close settings">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div><h2 id="settingsTitle">Settings</h2>
+ <p id="update-status" class="muted" role="status">Checking for updates…</p>
  <section class="app-status" aria-label="Library storage">
   <div id="drive">Checking library</div>
   <div id="driveStorage" aria-live="polite"></div>
@@ -162,6 +164,7 @@
  </section>
  <section class="tmdb-settings">
   <h2>Phone access</h2>
+  <p class="muted">Open the HTTPS address on your phone, then choose Phone settings → Install Lunaflix Mobile.</p>
   <button id="phoneAccess" type="button" class="secondary">Show phone access details</button>
   <p id="phoneAccessStatus" class="muted" role="status"></p>
  </section>

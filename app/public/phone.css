@@ -80,6 +80,8 @@ button:active:enabled { opacity: .76; }
 #open-settings { flex: 0 0 44px; padding: 0; border-radius: 50%; }
 #open-settings svg { display: block; width: 23px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 #settings { width: min(100%,31rem); margin-inline: auto; }
+#install-phone { width: 100%; }
+#update-notice { padding: .85rem; background: var(--panel); color: var(--accent); border-radius: .8rem; }
 #settings fieldset { border: 0; padding: 0; margin: .9rem 0; min-width: 0; }
 #settings legend, #settings label { display: block; font-weight: 600; padding: 0; margin-bottom: .55rem; }
 #settings small { display: block; line-height: 1.4; }

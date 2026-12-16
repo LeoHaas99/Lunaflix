@@ -177,7 +177,13 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const base='http://127.0.0.1:'+server.address().port;
  const subs='/subtitles/'+file.id,poster='/artwork/movie-12-poster.jpg';
  const backdrop='/artwork/tv-14-backdrop.jpg',preview='/episode-preview/'+file.id;
- for(const route of [subs,poster,url,'/api/profiles',backdrop,preview,movieBackdrop,movie])assert.equal((await fetch(base+route)).status,401);
+ for(const route of [subs,poster,url,'/api/profiles','/api/updates',backdrop,preview,movieBackdrop,movie])assert.equal((await fetch(base+route)).status,401);
+ assert.match(await (await fetch(base+'/')).text(),/id="install-phone"/);
+ const manifest=await (await fetch(base+'/manifest.webmanifest')).json();
+ assert.equal(manifest.display,'standalone');
+ assert.equal(manifest.start_url,'/');
+ for(const icon of manifest.icons)assert.equal((await fetch(base+icon.src)).headers.get('content-type'),'image/png');
+ for(const script of ['/phone-worker.js','/updates.js'])assert.match((await fetch(base+script)).headers.get('content-type'),/javascript/);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});

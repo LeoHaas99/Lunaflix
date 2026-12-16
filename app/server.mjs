@@ -33,8 +33,8 @@ import {scanRoot} from './library.mjs';
 import {Artwork} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
+import {appVersion,checkUpdates} from './updates.mjs';
 const base=path.dirname(fileURLToPath(import.meta.url));
-const appVersion=fs.readFileSync(path.join(base,'version.txt'),'utf8').trim();
 const install=fs.existsSync(path.join(base,'install-settings.json'))?JSON.parse(fs.readFileSync(path.join(base,'install-settings.json'),'utf8')):{};
 const data=process.env.REELROOM_DATA||install.dataDirectory||path.join(base,'data'); fs.mkdirSync(data,{recursive:true});
 const db=new DatabaseSync(path.join(data,'library.sqlite'));
@@ -134,6 +134,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,origin);
   const viewer=()=>profiles.get(req.headers['x-lunaflix-profile']);
   if(req.method==='GET' && url.pathname==='/api/version') return json(res,200,{version:appVersion});
+  if(req.method==='GET' && url.pathname==='/api/updates') return json(res,200,await checkUpdates());
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-ancestors 'none'");
   if(req.method==='GET' && url.pathname==='/api/playback-events'){
@@ -506,6 +507,7 @@ const server=http.createServer(async(req,res)=>{
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
   assets['/director-links.js']='director-links.js';
+  assets['/updates.js']='updates.js';
   assets['/favorites.js']='favorites.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';

@@ -1,4 +1,39 @@
 import {glyph} from './avatar-presets.js';
+import {watchUpdates} from './updates.js';
+
+export function setupInstall(win,button,help){
+ const {navigator}=win;
+ const standalone=win.matchMedia('(display-mode: standalone)');
+ const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||
+  (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ let prompt;
+ function installed(){
+  prompt=null;
+  button.hidden=true;
+  help.textContent='Lunaflix is installed. Connect to home Wi-Fi and keep your PC awake to watch.';
+ }
+ if(standalone.matches||navigator.standalone)return installed();
+ win.addEventListener('appinstalled',installed);
+ win.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();
+  prompt=event;
+  help.textContent='Ready to install. Keep your PC awake and connected to home Wi-Fi.';
+ });
+ button.onclick=async()=>{
+  if(prompt){
+   const event=prompt;
+   prompt=null;
+   try{
+    await event.prompt();
+    if((await event.userChoice).outcome==='accepted')return;
+   }catch{}
+  }
+  if(!button.hidden)help.textContent=apple
+   ?'Open this page in Safari. Tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.'
+   :(win.isSecureContext?'':'For full installation, use the HTTPS address in Phone access. ')+
+    'In Chrome, tap ⋮ → Add to Home screen, then Install or Create shortcut.';
+ };
+}
 
 export function preferredSubtitle(tracks,language){
  if(!language)return null;
@@ -11,6 +46,8 @@ export function phoneSettings(){
  const $=id=>document.getElementById(id);
  const root=document.documentElement;
  const settings=$('settings');
+ setupInstall(window,$('install-phone'),$('install-help'));
+ let watching=false;
  const groups=['themes','posters','captions'];
  const defaults={themes:'forest',posters:'medium',captions:'medium',language:'',quality:'auto'};
  const quality=$('quality'),playerQuality=$('play-quality');
@@ -56,6 +93,7 @@ export function phoneSettings(){
  $('close-settings').onclick=$('done-settings').onclick=()=>settings.close();
  return {
   load(person,conversion){
+   if(!watching){watchUpdates();watching=true;}
    $('quality-setting').hidden=!conversion;
    viewer=person.name;
    key='lunaflix-phone-settings.'+person.id;
