@@ -7,7 +7,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import {mediaProbe,videoOptions,pgsIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
+import {episodePreviews,mediaProbe,videoOptions,pgsIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 
 const privateIP = address => isIPv4(address) &&
@@ -17,12 +17,13 @@ const defaultCodeLength=20, shortCodeLength=7;
 const run = promisify(execFile);
 const compress=promisify(gzip);
 const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm', '.mov':'video/quicktime', '.mkv':'video/x-matroska'};
-const posterPath = /^\/artwork\/movie-\d+-poster\.(jpg|png)$|^\/artwork\/tv-\d+-poster\.(jpg|png)$/;
+const artworkPath = /^\/artwork\/(?:movie-\d+-poster|tv-\d+-(?:poster|backdrop))\.(jpg|png)$/;
 const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
  '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
+ '/phone-episodes.js':['phone-episodes.js','text/javascript; charset=utf-8'],
  '/phone-player.js':['phone-player.js','text/javascript; charset=utf-8'],
  '/phone-player.css':['phone-player.css','text/css; charset=utf-8'],
  '/phone-player.svg':['phone-player.svg','image/svg+xml'],
@@ -99,6 +100,7 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
  const failedLogins=password.length<defaultCodeLength?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const probe=mediaProbe(ffmpeg);
+ const preview=episodePreviews(ffmpeg);
  const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
@@ -130,7 +132,7 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; img-src 'self' https://image.tmdb.org/t/p/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; img-src 'self' blob: https://image.tmdb.org/t/p/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try{
    const authority=`${host}:${req.socket.localPort}`;
    const origin=`http://${authority}`;
@@ -175,6 +177,8 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
     const art=artwork();
     const catalog=catalogue().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,path:file})=>({
      id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,poster:art[groupId]?.poster,
+     backdrop:kind==='series'?art[groupId]?.backdrop:undefined,
+     seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
@@ -187,8 +191,20 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
     if(!image)return json(res,404,{error:'Profile picture not found.'});
     return res.writeHead(200,{'Content-Type':'image/webp'}).end(image);
    }
-   if(req.method==='GET'&&posterPath.test(route)){
+   if(req.method==='GET'&&artworkPath.test(route)){
     return await poster(req,res,path.join(data,'artwork',path.basename(route)));
+   }
+   const frame=/^\/episode-preview\/([a-f0-9]{24})$/.exec(route);
+   if(req.method==='GET'&&frame&&ffmpeg){
+    const item=items().find(f=>f.kind==='series'&&f.id===frame[1]);
+    if(!item)return json(res,404,{error:'Episode unavailable.'});
+    const controller=new AbortController();
+    res.once('close',()=>controller.abort());
+    const result=await preview(item,controller.signal).catch(()=>null);
+    if(res.destroyed)return;
+    if(result?.duration)res.setHeader('X-Duration-Seconds',result.duration);
+    if(!result?.image.length)return res.writeHead(204).end();
+    return res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':result.image.length}).end(result.image);
    }
    const subtitles=/^\/subtitles\/([a-f0-9]{24})(?:\/([a-f0-9]{24})\.vtt)?$/.exec(route);
    if(req.method==='GET'&&subtitles){

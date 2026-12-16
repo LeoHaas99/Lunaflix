@@ -113,11 +113,20 @@
     </section>
     <dialog id="detail" aria-labelledby="title">
       <div class="detail-head">
-        <div class="heading">
-          <h2 id="title"></h2>
-          <button id="close" class="secondary close" type="button" aria-label="Close title">×</button>
+        <div class="show-banner">
+          <img id="show-art" alt="" hidden>
+          <div class="heading">
+            <h2 id="title"></h2>
+            <button id="close" class="secondary close" type="button" aria-label="Close title">×</button>
+          </div>
+          <div id="show-meta"></div>
+          <button id="play-show" hidden></button>
         </div>
-        <select id="season" aria-label="Season" hidden></select>
+        <div id="season-bar" hidden>
+          <select id="season" aria-label="Season"></select>
+          <span id="season-name"></span>
+          <small id="season-progress"></small>
+        </div>
       </div>
       <section id="player" aria-labelledby="playing-title" hidden>
         <video id="video" controls playsinline hidden></video>

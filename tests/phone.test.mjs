@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
-import {pgsIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {episodePreviews,pgsIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {seasonSummary} from '../app/public/phone-episodes.js';
 import {preferredSubtitle} from '../app/public/phone-settings.js';
 import {playbackTime} from '../app/public/phone-player.js';
 import {ProfilePictures} from '../app/profile-pictures.mjs';
@@ -26,6 +27,40 @@ test('next episode skips alternate files and moves to the following season',()=>
  const files=[episode,{...episode},next,{season:2,episode:2}];
  assert.equal(nextEpisode(files,episode),next);
  assert.equal(nextEpisode(files,files.at(-1)),undefined);
+});
+
+test('the phone season action follows this viewer’s progress and only plays available episodes',()=>{
+ const files=[1,2,3].map(episode=>({id:'e'+episode,groupId:'show',season:2,episode,playable:true}));
+ assert.equal(seasonSummary(files,{}).caption,'Play · S2 E1');
+ const history={states:{e1:{watched:true}},positions:{e1:{rank:1,completed:true}}};
+ assert.equal(seasonSummary(files,history).caption,'Up next · S2 E2');
+ history.positions.e2={rank:0,position:400,duration:1800,inProgress:true};
+ assert.equal(seasonSummary(files,history).caption,'Resume · S2 E2');
+ history.states.show={watched:true};
+ history.states.e2={watched:false};
+ assert.equal(seasonSummary(files,history).seen,2);
+ files[1].playable=false;
+ assert.equal(seasonSummary(files,history).caption,'Replay · S2 E1');
+ assert.equal(seasonSummary(files,history,true).target,files[1]);
+ assert.deepEqual(seasonSummary([files[1]],history),{seen:0});
+ assert.equal(seasonSummary([{playable:true,season:0,episode:3}],{}).caption,'Play · S0 E3');
+ assert.equal(seasonSummary([{playable:true,episodeTitle:'Behind the scenes'}],{}).caption,'Play · Behind the scenes');
+});
+
+test('episode previews skip cancelled work, reuse recent frames and refresh when a file changes',async t=>{
+ const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-preview-'));
+ t.after(()=>rm(data,{recursive:true,force:true}));
+ const item={path:path.join(data,'episode.mkv')};
+ await writeFile(item.path,'sample');
+ let calls=0;
+ const read=episodePreviews('unused',async()=>({duration:++calls}));
+ const {signal}=new AbortController();
+ const [a,b]=await Promise.all([read(item,signal),read(item,signal)]);
+ assert.equal(a.duration,1);
+ assert.equal(a,b);
+ await assert.rejects(read(item,AbortSignal.abort()),{name:'AbortError'});
+ await writeFile(item.path,'changed');
+ assert.equal((await read(item,signal)).duration,2);
 });
 
 test('phone preparation copies compatible video and stereo audio with a fallback for HEVC',()=>{
@@ -108,6 +143,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  await writeFile(path.join(data,'Film 2.en.srt'),'Different film');
  await mkdir(path.join(data,'artwork'));
  await writeFile(path.join(data,'artwork','movie-12-poster.jpg'),'poster');
+ await writeFile(path.join(data,'artwork','tv-14-backdrop.jpg'),'backdrop');
  const profiles=new Profiles((_,fallback)=>fallback,()=>{},[file]);
  profiles.add('Guest');
  const pictures=new ProfilePictures((_,fallback)=>fallback,()=>{});
@@ -123,7 +159,8 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;
  const subs='/subtitles/'+file.id,poster='/artwork/movie-12-poster.jpg';
- for(const route of [subs,poster,url,'/api/profiles'])assert.equal((await fetch(base+route)).status,401);
+ const backdrop='/artwork/tv-14-backdrop.jpg',preview='/episode-preview/'+file.id;
+ for(const route of [subs,poster,url,'/api/profiles',backdrop,preview])assert.equal((await fetch(base+route)).status,401);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});
@@ -135,6 +172,9 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  assert.deepEqual(Buffer.from(await (await get(url)).arrayBuffer()),photo);
  assert.equal((await get(url.slice(0,-1)+'a')).status,404);
  const image=await get(poster);
+ assert.equal(await (await get(backdrop)).text(),'backdrop');
+ assert.equal((await get('/artwork/movie-12-backdrop.jpg')).status,404);
+ assert.equal((await get(preview)).status,404);
  assert.equal(await image.text(),'poster');
  assert.equal((await get(poster,{'If-None-Match':image.headers.get('etag')})).status,304);
  const {tracks}=await (await get(subs)).json();

@@ -12,6 +12,50 @@ const textCodecs=new Set(['subrip','ass','ssa','webvtt','mov_text','text']);
 const languages=new Intl.DisplayNames('en',{type:'language',fallback:'none'});
 const trackId=value=>createHash('sha256').update(value).digest('hex').slice(0,24);
 
+// Ignore black frames at scene cuts and vary the offset past opening credits.
+async function episodeFrame(ffmpeg,item,signal){
+ const offset=240+parseInt(item.id.slice(0,2),16)%90;
+ const frameAt=seconds=>run(ffmpeg,[
+  '-nostdin','-hide_banner','-nostats','-protocol_whitelist','file',
+  '-ss',String(seconds),'-noaccurate_seek','-probesize','512k','-analyzeduration','500000',
+  '-threads','1','-t','10','-i',item.path,'-map','0:V:0','-an','-sn','-dn','-frames:v','1',
+  '-vf','setpts=PTS-STARTPTS,scale=320:180:force_original_aspect_ratio=increase:out_range=full,crop=320:180,'+
+   'blackframe=amount=0:threshold=12,metadata=mode=select:key=lavfi.blackframe.pblack:value=92:function=less',
+  '-threads','1','-c:v','mjpeg','-color_range','pc','-q:v','5','-f','image2pipe','pipe:1',
+ ],{encoding:'buffer',windowsHide:true,signal,timeout:7000,maxBuffer:256*1024});
+ const {stdout,stderr}=await frameAt(offset);
+ const time=/Duration: (\d+):(\d+):(\d+)/.exec(stderr.toString());
+ const duration=time?Number(time[1])*3600+Number(time[2])*60+Number(time[3]):0;
+ if(duration>0&&duration<offset*2){
+  const early=await frameAt(Math.floor(duration*.15));
+  return {image:early.stdout,duration};
+ }
+ return {image:stdout,duration};
+}
+
+// Serialize previews so scrolling a long season can't start many decoders
+// on the library drive. Keep only small, recently viewed images in memory.
+export function episodePreviews(ffmpeg,frame=episodeFrame){
+ const cache=new Map();
+ let tail=Promise.resolve(),pending=0;
+ return (item,signal)=>{
+  if(pending>=16)return Promise.resolve(null);
+  pending++;
+  const job=tail.then(async()=>{
+   signal.throwIfAborted();
+   const {size,mtimeMs}=await stat(item.path);
+   const key=[item.path,size,mtimeMs].join('|');
+   const preview=cache.get(key)??await frame(ffmpeg,item,signal);
+   cache.delete(key);
+   cache.set(key,preview);
+   if(cache.size>128)cache.delete(cache.keys().next().value);
+   return preview;
+  }).finally(()=>pending--);
+  tail=job.catch(()=>{});
+  return job;
+ };
+}
+
 // Playback and subtitle discovery share the same probe, including while it runs.
 export function mediaProbe(ffmpeg){
  const ffprobe=ffmpeg&&path.join(path.dirname(ffmpeg),'ffprobe'+path.extname(ffmpeg));

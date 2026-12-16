@@ -3,6 +3,7 @@ import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD} from './phone-stream.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
+import {episodeList} from './phone-episodes.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -16,6 +17,7 @@ const settings = phoneSettings();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let openedFiles, people=[], matches=[];
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
+const episodes=episodeList(file=>play(file));
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -97,6 +99,7 @@ function label(file) {
 
 function applyHistory(result){
  history=result;
+ episodes.update(history);
  renderPrompts();
  renderContinue();
 }
@@ -378,6 +381,7 @@ async function play(file,{
  stopVideo();
  const entry = history.positions?.[file.id];
  const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused};
+ episodes.clear();
  $('files').hidden=true;
  season.hidden=true;
  $('player').hidden=false;
@@ -525,9 +529,13 @@ function showFiles(selected){
  player.leave();
  $('player').hidden=true;
  $('files').hidden=false;
- season.hidden=season.options.length<2;
  detail.scrollTop=0;
  const files=openedFiles.filter(file=>seasonKey(file)===season.value);
+ if(files[0].kind==='series'){
+  episodes.render(files,history,conversion);
+  if(detail.open&&selected)episodes.focus(selected);
+  return;
+ }
  $('files').replaceChildren(...files.map(file=>{
   const position = history.positions?.[file.id];
   const prefix = position?.inProgress ? 'Resume' : 'Play';
@@ -547,15 +555,22 @@ season.onchange=()=>showFiles();
 function openGroup(files,file){
  if($('library').hidden||detail.open)return;
  openedFiles=files;
+ const series=files[0].kind==='series';
+ detail.classList.toggle('series',series);
+ $('season-bar').hidden=!series;
  $('title').textContent = files[0].title;
  const selected=file||continueFor({kind:files[0].kind,files},history.positions)?.file;
  const seasons=[...new Set(files.map(seasonKey))];
  season.replaceChildren(...seasons.map(key=>new Option(key===''?'Other episodes':key==='0'?'Specials':'Season '+key,key)));
- season.value=seasonKey(selected||files[0]);
+ season.value=seasonKey(selected||files.find(f=>f.season>0)||files[0]);
+ if(series)episodes.banner(files);
  showFiles(selected);
  detail.showModal();
  detail.scrollTop=0;
- if(selected&&!file)$('files').querySelector('.current')?.scrollIntoView({block:'center'});
+ if(selected&&!file){
+  if(series)episodes.focus(selected);
+  else $('files').querySelector('.current')?.scrollIntoView({block:'center'});
+ }
  if(file)void play(file);
 }
 
@@ -565,6 +580,7 @@ $('back-to-episodes').onclick = ()=>{
  else showFiles(active?.file);
 };
 detail.addEventListener('close',()=>{
+ episodes.clear();
  player.leave();
  stopVideo();
  $('player').hidden=true;

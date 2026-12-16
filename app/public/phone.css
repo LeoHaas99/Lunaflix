@@ -107,7 +107,7 @@ button:active:enabled { opacity: .76; }
 #status { max-width: 24rem; margin: 1rem auto; color: var(--muted); }
 
 #filters { position: sticky; z-index: 1; top: 0; padding: .7rem 0; background: var(--bg); }
-#search, #reset, #season { width: 100%; }
+#search, #reset { width: 100%; }
 #search::placeholder { color: var(--muted); }
 #kind { display: flex; gap: .4rem; margin-top: .55rem; }
 #kind button { flex: 1; font-size: .9rem; border-radius: 2rem; padding-inline: .25rem; }
@@ -153,10 +153,99 @@ dialog {
 dialog::backdrop { background: #070b07d9; }
 .detail-head { position: sticky; top: 0; background: var(--panel); padding: .8rem 0; z-index: 1; }
 .close { flex: 0 0 44px; padding: 0; font-size: 1.5rem; border-radius: 50%; }
-#season { margin-top: .6rem; background: var(--bg); }
 #files { display: grid; gap: .5rem; }
-#files button { text-align: left; padding: .9rem; }
-#files button:not(:only-child):not(.current) { background: var(--bg); color: inherit; }
+#detail:not(.series) #files button { text-align: left; padding: .9rem; }
+#detail:not(.series) #files button:not(:only-child):not(.current) { background: var(--bg); color: inherit; }
+#detail:not(.series) :is(#show-art,#show-meta) { display: none; }
+
+/* Keep the season selector visible while the list scrolls. */
+#detail.series[open]:has(#player[hidden]) {
+ display: grid; grid-template-rows: auto minmax(0,1fr);
+ overflow: hidden; background: var(--bg); padding: 0; border: 0;
+}
+.series .detail-head { position: static; padding: 0; background: var(--bg); }
+.series .show-banner {
+ position: relative; isolation: isolate; color: #fff; background: var(--panel);
+ display: flex; flex-direction: column; align-items: start; justify-content: end;
+ min-height: clamp(10rem,25dvh,15.5rem); padding: 1rem 1.15rem 1.15rem;
+}
+#show-art, .series .show-banner::before {
+ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2;
+}
+.series .show-banner::before {
+ content: ''; z-index: -1;
+ background: linear-gradient(90deg,#080b0db3,transparent 90%),linear-gradient(0deg,#06080be0,transparent 92%);
+}
+.series #title {
+ font: 600 clamp(1.6rem,6.8vw,2.3rem)/1.1 Georgia,serif; letter-spacing: -.025em;
+ text-shadow: 0 2px 6px #0006; display: -webkit-box; -webkit-line-clamp: 2;
+ -webkit-box-orient: vertical; overflow: hidden;
+}
+.series .heading { max-width: calc(100% - 2.5rem); }
+.series #close { position: absolute; top: .65rem; right: .75rem; width: 44px; height: 44px; background: #07090ab8; border-color: #ffffff30; }
+#show-meta { color: #ffffffdb; font-size: .85rem; margin-top: .42rem; }
+#play-show {
+ display: inline-flex; align-items: center; gap: .5rem; padding-inline: 1rem 1.15rem;
+ border: 0; margin-top: .95rem; font-size: .92rem; font-weight: 700; border-radius: .7rem; max-width: 100%;
+}
+#play-show span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.series .icon { width: 1.15rem; height: 1.15rem; flex: none; display: block; }
+#season-bar {
+ display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+ margin-inline: 1rem; min-height: 4.35rem; border-bottom: 1px solid var(--line);
+}
+#season { max-width: 60%; font-weight: 650; }
+#season-name { font-size: 1.1rem; font-weight: 650; }
+#season-name:empty { display: none; }
+#season-progress { text-align: right; font-variant-numeric: tabular-nums; }
+.series #files {
+ display: block; overflow-y: auto; overscroll-behavior: contain; padding: .25rem .55rem max(1rem,env(safe-area-inset-bottom));
+ scroll-padding-block: .25rem;
+}
+.episode {
+ display: grid; grid-template-columns: clamp(6rem,34%,10.5rem) minmax(0,1fr); align-items: center;
+ width: 100%; gap: .9rem; padding: .75rem .55rem; text-align: left;
+ background: transparent; color: inherit; border: 0;
+}
+.episode.current { background: var(--panel); }
+.episode-thumb {
+ display: grid; position: relative; place-items: center; aspect-ratio: 16/9; border-radius: .55rem;
+ overflow: hidden; background: linear-gradient(140deg,#546456,#202924);
+}
+.episode:nth-child(3n+2) .episode-thumb { background: linear-gradient(140deg,#515f74,#1c2630); }
+.episode:nth-child(3n) .episode-thumb { background: linear-gradient(140deg,#6b594f,#28211f); }
+.episode-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.episode-play {
+ position: relative; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%;
+ color: white; background: #0007; border: 1.5px solid #fffd;
+}
+.episode-play .icon { width: .95rem; height: .95rem; }
+.current .episode-play { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.episode-bar {
+ position: absolute; bottom: 0; left: 0; height: 4px; border: 0; appearance: none;
+ color: var(--accent); background: #ffffff78;
+}
+.episode-bar::-webkit-progress-bar { background: transparent; }
+.episode-bar::-webkit-progress-value { background: var(--accent); }
+.episode-bar::-moz-progress-bar { background: var(--accent); }
+.episode-copy { display: grid; gap: .24rem; }
+.episode-meta { font-size: .79rem; color: var(--muted); font-weight: 500; }
+.episode-title {
+ font-size: 1rem; line-height: 1.3; font-weight: 650;
+ display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.episode-state { display: flex; align-items: center; gap: .3rem; margin: 0; font-size: .8rem; font-weight: 500; }
+.episode-state .icon { width: .95rem; height: .95rem; fill: none; stroke: currentColor; stroke-width: 2.3; }
+.episode-copy > :empty { display: none; }
+.episode-state.highlight { color: var(--accent); font-weight: 650; }
+@media (max-height: 32rem) {
+ .series .show-banner { min-height: 0; padding: .65rem 4.25rem .65rem 1rem; display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: .75rem; }
+ .series .heading { max-width: 100%; }
+ .series #title { font-size: 1.32rem; -webkit-line-clamp: 1; }
+ #play-show { grid-column: 2; grid-row: 1 / 3; align-self: center; margin: 0; max-width: 35vw; }
+ #season-bar { min-height: 3.55rem; }
+ .episode { grid-template-columns: 7rem minmax(0,1fr); padding-block: .55rem; }
+}
 .prompt { border: 1px solid var(--line); border-radius: .8rem; padding: .75rem; margin-bottom: 1rem; }
 .prompt p { margin-top: 0; }
 .prompt button { margin: .2rem .4rem .2rem 0; }
