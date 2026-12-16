@@ -12,6 +12,17 @@ using System.Reflection;
 
 internal sealed class TvReturn : NativeWindow, IDisposable {
     const int Hotkey = 0x4c46, WM_HOTKEY = 0x312, WM_CLOSE = 0x10, PageDown = 0x22;
+    const int WM_INPUT=0xff, WM_COMMAND=0x111, PlayPause=889;
+    [StructLayout(LayoutKind.Sequential)] struct RawDevice {
+        public ushort page,usage;
+        public uint flags;
+        public IntPtr window;
+    }
+    [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(ref RawDevice device,uint count,int size);
+    [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input,uint command,[Out] byte[] data,ref uint size,int header);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern uint GetRawInputDeviceInfo(IntPtr device,uint command,StringBuilder name,ref uint size);
+    readonly byte[] keyboard=new byte[8+2*IntPtr.Size+16];
+    bool listening,okDown;
     readonly Process player;
     readonly IntPtr target, origin;
     readonly uint originPid;
@@ -77,6 +88,12 @@ internal sealed class TvReturn : NativeWindow, IDisposable {
         try{BringWindowToTop(origin);SetForegroundWindow(origin);}finally{if(joined)AttachThreadInput(from,to,false);}
     }
     void Bind(bool enable){
+        if(enable!=listening){
+            // Observe keyboard reports only during playback. Do not consume Enter on other devices.
+            var device=new RawDevice{page=1,usage=6,flags=enable?0x100u:1u,window=enable?Handle:IntPtr.Zero};
+            if(RegisterRawInputDevices(ref device,1,Marshal.SizeOf(typeof(RawDevice))))listening=enable;
+            okDown=false;
+        }
         if(enable&&!bound)bound=RegisterHotKey(Handle,Hotkey,0x4000,PageDown);
         else if(!enable&&bound){UnregisterHotKey(Handle,Hotkey);bound=false;}
     }
@@ -100,7 +117,24 @@ internal sealed class TvReturn : NativeWindow, IDisposable {
         if(requested)Bind(false);
     }
     void Finish(bool restore){ended=true;Bind(false);if(restore)Restore();done();}
+    void RemoteKey(IntPtr input){
+        int header=8+2*IntPtr.Size;
+        uint size=(uint)keyboard.Length;
+        if(GetRawInputData(input,0x10000003,keyboard,ref size,header)!=keyboard.Length||
+           BitConverter.ToInt32(keyboard,0)!=1||BitConverter.ToUInt16(keyboard,header+6)!=(ushort)Keys.Enter)return;
+        var device=IntPtr.Size==8?new IntPtr(BitConverter.ToInt64(keyboard,8)):new IntPtr(BitConverter.ToInt32(keyboard,8));
+        var name=new StringBuilder(512);
+        uint length=(uint)name.Capacity;
+        if(GetRawInputDeviceInfo(device,0x20000007,name,ref length)==uint.MaxValue||
+           !name.ToString().StartsWith(@"\\?\HID#VID_1915&PID_1025&MI_02#",StringComparison.OrdinalIgnoreCase))return;
+        bool down=(keyboard[header+2]&1)==0;
+        bool press=down&&!okDown;
+        okDown=down;
+        if(press&&!requested&&Control.ModifierKeys==Keys.None&&TargetAlive()&&ActivePlayer())
+            PostMessage(target,WM_COMMAND,new IntPtr(PlayPause),IntPtr.Zero);
+    }
     protected override void WndProc(ref Message m){
+        if(m.Msg==WM_INPUT&&listening)RemoteKey(m.LParam);
         if(m.Msg==WM_HOTKEY&&m.WParam.ToInt32()==Hotkey){
             if(bound&&!requested&&TargetAlive()&&ActivePlayer())RequestClose();
             return;
