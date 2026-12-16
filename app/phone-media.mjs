@@ -66,13 +66,13 @@ export function mediaProbe(ffmpeg){
   if(current?.key!==key){
    const info=ffprobe?run(ffprobe,[
     '-v','error','-protocol_whitelist','file','-show_entries',
-    'format=duration:stream=index,codec_type,codec_name,profile,pix_fmt,width,height,level,channels,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired',
+    'format=duration:format_tags=title:stream=index,codec_type,codec_name,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default:stream_side_data=side_data_type',
     '-of','json',file,
    ],{windowsHide:true,timeout:10000}).then(({stdout})=>JSON.parse(stdout)).catch(()=>({})):{};
    current={key,info};
   }
   const {streams=[],format}=await current.info;
-  return {key,streams,duration:Number(format?.duration)};
+  return {key,streams,title:format?.tags?.title,duration:Number(format?.duration)};
  };
 }
 

@@ -31,7 +31,7 @@ export async function scanRoot(root,kind,skipFile=()=>false) {
    if(entry.isDirectory()) await walk(full);
    else if(entry.isFile() && /\.(mkv|mp4|avi|m4v|mov|wmv)$/i.test(entry.name)) {
     if(skipFile(full))continue;
-    try { const st=await fs.stat(full); const item=parseFile(full,root,kind,st.size); if(item) items.push(item); } catch(e) {errors.push(`${full}: ${e.code}`);}
+    try { const st=await fs.stat(full); const item=parseFile(full,root,kind,st.size); if(item) { if(kind==='movie') item.mtimeMs=st.mtimeMs; items.push(item); } } catch(e) {errors.push(`${full}: ${e.code}`);}
    }
   }
  }

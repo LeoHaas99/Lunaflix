@@ -94,6 +94,19 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       await fs.unlink(plain);
       await fs.unlink(extended);
       await fs.unlink(added);
+      await fs.writeFile(at('downloads/Fixture.2001.1080p.WEB-DL.DDP5.1.mkv'),'test download');
+      const {files}=await (await post('import/downloads')).json();
+      const name='(2001) Fixture [Version 2].mkv';
+      const response=await post('import/downloads-transfer',{sourceId:files[0].sourceId,kind:'movie',folder:'',name,action:'second'});
+      assert.equal(response.status,200,await response.text());
+      const imported=(await snapshot()).items.find(f=>f.path===at('movies/'+name));
+      assert.equal(imported.edition,'1080p · WEB-DL · DD+ 5.1');
+      for(const label of ['My preferred version','']){
+        await post('movies/edition-labels',{labels:[{id:imported.id,label}]});
+        await post('scan');
+        assert.equal((await snapshot()).items.find(f=>f.id===imported.id).edition,label||imported.edition);
+      }
+      await fs.unlink(imported.path);
       await post('scan');
     });
     await t.test('TV Shows can request season dates only for shows in its own library',async()=>{

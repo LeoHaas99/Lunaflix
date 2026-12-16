@@ -83,6 +83,8 @@ In **Collections**, choose **Filters → Oldest first → Show TV seasons separa
 
 **Watched films.** A small eye in your theme accent marks the lower-right corner of each watched movie cover. The title and preview keep their usual layout.
 
+**Movie version names.** Lunaflix checks existing movies in the background and reads new ones during import. It uses ffprobe beside the configured FFmpeg or on PATH to identify resolution, HDR format and the default audio track. Original download names, folders and embedded titles can supply details like WEB-DL or Blu-ray. Your custom names take priority. Clear a name and save to return to automatic naming. Files on disk keep their names.
+
 **Import films.** Open **Import from Downloads**. Enable **Multi-select** to review several films together. Each film has its own destination. With TMDB connected, a confident match with one director selects that director’s folder, including a new folder if needed. For a co-directed film, choose the folder that will hold the file. The other directors are checked under **Also show under**. Leave them checked to list the same copy on their shelves, or uncheck any you want to leave out. You can also choose the library root, an existing folder, or a new folder. The director credit is independent of where the file is stored. Subtitles follow their selected film. Replacing a version keeps its current location and listings. Files transfer only after you approve.
 
 For a personal Letterboxd shortcut, pass `-LetterboxdProfile yourname` at install time.
