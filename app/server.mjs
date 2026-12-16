@@ -520,7 +520,7 @@ const phoneServer=startPhoneServer({
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  allowShortCode:install.phone?.allowShortCode,
  publicDir:path.join(base,'public'),data,items:()=>items,catalogue:itemsWithEditionLabels,artwork:()=>art.metadata,
- pictures,viewers,
+ movieDirectors:()=>directorReview.catalogue(items,true),pictures,viewers,
  profiles,cache:()=>playback.cache,ready:()=>sessions.ready(),
  onProgress:()=>{for(const client of playbackClients)client.write('event: history-changed\ndata: {}\n\n');},
 });

@@ -117,10 +117,26 @@
           <img id="show-art" alt="" hidden>
           <div class="heading">
             <h2 id="title"></h2>
+            <button id="previous-movie" class="secondary close" aria-label="Previous movie" hidden></button>
             <button id="close" class="secondary close" type="button" aria-label="Close title">×</button>
           </div>
           <div id="show-meta"></div>
           <button id="play-show" hidden></button>
+        </div>
+        <div id="movie-info" hidden>
+          <select id="edition" aria-label="Movie version" hidden></select>
+          <div id="movie-progress" hidden>
+            <progress aria-label="Playback progress"></progress>
+            <small></small>
+          </div>
+          <button id="play-movie"></button>
+          <button id="restart-movie" class="secondary" hidden>Start over</button>
+          <p id="synopsis"></p>
+          <div id="director"></div>
+          <section id="related" aria-labelledby="related-title" hidden>
+            <h3 id="related-title"></h3>
+            <div id="related-movies"></div>
+          </section>
         </div>
         <div id="season-bar" hidden>
           <select id="season" aria-label="Season"></select>

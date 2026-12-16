@@ -153,10 +153,90 @@ dialog {
 dialog::backdrop { background: #070b07d9; }
 .detail-head { position: sticky; top: 0; background: var(--panel); padding: .8rem 0; z-index: 1; }
 .close { flex: 0 0 44px; padding: 0; font-size: 1.5rem; border-radius: 50%; }
-#files { display: grid; gap: .5rem; }
-#detail:not(.series) #files button { text-align: left; padding: .9rem; }
-#detail:not(.series) #files button:not(:only-child):not(.current) { background: var(--bg); color: inherit; }
-#detail:not(.series) :is(#show-art,#show-meta) { display: none; }
+#detail .close {
+ position: absolute; top: .65rem; width: 44px; height: 44px; z-index: 2;
+ background: #07090ab8; border-color: #ffffff30; color: white;
+}
+#detail #close { right: .75rem; }
+.detail-head .icon, .series .icon { width: 1.15rem; height: 1.15rem; flex: none; display: block; }
+
+/* Keep navigation over the image and out of the synopsis as the sheet scrolls. */
+#detail:not(.series):has(#player[hidden]) {
+ --gutter: clamp(1rem,5vw,1.6rem);
+ overflow: hidden; padding: 0; border: 0; background: var(--bg);
+}
+#detail:not(.series) .detail-head {
+ position: static; background: transparent; padding: 0 0 max(1.4rem,env(safe-area-inset-bottom));
+ max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
+}
+#detail:not(.series) .show-banner { position: relative; display: flow-root; }
+#previous-movie { left: .75rem; display: grid; place-items: center; }
+#previous-movie .icon { transform: rotate(180deg); fill: none; stroke: currentColor; stroke-width: 2; }
+#detail:not(.series) #show-art {
+ display: block; width: 100%; aspect-ratio: 16 / 10; max-height: 38dvh; object-fit: cover;
+ mask-image: linear-gradient(black 48%,#000b 65%,transparent 97%);
+}
+#detail:not(.series) .heading { margin: -2.5rem var(--gutter) 0; }
+#detail:not(.series) #show-art[hidden] + .heading { margin-top: 4.5rem; }
+#detail:not(.series) #title {
+ position: relative; font: bold clamp(1.8rem,8.4vw,2.65rem)/1.07 Georgia,serif;
+ letter-spacing: -.035em; text-wrap: balance;
+}
+#detail:not(.series) #show-meta {
+ margin: .55rem var(--gutter) 0; color: var(--muted); font-size: .9rem; font-weight: 550;
+}
+#movie-info { padding: 0 var(--gutter); margin-top: 1.1rem; }
+#movie-info button:not(.card), #edition { width: 100%; border-radius: .7rem; }
+#edition { margin-bottom: .65rem; font-weight: 550; }
+#play-movie {
+ display: flex; justify-content: center; align-items: center; gap: .45rem;
+ font-weight: 750; min-height: 3rem; border: none; font-size: 1.06rem;
+}
+#restart-movie { margin-top: .55rem; background: var(--panel); font-size: .93rem; }
+#movie-progress { display: flex; align-items: center; gap: .8rem; margin-bottom: .7rem; }
+#movie-progress progress { height: .3rem; appearance: none; border: 0; border-radius: .3rem; overflow: hidden; background: var(--line); }
+#movie-progress progress::-webkit-progress-bar { background: transparent; }
+#movie-progress progress::-webkit-progress-value { background: var(--accent); }
+#movie-progress progress::-moz-progress-bar { background: var(--accent); }
+#movie-progress small { margin: 0; white-space: nowrap; }
+#synopsis { font-size: .97rem; line-height: 1.52; margin: 1.1rem 0 0; text-wrap: pretty; }
+#director { margin-top: .7rem; font-size: .87rem; line-height: 1.45; color: var(--muted); }
+#director strong { color: var(--text); font-weight: 600; }
+#movie-info :is(#director,#synopsis):empty { display: none; }
+#related { margin-top: 1.25rem; border-top: 1px solid var(--line); }
+#related-title { font-size: 1.05rem; margin: 1.1rem 0 .75rem; }
+#related-movies {
+ display: grid; grid-auto-flow: column; grid-auto-columns: clamp(5.5rem,29%,7.3rem); gap: .7rem;
+ margin-inline: calc(-1 * var(--gutter)); padding: .25rem var(--gutter);
+ overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: var(--gutter);
+}
+#related-movies .card { scroll-snap-align: start; }
+#related-movies strong { font-size: .85rem; }
+@media (max-width: 43rem), (max-height: 32rem) {
+ #detail:not(.series):has(#player[hidden]) { width: min(100%,62rem); max-height: 100dvh; border-radius: 0; }
+ #detail:not(.series) .detail-head { height: 100dvh; max-height: 100dvh; }
+ #detail:not(.series) #show-art { aspect-ratio: 1.38; max-height: 39dvh; }
+}
+@media (min-width: 34rem) and (max-height: 32rem) {
+ #detail:not(.series) .detail-head { display: grid; grid-template-columns: 45% 55%; padding: 0; }
+ #detail:not(.series) .show-banner {
+  position: sticky; top: 0; align-self: start; min-height: 100dvh; isolation: isolate;
+  display: flex; flex-direction: column; justify-content: end; padding-top: 4rem;
+ }
+ #detail:not(.series) #show-art {
+  position: absolute; inset: 0; z-index: -1; height: 100%; max-height: none;
+  mask-image: linear-gradient(90deg,black 85%,transparent);
+ }
+ #detail:not(.series) .show-banner .heading {
+  background: linear-gradient(transparent,var(--bg) 7.5rem); margin: 0; padding: 6rem var(--gutter) 0;
+ }
+ #detail:not(.series) #title { font-size: clamp(1.45rem,3.75vw,2.25rem); }
+ #detail:not(.series) #show-meta { margin: 0; padding: .65rem var(--gutter) 1.5rem; background: var(--bg); }
+ #movie-info { min-width: 0; margin: 0; padding-block: 1.4rem; }
+ #related { margin-top: 1rem; }
+ #related-title { margin-block: .95rem .55rem; }
+ #related-movies { grid-auto-columns: clamp(5rem,24%,7rem); }
+}
 
 /* Keep the season selector visible while the list scrolls. */
 #detail.series[open]:has(#player[hidden]) {
@@ -169,7 +249,7 @@ dialog::backdrop { background: #070b07d9; }
  display: flex; flex-direction: column; align-items: start; justify-content: end;
  min-height: clamp(10rem,25dvh,15.5rem); padding: 1rem 1.15rem 1.15rem;
 }
-#show-art, .series .show-banner::before {
+.series #show-art, .series .show-banner::before {
  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2;
 }
 .series .show-banner::before {
@@ -182,14 +262,12 @@ dialog::backdrop { background: #070b07d9; }
  -webkit-box-orient: vertical; overflow: hidden;
 }
 .series .heading { max-width: calc(100% - 2.5rem); }
-.series #close { position: absolute; top: .65rem; right: .75rem; width: 44px; height: 44px; background: #07090ab8; border-color: #ffffff30; }
 #show-meta { color: #ffffffdb; font-size: .85rem; margin-top: .42rem; }
 #play-show {
  display: inline-flex; align-items: center; gap: .5rem; padding-inline: 1rem 1.15rem;
  border: 0; margin-top: .95rem; font-size: .92rem; font-weight: 700; border-radius: .7rem; max-width: 100%;
 }
 #play-show span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.series .icon { width: 1.15rem; height: 1.15rem; flex: none; display: block; }
 #season-bar {
  display: flex; justify-content: space-between; align-items: center; gap: .5rem;
  margin-inline: 1rem; min-height: 4.35rem; border-bottom: 1px solid var(--line);

@@ -8,11 +8,22 @@ import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
 import {episodePreviews,pgsIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
 import {seasonSummary} from '../app/public/phone-episodes.js';
+import {movieRuntime,versionName} from '../app/public/phone-movies.js';
 import {preferredSubtitle} from '../app/public/phone-settings.js';
 import {playbackTime} from '../app/public/phone-player.js';
 import {ProfilePictures} from '../app/profile-pictures.mjs';
 import {continueFor,nextEpisode} from '../app/public/continue.js';
 import {Profiles} from '../app/profiles.mjs';
+
+test('phone movie details round runtime to minutes and distinguish editions',()=>{
+ assert.equal(movieRuntime(1),'1m');
+ assert.equal(movieRuntime(1340),'22m');
+ assert.equal(movieRuntime(7199),'2h');
+ assert.equal(movieRuntime(10140),'2h 49m');
+ for(const missing of [0,null,undefined,NaN,Infinity])assert.equal(movieRuntime(missing),'');
+ const files=[{edition:'Extended'},{},{edition:'DC'},{edition:'DC'},{edition:' '}];
+ assert.deepEqual(files.map(f=>versionName(f,files)),['Extended','Version 1','DC · Version 1','DC · Version 2','Version 2']);
+});
 
 test('player time handles seconds, long movies and the end of a timeline',()=>{
  assert.equal(playbackTime(0),'0:00');
@@ -143,6 +154,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  await writeFile(path.join(data,'Film 2.en.srt'),'Different film');
  await mkdir(path.join(data,'artwork'));
  await writeFile(path.join(data,'artwork','movie-12-poster.jpg'),'poster');
+ await writeFile(path.join(data,'artwork','movie-12-backdrop.jpg'),'movie backdrop');
  await writeFile(path.join(data,'artwork','tv-14-backdrop.jpg'),'backdrop');
  const profiles=new Profiles((_,fallback)=>fallback,()=>{},[file]);
  profiles.add('Guest');
@@ -152,28 +164,41 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
  const url=viewers()[0].avatar.url;
  const password='phone test access code';
+ const movieBackdrop='/artwork/movie-12-backdrop.jpg',movie='/api/movie/'+file.id;
+ const director={name:'Director',key:'person:1',shelf:'Private label'};
  const server=createPhoneServer({host:'127.0.0.1',password,data,items:()=>[file],profiles,pictures,viewers,
-  catalogue:()=>Array(40).fill(file),artwork:()=>({}),publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
+  catalogue:()=>Array(40).fill({...file,duration:9123}),
+  artwork:()=>({film:{backdrop:movieBackdrop,overview:'A story.',releaseDate:'1999-01-01'}}),
+  movieDirectors:()=>({film:[director],second:[director],third:[{...director,key:'person:2'}]}),
+  publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;
  const subs='/subtitles/'+file.id,poster='/artwork/movie-12-poster.jpg';
  const backdrop='/artwork/tv-14-backdrop.jpg',preview='/episode-preview/'+file.id;
- for(const route of [subs,poster,url,'/api/profiles',backdrop,preview])assert.equal((await fetch(base+route)).status,401);
+ for(const route of [subs,poster,url,'/api/profiles',backdrop,preview,movieBackdrop,movie])assert.equal((await fetch(base+route)).status,401);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});
  const catalogue=await get('/api/catalogue',{'Accept-Encoding':'gzip'});
  assert.equal(catalogue.headers.get('content-encoding'),'gzip');
- assert.deepEqual((await catalogue.json()).profiles,viewers());
+ const catalog=await catalogue.json();
+ assert.deepEqual(catalog.profiles,viewers());
+ assert.equal(catalog.items[0].duration,9123);
+ assert.equal(catalog.items[0].backdrop,movieBackdrop);
+ assert.equal(catalog.items[0].overview,undefined);
+ assert.deepEqual(await (await get(movie)).json(),{overview:'A story.',year:'1999',duration:9123,
+  directors:['Director'],more:{name:'Director',ids:['second']}});
+ assert.equal((await get('/api/movie/'+'d'.repeat(24))).status,404);
  assert.deepEqual((await (await get('/api/profiles')).json()).profiles,viewers());
  assert.equal((await get('/api/catalogue',{'Accept-Encoding':'gzip;q=0'})).headers.get('content-encoding'),null);
  assert.deepEqual(Buffer.from(await (await get(url)).arrayBuffer()),photo);
  assert.equal((await get(url.slice(0,-1)+'a')).status,404);
  const image=await get(poster);
  assert.equal(await (await get(backdrop)).text(),'backdrop');
- assert.equal((await get('/artwork/movie-12-backdrop.jpg')).status,404);
+ assert.equal(await (await get(movieBackdrop)).text(),'movie backdrop');
+ assert.equal((await get('/artwork/movie-12-backdrop-extra.jpg')).status,404);
  assert.equal((await get(preview)).status,404);
  assert.equal(await image.text(),'poster');
  assert.equal((await get(poster,{'If-None-Match':image.headers.get('etag')})).status,304);
@@ -255,6 +280,8 @@ test('phone access protects the library, supports video seeking and shares viewe
  const headers={Cookie:login.headers.get('set-cookie').split(';')[0],'X-Lunaflix-Profile':guest.id};
  const {items}=await (await fetch(base+'/api/catalogue',{headers})).json();
  assert.equal(items[0].path,undefined);
+ assert.equal((await fetch(base+'/api/movie/'+episode.id,{headers})).status,404);
+ assert.deepEqual(await (await fetch(base+'/api/movie/'+item.id,{headers})).json(),{directors:[]});
  assert.equal((await fetch(base+'/api/session',{headers})).status,404);
  const range=await fetch(base+'/video/'+item.id,{headers:{...headers,Range:'bytes=2-5'}});
  assert.equal(range.status,206);

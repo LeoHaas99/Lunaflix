@@ -4,6 +4,7 @@ import {attachStream,canStream,canStreamUHD} from './phone-stream.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {episodeList} from './phone-episodes.js';
+import {movieDetails} from './phone-movies.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -18,6 +19,7 @@ let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = P
 let openedFiles, people=[], matches=[];
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
 const episodes=episodeList(file=>play(file));
+const movies=movieDetails({api,handleError,play,makeCard});
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -100,6 +102,7 @@ function label(file) {
 function applyHistory(result){
  history=result;
  episodes.update(history);
+ movies.update(history);
  renderPrompts();
  renderContinue();
 }
@@ -386,7 +389,7 @@ async function play(file,{
  season.hidden=true;
  $('player').hidden=false;
  player.start();
- $('back-to-episodes').setAttribute('aria-label',openedFiles.length===1?'Back to library':file.kind==='series'?'Back to episodes':'Back to versions');
+ $('back-to-episodes').setAttribute('aria-label',backToLibrary()?'Back to library':file.kind==='series'?'Back to episodes':'Back to movie');
  $('playing-title').textContent=file.title;
  $('episode-info').textContent=file.kind==='series'?label(file):file.edition||file.year||'';
  const next=file.kind==='series'&&nextEpisode(openedFiles,file);
@@ -524,33 +527,21 @@ window.addEventListener('pagehide',event=>{
 
 const seasonKey=file=>file.kind==='series'?String(file.season??''):'';
 
-function showFiles(selected){
+function leavePlayer(){
  stopVideo();
  player.leave();
  $('player').hidden=true;
- $('files').hidden=false;
  detail.scrollTop=0;
- const files=openedFiles.filter(file=>seasonKey(file)===season.value);
- if(files[0].kind==='series'){
-  episodes.render(files,history,conversion);
-  if(detail.open&&selected)episodes.focus(selected);
-  return;
- }
- $('files').replaceChildren(...files.map(file=>{
-  const position = history.positions?.[file.id];
-  const prefix = position?.inProgress ? 'Resume' : 'Play';
-  const watched = history.states?.[file.id]?.watched ?? history.states?.[file.groupId]?.watched;
-  const playable = file.playable||conversion;
-  const button = element('button',playable?`${prefix} · ${label(file)}${watched?' ✓':''}`:`${label(file)} · Format unavailable`);
-  button.disabled = !playable;
-  if(file===selected)button.className='current';
-  button.onclick = ()=>play(file);
-  return button;
- }));
- if(detail.open)$('files').querySelector('.current')?.focus();
 }
 
-season.onchange=()=>showFiles();
+function showEpisodes(selected){
+ $('files').hidden=false;
+ const files=openedFiles.filter(file=>seasonKey(file)===season.value);
+ episodes.render(files,history,conversion);
+ if(detail.open&&selected)episodes.focus(selected);
+}
+
+season.onchange=()=>showEpisodes();
 
 function openGroup(files,file){
  if($('library').hidden||detail.open)return;
@@ -559,31 +550,38 @@ function openGroup(files,file){
  detail.classList.toggle('series',series);
  $('season-bar').hidden=!series;
  $('title').textContent = files[0].title;
- const selected=file||continueFor({kind:files[0].kind,files},history.positions)?.file;
- const seasons=[...new Set(files.map(seasonKey))];
- season.replaceChildren(...seasons.map(key=>new Option(key===''?'Other episodes':key==='0'?'Specials':'Season '+key,key)));
- season.value=seasonKey(selected||files.find(f=>f.season>0)||files[0]);
- if(series)episodes.banner(files);
- showFiles(selected);
+ $('files').hidden=!series;
+ let selected;
+ if(series){
+  selected=file||continueFor({kind:'series',files},history.positions)?.file;
+  const seasons=[...new Set(files.map(seasonKey))];
+  season.replaceChildren(...seasons.map(key=>new Option(key===''?'Other episodes':key==='0'?'Specials':'Season '+key,key)));
+  season.value=seasonKey(selected||files.find(f=>f.season>0)||files[0]);
+  episodes.banner(files);
+  showEpisodes();
+ }else if(!file)movies.render(files,groups,history,conversion);
  detail.showModal();
  detail.scrollTop=0;
- if(selected&&!file){
-  if(series)episodes.focus(selected);
-  else $('files').querySelector('.current')?.scrollIntoView({block:'center'});
- }
+ if(selected&&!file)episodes.focus(selected);
  if(file)void play(file);
+}
+
+function backToLibrary(){
+ return detail.classList.contains('series')?openedFiles.length===1:$('movie-info').hidden;
 }
 
 $('close').onclick = ()=>detail.close();
 $('back-to-episodes').onclick = ()=>{
- if(openedFiles.length===1)detail.close();
- else showFiles(active?.file);
+ if(backToLibrary())return detail.close();
+ const file=active.file;
+ leavePlayer();
+ if(file.kind==='series')showEpisodes(file);
+ else $('play-movie').focus({preventScroll:true});
 };
 detail.addEventListener('close',()=>{
  episodes.clear();
- player.leave();
- stopVideo();
- $('player').hidden=true;
+ movies.clear();
+ leavePlayer();
 });
 
 function makeCard(file,description){

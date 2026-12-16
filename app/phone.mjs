@@ -17,13 +17,14 @@ const defaultCodeLength=20, shortCodeLength=7;
 const run = promisify(execFile);
 const compress=promisify(gzip);
 const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm', '.mov':'video/quicktime', '.mkv':'video/x-matroska'};
-const artworkPath = /^\/artwork\/(?:movie-\d+-poster|tv-\d+-(?:poster|backdrop))\.(jpg|png)$/;
+const artworkPath = /^\/artwork\/(?:movie|tv)-\d+-(?:poster|backdrop)\.(jpg|png)$/;
 const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
  '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
  '/phone-episodes.js':['phone-episodes.js','text/javascript; charset=utf-8'],
+ '/phone-movies.js':['phone-movies.js','text/javascript; charset=utf-8'],
  '/phone-player.js':['phone-player.js','text/javascript; charset=utf-8'],
  '/phone-player.css':['phone-player.css','text/css; charset=utf-8'],
  '/phone-player.svg':['phone-player.svg','image/svg+xml'],
@@ -94,7 +95,7 @@ async function streamVideo(req,res,file,type){
  }finally{await handle.close();}
 }
 
-export function createPhoneServer({host,password,publicDir,data,items,catalogue=items,artwork,profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg}){
+export function createPhoneServer({host,password,publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg}){
  const secret=digest(password);
  const session=randomBytes(32).toString('hex');
  const failedLogins=password.length<defaultCodeLength?new Map():null;
@@ -175,14 +176,30 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork();
-    const catalog=catalogue().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,path:file})=>({
+    const catalog=catalogue().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,path:file})=>({
      id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,poster:art[groupId]?.poster,
-     backdrop:kind==='series'?art[groupId]?.backdrop:undefined,
+     backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,
      seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
     return json(res,200,{items:catalog,profiles:viewers(),conversion:!!ffmpeg});
+   }
+   const movie=/^\/api\/movie\/([a-f0-9]{24})$/.exec(route);
+   if(req.method==='GET'&&movie){
+    const file=catalogue().find(f=>f.kind==='movie'&&f.id===movie[1]);
+    if(!file)return json(res,404,{error:'Movie unavailable.'});
+    const art=artwork()[file.groupId],credits=movieDirectors(),directors=credits[file.groupId]||[];
+    let more;
+    for(const {name,key} of directors){
+     if(!key)continue;
+     const ids=Object.keys(credits).filter(id=>id!==file.groupId&&credits[id].some(d=>d.key===key));
+     if(ids.length){more={name,ids};break;}
+    }
+    let duration=file.duration;
+    if(!duration&&ffmpeg)duration=(await probe(file.path).catch(()=>null))?.duration;
+    return json(res,200,{overview:art?.overview,year:art?.releaseDate?.slice(0,4),duration,
+     directors:directors.map(d=>d.name),more});
    }
    if(req.method==='GET'&&route==='/api/profiles')return json(res,200,{profiles:viewers()});
    const photo=/^\/api\/profiles\/(main|[a-f0-9-]{36})\/photo\/([a-f0-9]{24})$/.exec(route);
