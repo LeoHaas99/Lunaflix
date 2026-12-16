@@ -86,7 +86,9 @@ if (Test-Path -LiteralPath $edge) {
         $ownerId = [ReelroomAppWindow]::WindowOwner($window)
         $browser = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerId" -ErrorAction SilentlyContinue
         if ($browser.CommandLine -and $browser.CommandLine.IndexOf($screenProfile,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            Start-Process -FilePath (Join-Path $appFolder 'Lunaflix-AirRemote.exe') -ArgumentList $window.ToInt64(),$ownerId -WindowStyle Hidden -ErrorAction SilentlyContinue
+            if ([ReelroomAppWindow]::MarkRemote($window)) {
+                Start-Process -FilePath (Join-Path $appFolder 'Lunaflix-AirRemote.exe') -WindowStyle Hidden -ErrorAction SilentlyContinue
+            }
         }
     }
 } else { $null = [System.Diagnostics.Process]::Start($windowUrl) }

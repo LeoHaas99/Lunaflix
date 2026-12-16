@@ -16,6 +16,10 @@ internal static class AirRemote {
     [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
     static extern int CM_Get_Device_Interface_ListW(ref Guid type, string device, [Out] char[] paths, uint size, uint flags);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    delegate bool WindowCallback(IntPtr window,IntPtr unused);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback,IntPtr unused);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window,string key);
+    static readonly Stopwatch launching=new Stopwatch();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder title,int size);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
@@ -35,14 +39,23 @@ internal static class AirRemote {
         GetWindowThreadProcessId(window,out pid);
         return pid;
     }
-    static void Press(IntPtr library,uint pid){
+    static bool Library(IntPtr window){
+        return window!=IntPtr.Zero&&GetProp(window,"Lunaflix.RemoteWindow.1")!=IntPtr.Zero;
+    }
+    static bool LibraryOpen(){
+        bool found=false;
+        EnumWindows(delegate(IntPtr window,IntPtr unused){
+            found=Library(window);
+            return !found;
+        },IntPtr.Zero);
+        return found;
+    }
+    static void Press(bool standby){
         var foreground=GetForegroundWindow();
-        if(foreground!=library){
-            // Only a player launched by Lunaflix has this event. Its own
-            // watcher rechecks focus and excludes dialogs before closing.
-            EventWaitHandle close;
-            if(EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+Owner(foreground),out close))
-                using(close)close.Set();
+        // The player watcher rechecks focus and excludes dialogs.
+        EventWaitHandle close;
+        if(EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+Owner(foreground),out close)){
+            using(close)close.Set();
             return;
         }
         foreach(var name in new[]{"mpc-be64","mpc-be"}){
@@ -50,14 +63,29 @@ internal static class AirRemote {
             foreach(var player in players)player.Dispose();
             if(players.Length!=0)return;
         }
-        var title=new StringBuilder(256);
-        GetWindowText(library,title,title.Capacity);
-        if(title.ToString().StartsWith("Lunaflix",StringComparison.Ordinal)&&Owner(library)==pid&&GetForegroundWindow()==library)
-            PostMessage(library,0x10,IntPtr.Zero,IntPtr.Zero);
+        if(Library(foreground)){
+            var title=new StringBuilder(256);
+            GetWindowText(foreground,title,title.Capacity);
+            if(title.ToString().StartsWith("Lunaflix",StringComparison.Ordinal)&&GetForegroundWindow()==foreground)
+                PostMessage(foreground,0x10,IntPtr.Zero,IntPtr.Zero);
+        }else if(standby&&!LibraryOpen()&&!launching.IsRunning){
+            var root=Path.GetDirectoryName(typeof(AirRemote).Assembly.Location);
+            var start=new ProcessStartInfo(Path.Combine(root,"Lunaflix.exe"),"--tv"){WorkingDirectory=root};
+            try{
+                using(Process.Start(start))launching.Restart();
+            }catch(System.ComponentModel.Win32Exception){}
+        }
     }
-    static void Listen(IntPtr library,uint pid){
+    static bool KeepListening(bool standby){
+        if(standby&&!launching.IsRunning)return true;
+        bool open=LibraryOpen();
+        // Allow a cold server and Edge to start before accepting another launch.
+        if(open||launching.ElapsedMilliseconds>=30000)launching.Reset();
+        return standby||open;
+    }
+    static void Listen(bool standby){
         var quiet=new Stopwatch();
-        while(Owner(library)==pid){
+        while(KeepListening(standby)){
             try{
                 string path=Receiver();
                 if(path!=null){
@@ -66,15 +94,15 @@ internal static class AirRemote {
                         if(device.IsInvalid)throw new IOException();
                         using(var stream=new FileStream(device,FileAccess.Read,64,true)){
                             var report=new byte[64];
-                            while(Owner(library)==pid){
+                            while(KeepListening(standby)){
                                 var read=stream.ReadAsync(report,0,report.Length);
-                                while(!read.Wait(1000))if(Owner(library)!=pid)return;
+                                while(!read.Wait(1000))if(!KeepListening(standby))return;
                                 if(read.Result==0)break;
                                 // Report 3, System Power Down (usage 0x81). Ignore releases.
                                 if(read.Result!=3||report[0]!=3||report[1]!=1||report[2]!=0)continue;
                                 bool repeat=quiet.IsRunning&&quiet.ElapsedMilliseconds<1500;
                                 quiet.Restart();
-                                if(!repeat&&Owner(library)==pid)Press(library,pid);
+                                if(!repeat)Press(standby);
                             }
                         }
                     }
@@ -83,16 +111,13 @@ internal static class AirRemote {
             Thread.Sleep(3000);
         }
     }
-    static int Main(string[] args){
-        long handle;
-        uint pid;
-        if(args.Length!=2||!long.TryParse(args[0],out handle)||!uint.TryParse(args[1],out pid)||pid==0)return 2;
+    static int Main(){
         try{
-            using(var browser=Process.GetProcessById((int)pid))
-                if(browser.ProcessName!="msedge")return 3;
+            string startup=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+            bool standby=File.Exists(Path.Combine(startup,"Lunaflix AIR-300.lnk"));
             bool first;
-            using(var mutex=new Mutex(true,@"Local\Lunaflix.AirRemote."+handle,out first)){
-                if(first)Listen(new IntPtr(handle),pid);
+            using(var mutex=new Mutex(true,@"Local\Lunaflix.AirRemote",out first)){
+                if(first)Listen(standby);
             }
             return 0;
         }catch(Exception){return 4;}

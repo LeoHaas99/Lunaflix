@@ -39,6 +39,7 @@ public static class ReelroomAppWindow {
  }
  public static IntPtr Marked(string role){foreach(var h in Find())if(GetProp(h,Tag(role))!=IntPtr.Zero)return h;return IntPtr.Zero;}
  public static bool Mark(IntPtr h,string role){return Array.IndexOf(Find(),h)>=0&&SetProp(h,Tag(role),new IntPtr(1));}
+ public static bool MarkRemote(IntPtr h){return IsLibraryWindow(h)&&SetProp(h,"Lunaflix.RemoteWindow.1",new IntPtr(1));}
  public static bool FullBounds(IntPtr h){Rect r;var m=new Monitor();m.size=Marshal.SizeOf(typeof(Monitor));
   if(!GetWindowRect(h,out r)||!GetMonitorInfo(MonitorFromWindow(h,2),ref m))return false;
   return Math.Abs(r.l-m.bounds.l)<=2 && Math.Abs(r.t-m.bounds.t)<=2 && Math.Abs(r.r-m.bounds.r)<=2 && Math.Abs(r.b-m.bounds.b)<=2;}

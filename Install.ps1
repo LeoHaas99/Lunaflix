@@ -12,6 +12,7 @@ param(
   [switch]$PhoneHttps,
   [switch]$RenewPhoneCertificate,
   [switch]$DisablePhoneAccess,
+  [switch]$AirRemoteStartup,
   [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
@@ -81,9 +82,26 @@ foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $source 'public') -File)) 
   if ($f.Extension -in @('.js','.html','.css','.svg','.ico','.png','.webmanifest')) { Copy-Changed $f.FullName (Join-Path $public $f.Name) }
 }
 Copy-Changed $NodePath (Join-Path $runtime 'node.exe')
+$receiver = Join-Path $InstallDir 'Lunaflix-AirRemote.exe'
+$remoteLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Lunaflix AIR-300.lnk'
+$resumeRemote = $false
+if (Test-Path -LiteralPath $remoteLink) {
+  $remoteShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($remoteLink)
+  $resumeRemote = $remoteShortcut.TargetPath -eq $receiver
+  if ($AirRemoteStartup -and !$resumeRemote) { throw "Another installation owns $remoteLink." }
+}
 foreach ($pair in @(@('Launcher.cs','Lunaflix.exe'),@('TV-Return.cs','Lunaflix-TV-Return.exe'),@('AirRemote.cs','Lunaflix-AirRemote.exe'))) {
   $cs = Join-Path (Join-Path $PSScriptRoot 'native') $pair[0]
   $out = Join-Path $InstallDir $pair[1]
+  if ($out -eq $receiver) {
+    foreach ($listener in (Get-Process -Name Lunaflix-AirRemote -ErrorAction SilentlyContinue)) {
+      if ($listener.Path -eq $receiver -and $listener.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId) {
+        Stop-Process -InputObject $listener
+        [void]$listener.WaitForExit(5000)
+        $resumeRemote = $true
+      }
+    }
+  }
   & $compiler /nologo /target:winexe /optimize+ /reference:System.Windows.Forms.dll "/win32icon:$(Join-Path $InstallDir 'Lunaflix.ico')" "/out:$out" $cs
   if ($LASTEXITCODE -ne 0) { throw "Could not build $($pair[1])." }
 }
@@ -149,6 +167,16 @@ if (!$NoShortcut) {
   $shortcut.WorkingDirectory=$InstallDir
   $shortcut.IconLocation=$shortcut.TargetPath+',0'
   $shortcut.Save()
+}
+if ($AirRemoteStartup) {
+  $remoteShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($remoteLink)
+  $remoteShortcut.TargetPath = $receiver
+  $remoteShortcut.WorkingDirectory = $InstallDir
+  $remoteShortcut.Description = 'Open Lunaflix TV with the Fantec AIR-300 power button'
+  $remoteShortcut.Save()
+}
+if ($AirRemoteStartup -or $resumeRemote) {
+  Start-Process -FilePath $receiver -WindowStyle Hidden
 }
 Write-Output "Installed Lunaflix in $InstallDir."
 if ($config.phone.tlsDirectory) {

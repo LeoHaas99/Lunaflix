@@ -12,7 +12,9 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 With the air mouse cursor off, press **OK** to pause or resume a video launched from Lunaflix. This shortcut only applies to the AIR-300 while MPC-BE is in front. Menus and dialogs keep their usual OK action.
 
-With the AIR-300 receiver (USB 1915:1025) and a Lunaflix desktop or TV launcher window open, tap red during playback to close the active Lunaflix player and return to the library. When no MPC-BE is running, tap red with the library in front to close that window. Leave at least 1.5 seconds between taps. Other apps keep their normal controls.
+With the AIR-300 receiver (USB 1915:1025) and a Lunaflix desktop or TV launcher window open, tap red during playback to close the active Lunaflix player and return to the library. When no MPC-BE is running, tap red with the library in front to close that window. Leave at least 1.5 seconds between taps.
+
+To open Lunaflix in TV mode with the same button, run `Install.cmd -AirRemoteStartup`. This starts a single receiver listener now and at Windows sign-in. It keeps listening after the library closes. If a library window is already open in the background or another MPC-BE session is running, it leaves that session alone. To turn off this feature, remove **Lunaflix AIR-300** from `shell:startup` and sign out and back in.
 
 **Watch on your phone at home.** Run `ipconfig` on the Windows PC and find the IPv4 address of its home Ethernet or Wi-Fi adapter. From the repository, run `.\Install.cmd -PhoneAddress 192.168.1.114` with that address. Keep the same `-InstallDir` if you installed Lunaflix somewhere custom. The installer prints the phone URL and access code. Restart the installed server with `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Lunaflix\Launch.ps1" -Restart` or substitute your custom installation path.
 
