@@ -312,6 +312,46 @@ html[data-screen=tv] #directorChoices{width:min(31em,91vw)}
 .rail #favoriteList .favorite-remove{width:1.6em;min-height:1.8em;padding:0;justify-content:center;opacity:0}
 .rail #favoriteList .favorite-row:is(:hover,:focus-within) .favorite-remove{opacity:1}
 @media(hover:none){.rail #favoriteList .favorite-remove{opacity:1}}
+/* Keep the TV rail proportional to the selected type size, including at 4K. */
+@media(min-width:950px){
+ :root[data-screen=tv]{--rail:min(25vw,calc(14.8 * var(--rail-type)))}
+ html[data-screen=tv] .rail{
+  font-size:var(--rail-type);padding:clamp(14px,2.6vh,48px) .7em;
+  --indent:calc(.65 * var(--rail-type));--row-gap:.65em;
+ }
+ html[data-screen=tv] .rail .brand{font-size:inherit;margin-left:var(--indent);gap:.5em}
+ html[data-screen=tv] .rail .brand img{width:1.85em;height:1.85em}
+ html[data-screen=tv] .rail .brand span{font-size:1.6em}
+ html[data-screen=tv] .rail .rail-caption{margin:clamp(16px,3.5vh,52px) 0 .7em;padding-left:var(--indent)}
+ html[data-screen=tv] .rail nav{grid-template-columns:minmax(0,1fr)}
+ html[data-screen=tv] .rail :is(nav button,.rail-settings,#letterboxdToggle):not(.favorite-remove){
+  padding:.51em var(--indent);gap:var(--row-gap);border-radius:.45em;
+ }
+ html[data-screen=tv] .rail nav button.active{box-shadow:inset .16em 0 var(--accent)}
+ html[data-screen=tv] #favoriteSection{margin-top:clamp(12px,2.5vh,40px)}
+ html[data-screen=tv] #favoriteHeading{margin:0 0 .55em}
+ html[data-screen=tv] .rail #favoriteList{padding:0;gap:2px}
+ html[data-screen=tv] .favorite-row{grid-template-columns:minmax(0,1fr)}
+ html[data-screen=tv] .rail #favoriteList .favorite-remove{position:absolute;right:0}
+ html[data-screen=tv] .rail #favoriteList .favorite-link{padding:.48em .2em .48em var(--indent);gap:var(--row-gap)}
+ html[data-screen=tv] .rail #favoriteList .favorite-row:is(:hover,:focus-within) .favorite-link{padding-right:1.8em}
+ html[data-screen=tv] .favorite-link span{
+  display:block;font-size:.92em;white-space:nowrap;text-overflow:ellipsis;overflow-wrap:normal;
+ }
+ html[data-screen=tv] .favorite-row:is(:hover,:focus-within) .favorite-link span{white-space:normal}
+ html[data-screen=tv] .rail #favoriteList button:focus{outline-offset:-3px}
+ html[data-screen=tv] .rail-bottom{padding-top:.65em;border-top:1px solid var(--line)}
+ html[data-screen=tv] .card .playback-progress small{text-wrap:balance}
+}
+@media(min-width:950px) and (hover:none){
+ html[data-screen=tv] .rail #favoriteList .favorite-link{padding-right:1.8em}
+}
+@media(min-width:950px) and (max-height:760px){
+ html[data-screen=tv] .rail{padding-block:12px;--indent:calc(.45 * var(--rail-type));--row-gap:.45em}
+ html[data-screen=tv] .rail .rail-caption{margin-block:14px 6px}
+ html[data-screen=tv] .rail :is(nav button,.rail-settings,#letterboxdToggle):not(.favorite-remove),
+ html[data-screen=tv] .rail #favoriteList .favorite-link{padding-block:.33em}
+}
 @media(min-width:656px) and (max-width:949px){
  .rail #favoriteList{padding-inline:2px}
  .rail #favoriteList .favorite-row{display:flex;flex-direction:column}
