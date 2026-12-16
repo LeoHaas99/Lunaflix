@@ -35,27 +35,35 @@ if (!$phone.tlsDirectory -or $ip -notmatch '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3
 $active=Join-Path $dir 'active.json'
 $pending=Join-Path $dir 'pending.json'
 $utf8=[Text.UTF8Encoding]::new($false)
+$tokenFormat='^[a-zA-Z0-9-]{20,128}$'
 
 function Read-DuckDnsToken {
   Add-Type -AssemblyName System.Windows.Forms
   $form=[Windows.Forms.Form]::new()
   $form.Text='Lunaflix | Home HTTPS'
-  $form.ClientSize=[Drawing.Size]::new(490,190)
+  $form.ClientSize=[Drawing.Size]::new(490,234)
   $form.StartPosition='CenterScreen'
   $form.FormBorderStyle='FixedDialog'
   $form.MaximizeBox=$false
   $label=[Windows.Forms.Label]::new()
-  $label.SetBounds(18,14,456,81)
-  $label.Text="Paste the DuckDNS account token for $Name.duckdns.org.`r`n`r`nLunaflix will point this name to $ip. Windows will protect the token for automatic certificate renewal. No ports will be forwarded."
+  $label.SetBounds(18,14,456,95)
+  $label.Text="Set up https://$Name.duckdns.org for home Wi-Fi.`r`n`r`nCopy the long value next to 'token' at the top of the DuckDNS account page. Paste it below. Lunaflix will set the address to $ip and store the token encrypted for certificate renewal."
   $box=[Windows.Forms.TextBox]::new()
-  $box.SetBounds(18,98,454,26)
+  $box.SetBounds(18,112,454,26)
   $box.UseSystemPasswordChar=$true
+  $hint=[Windows.Forms.Label]::new()
+  $hint.SetBounds(18,140,454,36)
   $ok=[Windows.Forms.Button]::new()
-  $ok.SetBounds(287,142,185,33)
+  $ok.SetBounds(287,182,185,33)
   $ok.Text='Set up home HTTPS'
+  $ok.Enabled=$false
   $ok.DialogResult='OK'
+  $box.Add_TextChanged({
+    $ok.Enabled=$box.Text.Trim() -match $tokenFormat
+    $hint.Text=if ($ok.Enabled) { '' } else { 'Check that you copied the entire token, including the hyphens.' }
+  })
   $form.AcceptButton=$ok
-  $form.Controls.AddRange(@($label,$box,$ok))
+  $form.Controls.AddRange(@($label,$box,$hint,$ok))
   try {
     if ($form.ShowDialog() -eq 'OK') { return $box.Text.Trim() }
   } finally { $box.Clear(); $form.Dispose() }
@@ -81,18 +89,26 @@ $status=Join-Path $dir 'status.txt'
 function Set-DuckStatus([string]$message) {
   [IO.File]::WriteAllText($status,([DateTimeOffset]::Now.ToString('s')+' '+$message),$utf8)
 }
-if ($token -notmatch '^[a-zA-Z0-9-]{20,128}$') { Set-DuckStatus 'Invalid token format.'; exit 1 }
+function Stop-DuckSetup([string]$message) {
+  Set-DuckStatus $message
+  if (!$Renew -and !$Retry) {
+    [void][Windows.Forms.MessageBox]::Show($message,'Lunaflix | Home HTTPS','OK','Warning')
+  }
+  exit 1
+}
+if ($token -notmatch $tokenFormat) { Stop-DuckSetup 'Invalid token format.' }
 $lock=[IO.File]::Open((Join-Path $dir 'update.lock'),'OpenOrCreate','ReadWrite','None')
 try {
   if (!$Renew) {
     # Supplying the address is essential. An empty ip would publish the public WAN address.
     Set-DuckStatus 'Checking the private DNS address.'
     try {
-      $reply=Invoke-RestMethod -UseBasicParsing -Uri "https://www.duckdns.org/update?domains=$Name&ip=$ip&verbose=true&token=$token" -MaximumRedirection 0 -TimeoutSec 30
-    } catch { Set-DuckStatus 'DuckDNS update unavailable.'; exit 1 }
-    $lines=$reply.Trim() -split '\r?\n'
-    if ($lines[0] -ne 'OK') { Set-DuckStatus 'DuckDNS rejected the name, address, or account token.'; exit 1 }
-    if ($lines[1] -ne $ip -or $lines[2]) { Set-DuckStatus 'Check the private IPv4 address and remove any IPv6 record.'; exit 1 }
+      $reply=Invoke-RestMethod -UseBasicParsing -Uri "https://www.duckdns.org/update?domains=$Name&token=$token&ip=$ip&verbose=true" -MaximumRedirection 0 -TimeoutSec 30
+    } catch { Stop-DuckSetup 'DuckDNS update unavailable. Check the connection and try again.' }
+    $lines=$reply.Trim() -split '\r\n|\n|\r'
+    if ($lines[0].Trim() -eq 'KO') { Stop-DuckSetup "DuckDNS refused the update. Check that $Name is listed under domains in the account you copied the token from." }
+    if ($lines[0].Trim() -ne 'OK' -or $lines.Count -lt 3) { Stop-DuckSetup 'DuckDNS returned an unexpected response. Check the current IP on the dashboard.' }
+    if ($lines[1].Trim() -ne $ip -or $lines[2].Trim()) { Stop-DuckSetup "Check that the current IP is $ip and IPv6 is empty." }
     $encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $token -AsPlainText -Force)
     [IO.File]::WriteAllText((Join-Path $dir "$Name.token"),$encrypted,$utf8)
     [IO.File]::WriteAllText($pending,$record,$utf8)
