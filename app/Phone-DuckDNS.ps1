@@ -96,19 +96,22 @@ function Stop-DuckSetup([string]$message) {
   }
   exit 1
 }
+function Set-DuckHomeAddress {
+  # An omitted ip would publish the public WAN address.
+  Set-DuckStatus 'Checking the private DNS address.'
+  try {
+    $reply=Invoke-RestMethod -UseBasicParsing -Uri "https://www.duckdns.org/update?domains=$Name&token=$token&ip=$ip&verbose=true" -MaximumRedirection 0 -TimeoutSec 30
+  } catch { Stop-DuckSetup 'DuckDNS update unavailable. Check the connection and try again.' }
+  $lines=$reply.Trim() -split '\r\n|\n|\r'
+  if ($lines[0].Trim() -eq 'KO') { Stop-DuckSetup "DuckDNS refused the update. Check that $Name is listed under domains in the account you copied the token from." }
+  if ($lines[0].Trim() -ne 'OK' -or $lines.Count -lt 3) { Stop-DuckSetup 'DuckDNS returned an unexpected response. Check the current IP on the dashboard.' }
+  if ($lines[1].Trim() -ne $ip -or $lines[2].Trim()) { Stop-DuckSetup "Check that the current IP is $ip and IPv6 is empty." }
+}
 if ($token -notmatch $tokenFormat) { Stop-DuckSetup 'Invalid token format.' }
 $lock=[IO.File]::Open((Join-Path $dir 'update.lock'),'OpenOrCreate','ReadWrite','None')
 try {
   if (!$Renew) {
-    # Supplying the address is essential. An empty ip would publish the public WAN address.
-    Set-DuckStatus 'Checking the private DNS address.'
-    try {
-      $reply=Invoke-RestMethod -UseBasicParsing -Uri "https://www.duckdns.org/update?domains=$Name&token=$token&ip=$ip&verbose=true" -MaximumRedirection 0 -TimeoutSec 30
-    } catch { Stop-DuckSetup 'DuckDNS update unavailable. Check the connection and try again.' }
-    $lines=$reply.Trim() -split '\r\n|\n|\r'
-    if ($lines[0].Trim() -eq 'KO') { Stop-DuckSetup "DuckDNS refused the update. Check that $Name is listed under domains in the account you copied the token from." }
-    if ($lines[0].Trim() -ne 'OK' -or $lines.Count -lt 3) { Stop-DuckSetup 'DuckDNS returned an unexpected response. Check the current IP on the dashboard.' }
-    if ($lines[1].Trim() -ne $ip -or $lines[2].Trim()) { Stop-DuckSetup "Check that the current IP is $ip and IPv6 is empty." }
+    Set-DuckHomeAddress
     $encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $token -AsPlainText -Force)
     [IO.File]::WriteAllText((Join-Path $dir "$Name.token"),$encrypted,$utf8)
     [IO.File]::WriteAllText($pending,$record,$utf8)
@@ -129,7 +132,11 @@ try {
   # Provider failures can contain credential-bearing URLs. Keep raw logs off disk.
   $errors=$process.StandardError.ReadToEndAsync()
   $output=$process.StandardOutput.ReadToEndAsync()
-  if (!$process.WaitForExit(720000)) { $process.Kill(); Set-DuckStatus 'ACME timeout.'; exit 1 }
+  $finished=$process.WaitForExit(720000)
+  if (!$finished) { $process.Kill() }
+  # Reassert the home address after DNS validation, even on failed renewal.
+  Set-DuckHomeAddress
+  if (!$finished) { Set-DuckStatus 'ACME timeout.'; exit 1 }
   if ($process.ExitCode -ne 0) {
     $reason=switch -Regex ($errors.Result) {
       'rateLimited' { 'Certificate authority rate limit.'; break }
