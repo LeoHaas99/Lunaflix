@@ -204,9 +204,7 @@ dialog::backdrop { background: #070b07d9; }
 #director strong { color: var(--text); font-weight: 600; }
 #movie-info :is(#director,#synopsis):empty { display: none; }
 #related { margin-top: 1.25rem; border-top: 1px solid var(--line); }
-#related-heading { display: contents; }
 #related-title { font-size: 1.05rem; margin: 1.1rem 0 .75rem; }
-#related-controls { display: none; }
 #related-movies {
  display: grid; grid-auto-flow: column; grid-auto-columns: clamp(5.5rem,29%,7.3rem); gap: .7rem;
  margin-inline: calc(-1 * var(--gutter)); padding: .25rem var(--gutter);
@@ -214,24 +212,33 @@ dialog::backdrop { background: #070b07d9; }
 }
 #related-movies .card { scroll-snap-align: start; }
 #related-movies strong { font-size: .85rem; }
+
+/* Touch screens keep native swiping. Wider screens and mouse users also get paging. */
+.row-heading { display: contents; }
+.row-controls { display: none; }
 @media (any-pointer: fine), (width > 43rem) and (height > 32rem) {
- #related-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
- #related-controls { display: flex; flex: none; margin: .3rem -.65rem 0 0; }
- #related-controls button {
+ .row-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+ .row-controls { display: flex; flex: none; margin-right: -.65rem; }
+ #related-controls { margin-top: .3rem; }
+ .row-controls button {
   display: grid; place-items: center; width: 44px; padding: 0; background: transparent;
   color: var(--text); border: 0; border-radius: 50%;
  }
- #related-controls button:hover:enabled { background: var(--panel); color: var(--accent); }
- #related-controls button:disabled { opacity: .3; }
- #related-controls .icon { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 2; }
- #related-prev .icon { transform: rotate(180deg); }
- #related-movies {
+ .row-controls button:hover:enabled { background: var(--panel); color: var(--accent); }
+ .row-controls button:disabled { opacity: .3; }
+ .row-controls .icon { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 2; }
+ .row-controls button:first-child .icon { transform: rotate(180deg); }
+ #continue-list {
+  --gutter: 1rem;
+  margin-inline: -1rem; padding-inline: var(--gutter); scroll-padding-inline: var(--gutter);
+ }
+ .scroll-row {
   overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
   mask-image: linear-gradient(90deg,var(--left-edge,black),black var(--gutter),black calc(100% - var(--gutter)),var(--right-edge,black));
  }
- #related-movies::-webkit-scrollbar { display: none; }
- #related:has(#related-prev:enabled) { --left-edge: transparent; }
- #related:has(#related-next:enabled) { --right-edge: transparent; }
+ .scroll-row::-webkit-scrollbar { display: none; }
+ .row-heading:has(button:first-child:enabled) + .scroll-row { --left-edge: transparent; }
+ .row-heading:has(button:last-child:enabled) + .scroll-row { --right-edge: transparent; }
 }
 /* In the wider dialog, let the backdrop absorb small amounts of overflow first. */
 @media (width > 43rem) and (height > 32rem) {

@@ -5,6 +5,7 @@ import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {episodeList} from './phone-episodes.js';
 import {movieDetails} from './phone-movies.js';
+import {rowNavigation} from './phone-row.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -20,6 +21,8 @@ let openedFiles, people=[], matches=[];
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
 const episodes=episodeList(file=>play(file));
 const movies=movieDetails({api,handleError,play,makeCard});
+const continueList=$('continue-list');
+const syncContinue=rowNavigation(continueList,$('continue-controls'));
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -112,7 +115,7 @@ function renderContinue(){
   .map(files=>({files,entry:continueFor({kind:files[0].kind,files},history.positions)}))
   .filter(({entry})=>entry&&(entry.file.playable||conversion))
   .sort((a,b)=>a.entry.rank-b.entry.rank);
- $('continue-list').replaceChildren(...entries.map(({files,entry})=>{
+ continueList.replaceChildren(...entries.map(({files,entry})=>{
   const {file}=entry;
   const action=entry.nextUp?'Up next':entry.duration>entry.position
    ? `Resume · ${Math.ceil((entry.duration-entry.position)/60)} min left`
@@ -130,6 +133,7 @@ function renderContinue(){
   return card;
  }));
  $('continue').hidden=!entries.length;
+ syncContinue();
 }
 
 function renderPrompts(){

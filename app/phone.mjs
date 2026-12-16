@@ -25,6 +25,7 @@ const assets = {
  '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
  '/phone-episodes.js':['phone-episodes.js','text/javascript; charset=utf-8'],
  '/phone-movies.js':['phone-movies.js','text/javascript; charset=utf-8'],
+ '/phone-row.js':['phone-row.js','text/javascript; charset=utf-8'],
  '/phone-player.js':['phone-player.js','text/javascript; charset=utf-8'],
  '/phone-player.css':['phone-player.css','text/css; charset=utf-8'],
  '/phone-player.svg':['phone-player.svg','image/svg+xml'],
