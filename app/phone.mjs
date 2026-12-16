@@ -143,7 +143,8 @@ export function createPhoneServer({host,password,publicDir,data,items,catalogue=
   try{
    const suffix=tls&&req.socket.localPort===443?'':':'+req.socket.localPort;
    const authority=req.headers.host?.toLowerCase();
-   const allowed=authority===host+suffix||(tls&&authority===phoneName+suffix);
+   const managed=tls?.domain&&req.socket.servername===tls.domain&&authority===tls.domain+suffix;
+   const allowed=authority===host+suffix||(tls&&authority===phoneName+suffix)||managed;
    const local=tls?tls.onNetwork(req.socket.remoteAddress):privateIP(req.socket.remoteAddress)||req.socket.remoteAddress==='127.0.0.1';
    if(!allowed||!local)
     return json(res,403,{error:'Use the home Wi-Fi address.'});

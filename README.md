@@ -23,6 +23,18 @@ The old HTTP address now serves only setup instructions and the public certifica
 
 Bookmark the HTTPS page and use your existing access code. Only sign in when the browser shows no certificate warning. Preferences saved by the browser are specific to the new address. Regular updates reuse the certificate. Before expiry, run `Install.cmd -RenewPhoneCertificate`, restart and replace the trusted certificate on each phone. Changing the configured PC address also creates a new certificate.
 
+**Trusted HTTPS with DuckDNS.** You can use a free DuckDNS name and a Let's Encrypt certificate on home Wi-Fi without installing a certificate on each phone. Enable private HTTPS above first. Register your own name at [DuckDNS](https://www.duckdns.org/) and point it to the PC's reserved private IPv4 address. Leave IPv6 empty, port forwarding off and any other dynamic DNS updater for this name disabled. The name and DNS address are public, and the name appears in public certificate logs. The app still checks the home subnet and access code.
+
+Extract the Windows AMD64 build of [lego v5.10.3](https://github.com/go-acme/lego/releases/tag/v5.10.3). Read the [Let's Encrypt Subscriber Agreement](https://letsencrypt.org/repository/). If you agree, use Windows PowerShell with your extracted client path and replace `your-name` with the part before `.duckdns.org`.
+
+```powershell
+$helper = "$env:LOCALAPPDATA\Programs\Lunaflix\Phone-DuckDNS.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $helper -ClientFile "C:\path\to\lego.exe"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $helper -Name your-name -AcceptTerms
+```
+
+Enter the account token in the masked Windows dialog. Lunaflix verifies the client, stores the token encrypted for your Windows account and uses DNS verification. Keep the installation's `phone-dns` folder private. Allow several minutes, then check **Settings → Phone access** or `phone-dns\status.txt`. The app checks for renewal at startup and daily while running. The original local addresses still work with the private certificate. If the router blocks public names that point to private addresses, use a local DNS entry for just this hostname. Keep DNS rebinding protection enabled.
+
 **Movies on your phone.** Tap a movie poster in the library to see its backdrop, year, runtime, synopsis and director credits when available. Choose a version to see its own runtime and progress, then tap **Play**, **Resume** or **Start over**. If you have more films by the same director, swipe through their posters below the synopsis. Tapping a movie in **Continue watching** still resumes it immediately.
 
 **TV episodes on your phone.** Open a show to resume from the banner or choose a season and tap an episode. Each season shows how many episodes you've watched. A progress bar and time remaining appear for partially watched episodes with a known runtime. With FFmpeg configured, the PC reads small previews and runtimes from local videos as you scroll. You can start playback before the images load.

@@ -2,6 +2,8 @@ node_modules/
 data/
 artwork/
 runtime/
+phone-dns/
+phone-tls/
 backups/
 snapshots/
 Downloads/

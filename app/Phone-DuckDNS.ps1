@@ -1,0 +1,134 @@
+[CmdletBinding(DefaultParameterSetName='Setup')]
+param(
+  [Parameter(Mandatory,ParameterSetName='Prepare')][string]$ClientFile,
+  [Parameter(Mandatory,ParameterSetName='Setup')][ValidatePattern('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')][string]$Name,
+  [Parameter(Mandatory,ParameterSetName='Setup')][switch]$AcceptTerms,
+  [Parameter(Mandatory,ParameterSetName='Renew')][switch]$Renew,
+  [Parameter(Mandatory,ParameterSetName='Retry')][switch]$Retry
+)
+$ErrorActionPreference='Stop'
+$dir=Join-Path $PSScriptRoot 'phone-dns'
+$client=Join-Path $dir 'lego.exe'
+# Official go-acme/lego v5.10.3, windows/amd64. Never run an unverified client with a DNS credential.
+$digest='73029398D87A666F6A3F1632D033A6BA720FF6A540E40E5950294ED24A9C9EB9'
+if ($ClientFile) {
+  if ((Get-FileHash -LiteralPath $ClientFile).Hash -ne $digest) { throw 'Unexpected lego.exe version.' }
+  if (!(Test-Path -LiteralPath $dir)) {
+    $acl=[Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+      [Security.Principal.WindowsIdentity]::GetCurrent().User,'FullControl','ContainerInherit, ObjectInherit','None','Allow'))
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+      [void][IO.Directory]::CreateDirectory($dir,$acl)
+    } else {
+      [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($dir),$acl)
+    }
+  }
+  Copy-Item -LiteralPath $ClientFile -Destination $client -Force
+  return
+}
+if ((Get-FileHash -LiteralPath $client).Hash -ne $digest) { throw 'Missing verified ACME client.' }
+$phone=(Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'install-settings.json') | ConvertFrom-Json).phone
+$ip=$phone.host
+if (!$phone.tlsDirectory -or $ip -notmatch '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' -or
+    ([ipaddress]$ip).ToString() -ne $ip) { throw 'Configure home HTTPS first.' }
+$active=Join-Path $dir 'active.json'
+$pending=Join-Path $dir 'pending.json'
+$utf8=[Text.UTF8Encoding]::new($false)
+
+function Read-DuckDnsToken {
+  Add-Type -AssemblyName System.Windows.Forms
+  $form=[Windows.Forms.Form]::new()
+  $form.Text='Lunaflix | Home HTTPS'
+  $form.ClientSize=[Drawing.Size]::new(490,190)
+  $form.StartPosition='CenterScreen'
+  $form.FormBorderStyle='FixedDialog'
+  $form.MaximizeBox=$false
+  $label=[Windows.Forms.Label]::new()
+  $label.SetBounds(18,14,456,81)
+  $label.Text="Paste the DuckDNS account token for $Name.duckdns.org.`r`n`r`nLunaflix will point this name to $ip. Windows will protect the token for automatic certificate renewal. No ports will be forwarded."
+  $box=[Windows.Forms.TextBox]::new()
+  $box.SetBounds(18,98,454,26)
+  $box.UseSystemPasswordChar=$true
+  $ok=[Windows.Forms.Button]::new()
+  $ok.SetBounds(287,142,185,33)
+  $ok.Text='Set up home HTTPS'
+  $ok.DialogResult='OK'
+  $form.AcceptButton=$ok
+  $form.Controls.AddRange(@($label,$box,$ok))
+  try {
+    if ($form.ShowDialog() -eq 'OK') { return $box.Text.Trim() }
+  } finally { $box.Clear(); $form.Dispose() }
+}
+
+if ($Renew -or $Retry) {
+  $record=Get-Content -LiteralPath $(if ($Renew) {$active} else {$pending}) -Raw | ConvertFrom-Json
+  if ($record.domain -notmatch '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.duckdns\.org$' -or $record.address -ne $ip) {
+    throw 'Reconfigure the DuckDNS name for this home address.'
+  }
+  $Name=$record.domain.Split('.')[0]
+  $secure=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $dir "$Name.token")))
+  $token=[Net.NetworkCredential]::new('',$secure).Password
+} else {
+  if (!$AcceptTerms) { throw "The Let's Encrypt subscriber agreement needs approval." }
+  $Name=$Name.ToLowerInvariant()
+  $token=Read-DuckDnsToken
+  if (!$token) { return }
+}
+$domain="$Name.duckdns.org"
+$record=@{domain=$domain;address=$ip} | ConvertTo-Json -Compress
+$status=Join-Path $dir 'status.txt'
+function Set-DuckStatus([string]$message) {
+  [IO.File]::WriteAllText($status,([DateTimeOffset]::Now.ToString('s')+' '+$message),$utf8)
+}
+if ($token -notmatch '^[a-zA-Z0-9-]{20,128}$') { Set-DuckStatus 'Invalid token format.'; exit 1 }
+$lock=[IO.File]::Open((Join-Path $dir 'update.lock'),'OpenOrCreate','ReadWrite','None')
+try {
+  if (!$Renew) {
+    # Supplying the address is essential. An empty ip would publish the public WAN address.
+    Set-DuckStatus 'Checking the private DNS address.'
+    try {
+      $reply=Invoke-RestMethod -UseBasicParsing -Uri "https://www.duckdns.org/update?domains=$Name&ip=$ip&verbose=true&token=$token" -MaximumRedirection 0 -TimeoutSec 30
+    } catch { Set-DuckStatus 'DuckDNS update unavailable.'; exit 1 }
+    $lines=$reply.Trim() -split '\r?\n'
+    if ($lines[0] -ne 'OK') { Set-DuckStatus 'DuckDNS rejected the name, address, or account token.'; exit 1 }
+    if ($lines[1] -ne $ip -or $lines[2]) { Set-DuckStatus 'Check the private IPv4 address and remove any IPv6 record.'; exit 1 }
+    $encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $token -AsPlainText -Force)
+    [IO.File]::WriteAllText((Join-Path $dir "$Name.token"),$encrypted,$utf8)
+    [IO.File]::WriteAllText($pending,$record,$utf8)
+  }
+  Set-DuckStatus 'Checking the certificate with DNS validation.'
+  $store=Join-Path $dir 'acme'
+  $start=[Diagnostics.ProcessStartInfo]::new()
+  $start.FileName=$client
+  $start.WorkingDirectory=$dir
+  $start.UseShellExecute=$false
+  $start.CreateNoWindow=$true
+  $start.RedirectStandardError=$true
+  $start.RedirectStandardOutput=$true
+  $start.EnvironmentVariables['DUCKDNS_TOKEN']=$token
+  $start.EnvironmentVariables['LEGO_DISABLE_CNAME_SUPPORT']='true'
+  $start.Arguments='run --accept-tos --server letsencrypt --account-id lunaflix --key-type EC384 --dns duckdns --dns.propagation.wait 90s --domains '+$domain+' --path "'+$store+'"'
+  $process=[Diagnostics.Process]::Start($start)
+  # Provider failures can contain credential-bearing URLs. Keep raw logs off disk.
+  $errors=$process.StandardError.ReadToEndAsync()
+  $output=$process.StandardOutput.ReadToEndAsync()
+  if (!$process.WaitForExit(720000)) { $process.Kill(); Set-DuckStatus 'ACME timeout.'; exit 1 }
+  if ($process.ExitCode -ne 0) {
+    $reason=switch -Regex ($errors.Result) {
+      'rateLimited' { 'Certificate authority rate limit.'; break }
+      'NXDOMAIN|SERVFAIL|incorrect TXT|DNS problem' { 'The certificate authority could not verify the DNS record.'; break }
+      'request to change TXT|duckdns:' { 'DuckDNS validation record update failed.'; break }
+      default { 'Certificate request failed.' }
+    }
+    Set-DuckStatus $reason
+    exit 1
+  }
+  if (!(Test-Path -LiteralPath (Join-Path $store "certificates\$domain.crt")) -or
+      !(Test-Path -LiteralPath (Join-Path $store "certificates\$domain.key"))) {
+    Set-DuckStatus 'Certificate files were not generated.'
+    exit 1
+  }
+  if (!$Renew) { [IO.File]::WriteAllText($active,$record,$utf8) }
+  Set-DuckStatus 'Certificate check complete.'
+} finally { $lock.Dispose() }

@@ -551,10 +551,13 @@ $('#phoneAccess').onclick=async()=>{
  try{
   const response=await fetch('/api/phone-access');
   if(!response.ok)throw Error();
-  const {enabled,url,code,setup,fallback,fingerprint,expires}=await response.json();
+  const {enabled,url,code,setup,fallback,fingerprint,expires,managed}=await response.json();
   if(!$('#settingsDialog').open)return;
   status.textContent=enabled?`On your home Wi-Fi, open ${url} and enter ${code}.`:'Phone access is off on this PC.';
-  if(fingerprint){
+  if(managed){
+   status.append(document.createElement('br'),'Home Wi-Fi only. No certificate installation needed. ',
+    'Automatic renewal is enabled. Current certificate expires '+new Date(expires).toLocaleDateString()+'.');
+  }else if(fingerprint){
    const print=document.createElement('code');
    print.textContent=fingerprint;
    status.append(document.createElement('br'),`If the name doesn’t work, use ${fallback}.`,

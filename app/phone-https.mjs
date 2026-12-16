@@ -5,6 +5,7 @@ import {BlockList,isIPv4} from 'node:net';
 import {networkInterfaces} from 'node:os';
 import path from 'node:path';
 import {advertisePhone,phoneName} from './phone-name.mjs';
+import {manageDuckDNS} from './phone-duckdns.mjs';
 
 // A VPN or a second adapter on the PC must not widen the home network.
 export function homeNetwork(host){
@@ -17,22 +18,23 @@ export function homeNetwork(host){
 
 export function phoneCertificate(directory,host){
  const ca=new X509Certificate(readFileSync(path.join(directory,'Lunaflix-Home.cer')));
- if(!ca.ca||Date.parse(ca.validTo)<=Date.now())throw Error('Renew the phone certificate with Install.cmd -RenewPhoneCertificate.');
+ if(!ca.ca)throw Error('Invalid phone certificate issuer.');
  const pfx=readFileSync(path.join(directory,'server.pfx'));
  return {ca,pfx,onNetwork:homeNetwork(host)};
 }
 
 // The previous HTTP endpoint is only for onboarding. Never accept passwords,
 // session cookies or playback requests here, even if HTTPS fails to start.
-export function setupServer(host,{ca,onNetwork}){
+export function setupServer(host,tls){
  return http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'");
-  if(!onNetwork(req.socket.remoteAddress)||req.headers.host!==host+':'+req.socket.localPort)return res.writeHead(403).end();
+  if(!tls.onNetwork(req.socket.remoteAddress)||req.headers.host!==host+':'+req.socket.localPort)return res.writeHead(403).end();
   if(req.method!=='GET')return res.writeHead(403).end('Open Lunaflix using HTTPS.');
+  if(tls.domain&&req.url==='/')return res.writeHead(302,{Location:'https://'+tls.domain+'/'}).end();
   if(req.url==='/Lunaflix-Home.cer'){
-   return res.writeHead(200,{'Content-Type':'application/x-x509-ca-cert','Content-Disposition':'attachment; filename="Lunaflix-Home.cer"'}).end(ca.raw);
+   return res.writeHead(200,{'Content-Type':'application/x-x509-ca-cert','Content-Disposition':'attachment; filename="Lunaflix-Home.cer"'}).end(tls.ca.raw);
   }
   if(req.url!=='/')return res.writeHead(404).end();
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
@@ -56,10 +58,15 @@ export function startPhoneHttps(options,createServer){
  const tls=phoneCertificate(tlsDirectory,host);
  const server=createServer({...options,tls});
  const leaf=new X509Certificate(readFileSync(path.join(tlsDirectory,'server.cer')));
- if(!leaf.verify(tls.ca.publicKey)||!leaf.checkHost(phoneName)||!leaf.checkIP(host)||Date.parse(leaf.validTo)<=Date.now()){
+ if(!leaf.verify(tls.ca.publicKey)||!leaf.checkHost(phoneName)||!leaf.checkIP(host)){
   throw Error('Phone certificate mismatch. Run Install.cmd -RenewPhoneCertificate.');
  }
  server.phoneAccess={url:'https://'+phoneName,fallback:'https://'+host,fingerprint:tls.ca.fingerprint256,expires:leaf.validTo};
+ manageDuckDNS(server,tls,host);
+ if(!tls.domain&&Math.min(Date.parse(leaf.validTo),Date.parse(tls.ca.validTo))<=Date.now()){
+  server.close();
+  throw Error('Renew the phone certificate with Install.cmd -RenewPhoneCertificate.');
+ }
  server.on('error',error=>console.error('Phone HTTPS could not start:',error.message));
  server.listen(443,host,()=>{
   const setup=setupServer(host,tls);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {X509Certificate} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,18 @@ import {fileURLToPath} from 'node:url';
 import {createPhoneServer} from '../app/phone.mjs';
 import {phoneCertificate,setupServer} from '../app/phone-https.mjs';
 import {phoneNameReply} from '../app/phone-name.mjs';
+import {loadDuckCertificate,manageDuckDNS} from '../app/phone-duckdns.mjs';
+
+test('DuckDNS only accepts one configured subdomain for this home address',async t=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'lunaflix-dns-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const host='192.168.1.20';
+ for(const [domain,address] of [['another.example.org',host],['a.b.duckdns.org',host],['*.duckdns.org',host],
+   ['../test.duckdns.org',host],['name.duckdns.org','192.168.1.30']]){
+  await writeFile(path.join(dir,'active.json'),JSON.stringify({domain,address}));
+  assert.throws(()=>loadDuckCertificate(dir,host),/Unexpected DuckDNS/);
+ }
+});
 
 test('local name replies support multicast and one-shot mobile lookups',()=>{
  const host='192.168.1.10',remote={address:'192.168.1.20',port:5353};
@@ -33,6 +46,28 @@ test('local name replies support multicast and one-shot mobile lookups',()=>{
  query[12]=192;
  assert.equal(phoneNameReply(query,remote,host),undefined);
 });
+
+// Ephemeral DNS certificate in the same format as lego, without any account or network.
+async function makeTestCertificate(directory,address){
+ const domain='test.duckdns.org';
+ const folder=path.join(directory,'acme','certificates');
+ await mkdir(folder,{recursive:true});
+ execFileSync('powershell.exe',['-NoProfile','-Command',`
+  $ErrorActionPreference='Stop'
+  $key=[Security.Cryptography.ECDsaCng]::new(384)
+  $req=[Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=test.duckdns.org',$key,[Security.Cryptography.HashAlgorithmName]::SHA384)
+  $san=[Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+  $san.AddDnsName('test.duckdns.org')
+  $req.CertificateExtensions.Add($san.Build())
+  $now=[DateTimeOffset]::UtcNow
+  $cert=$req.CreateSelfSigned($now.AddMinutes(-1),$now.AddMinutes(10))
+  $bytes=$key.Key.Export([Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
+  [IO.File]::WriteAllLines('test.duckdns.org.key',@('-----BEGIN PRIVATE KEY-----',[Convert]::ToBase64String($bytes),'-----END PRIVATE KEY-----'))
+  [IO.File]::WriteAllLines('test.duckdns.org.crt',@('-----BEGIN CERTIFICATE-----',[Convert]::ToBase64String($cert.RawData),'-----END CERTIFICATE-----'))
+ `],{cwd:folder,windowsHide:true});
+ await writeFile(path.join(directory,'active.json'),JSON.stringify({domain,address}));
+ return new X509Certificate(loadDuckCertificate(directory,address).cert);
+}
 
 test('HTTPS protects phone login and only the public certificate is available over HTTP',{skip:process.platform!=='win32'},async t=>{
  const tmp=await mkdtemp(path.join(os.tmpdir(),'lunaflix-https-'));
@@ -59,10 +94,10 @@ test('HTTPS protects phone login and only the public certificate is available ov
  assert.equal((await fetch(plain+'/api/login',{method:'POST'})).status,403);
 
  const port=app.address().port,authority='lunaflix.local:'+port;
- function request(route,headers={},login=false){
+ function request(route,headers={},login=false,ca=tls.ca){
   return new Promise((resolve,reject)=>{
-   const req=https.request({host,port,path:route,method:login?'POST':'GET',ca:tls.ca.toString(),
-    servername:headers.Host===host+':'+port?'':'lunaflix.local',headers:{Host:authority,...headers},agent:false},res=>{
+   const req=https.request({host,port,path:route,method:login?'POST':'GET',ca:ca.toString(),
+    servername:headers.Host===host+':'+port?'':ca===tls.ca?'lunaflix.local':tls.domain,headers:{Host:authority,...headers},agent:false},res=>{
      res.resume();
      res.on('end',()=>resolve(res));
     });
@@ -78,6 +113,22 @@ test('HTTPS protects phone login and only the public certificate is available ov
  const cookie=login.headers['set-cookie'][0];
  assert.match(cookie,/^__Host-lunaflix_phone=.*; Path=\/; HttpOnly; SameSite=Strict; Secure$/);
  assert.equal((await request('/api/catalogue',{Cookie:cookie.split(';')[0]})).statusCode,200);
+ const managedCert=await makeTestCertificate(tmp,host);
+ manageDuckDNS(app,tls,host,tmp);
+ assert.equal(app.phoneAccess.url,'https://test.duckdns.org');
+ const managed={Host:tls.domain+':'+port,Origin:'https://'+tls.domain+':'+port};
+ assert.equal((await request('/api/catalogue',managed,false,managedCert)).statusCode,401);
+ assert.equal((await request('/api/login',managed,true,managedCert)).statusCode,200);
+ assert.equal((await request('/api/login',{...managed,Origin:'https://'+authority},true,managedCert)).statusCode,403);
+ assert.equal((await request('/api/catalogue')).statusCode,401);
+ const redirect=await fetch(plain,{redirect:'manual'});
+ assert.equal(redirect.status,302);
+ assert.equal(redirect.headers.get('location'),'https://test.duckdns.org/');
+ // A different TLS name cannot claim the managed hostname via the Host header.
+ assert.equal((await request('/api/catalogue',{Host:tls.domain+':'+port})).statusCode,403);
+ assert.equal((await request('/api/login',{Origin:'https://'+tls.domain+':'+port},true)).statusCode,403);
  tls.onNetwork=()=>false;
+ assert.equal((await request('/api/login',managed,true,managedCert)).statusCode,403);
+ assert.equal((await fetch(plain,{redirect:'manual'})).status,403);
  assert.equal((await request('/api/catalogue',{Cookie:cookie.split(';')[0]})).statusCode,403);
 });
