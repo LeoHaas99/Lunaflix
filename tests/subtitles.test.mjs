@@ -4,7 +4,28 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
-import {pairSubtitle,subtitleName} from '../app/public/subtitles.js';
+import {pairSubtitle,subtitleName,subtitleNamesForVideo} from '../app/public/subtitles.js';
+import {planImport} from '../app/import-jobs.mjs';
+
+test('numbered English subtitles for one episode get distinct approved destinations',()=>{
+ const sourceId='Snowpiercer.S03E10.1080p.mp4',name='(2020) Snowpiercer S03E10.mp4';
+ const tracks=['2_English.srt','3_English.srt'].map(original=>{
+  const pair=pairSubtitle(original,['Snowpiercer.S03E09.1080p.mp4',sourceId],'Subs/Snowpiercer.S03E10.1080p/'+original);
+  assert.equal(pair.index,1);
+  return {original,suffix:pair.suffix};
+ });
+ const names=subtitleNamesForVideo(name,tracks);
+ assert.deepEqual(names,['(2020) Snowpiercer S03E10.English.srt','(2020) Snowpiercer S03E10.English.2.srt']);
+ const files=[{sourceId,name},...tracks.map(({original},i)=>({sourceId:original,name:names[i],videoSourceId:sourceId}))];
+ const entries=new Map(files.map(f=>[f.sourceId,{path:path.resolve('downloads',f.sourceId),duplicates:[]}]));
+ const plan=planImport({kind:'series',folder:'Snowpiercer/Season 03',files},path.resolve('hdd'),{entries,completed:new Map()},[]);
+ assert.deepEqual(plan.slice(1).map(f=>path.basename(f.target)),names);
+});
+
+test('numbering respects explicit variants, case and subtitle formats',()=>{
+ const tracks=['.en','.EN','.en.2','.en','',''].map((suffix,i)=>({suffix,original:i===3?'a.ass':'a.SRT'}));
+ assert.deepEqual(subtitleNamesForVideo('Film.mkv',tracks),['Film.en.srt','Film.EN.3.srt','Film.en.2.srt','Film.en.ass','Film.srt','Film.2.srt']);
+});
 import {destination,receive} from '../app/importer.mjs';
 test('pairs movie languages, episode variants and leaves ambiguous matches for review',()=>{
  assert.deepEqual(pairSubtitle('Arrival.2016.en.forced.srt',['Arrival.2016.mkv']),{index:0,suffix:'.en.forced'});

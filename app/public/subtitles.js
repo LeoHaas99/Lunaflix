@@ -22,3 +22,19 @@ export function pairSubtitle(name,videos,relative=''){
  return {index:matches.length===1?matches[0]:videos.length===1&&(!code||!episode(videos[0]))?0:-1,suffix:suffix.replace(/[ _-]+/g,'.')};
 }
 export function subtitleName(videoName,suffix,original){return stem(videoName)+suffix+'.'+original.split('.').pop().toLowerCase();}
+
+export function subtitleNamesForVideo(video,tracks){
+ const names=tracks.map(({suffix,original})=>subtitleName(video,suffix,original));
+ // Reserve explicit variants before numbering duplicates on Windows.
+ const reserved=new Set(names.map(name=>name.toLowerCase()));
+ const seen=new Set();
+ return names.map((name,i)=>{
+  const key=name.toLowerCase();
+  if(!seen.has(key)){seen.add(key);return name;}
+  const {suffix,original}=tracks[i];
+  let number=2;
+  do{name=subtitleName(video,suffix+'.'+number++,original);}while(reserved.has(name.toLowerCase()));
+  reserved.add(name.toLowerCase());
+  return name;
+ });
+}

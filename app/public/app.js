@@ -15,7 +15,7 @@ import {connectImportJobs} from './import-jobs.js';
 import {filmDestination} from './film-destination.js';
 import {continueFor,continueList} from './continue.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
-import {isSubtitle,isVideo,pairSubtitle,subtitleName} from './subtitles.js';
+import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
 
 watchUpdates();
@@ -973,6 +973,7 @@ document.addEventListener('click',async e=>{
 });
 
 function updateSubtitleNames(){
+ const groups=new Map();
  for(let i=0;i<importQueue.length;i++){
   const entry=importQueue[i];if(!entry.subtitle)continue;
   const choice=$(`[data-sub-video="${i}"]`).value,suffix=$(`[data-sub-suffix="${i}"]`).value.trim();
@@ -981,7 +982,14 @@ function updateSubtitleNames(){
    const dir=choice!==''?importQueue[Number(choice)].destination.directory():'';
    entry.target.textContent=dir?'Follows video to '+dir:'Choose a video and its folder to see the subtitle destination.';
   }
-  $(`[data-import-name="${i}"]`).value=video&&(!suffix||/^\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(suffix))?subtitleName(video,suffix,entry.file.name):'';
+  const output=$(`[data-import-name="${i}"]`);
+  if(!video||(suffix&&!/^\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(suffix))){output.value='';continue;}
+  if(!groups.has(choice))groups.set(choice,{video,tracks:[]});
+  groups.get(choice).tracks.push({suffix,original:entry.file.name,output});
+ }
+ for(const {video,tracks} of groups.values()){
+  const names=subtitleNamesForVideo(video,tracks);
+  tracks.forEach(({output},i)=>output.value=names[i]);
  }
 }
 $('#importRows').addEventListener('input',updateSubtitleNames);
