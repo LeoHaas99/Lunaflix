@@ -2,13 +2,20 @@ import {presets,defaultPresets,face,glyph} from './avatar-presets.js';
 const $=s=>document.querySelector(s);
 const context=new URL(location.href).searchParams.get('layout')==='tv'?'tv':'desk';
 const key='lunaflix.viewer.'+context;
-let selected='main',people=[];
-try{selected=sessionStorage.getItem(key)||localStorage.getItem(key)||'main';}catch{}
+let selected='main',people=[],askOnStartup=false;
 export const viewerHeaders=()=>({'X-Lunaflix-Profile':selected});
 function remember(id){selected=id;try{sessionStorage.setItem(key,id);localStorage.setItem(key,id);}catch{}}
 export async function resolveViewer(){
  const r=await fetch('/api/profiles');if(!r.ok)throw Error('Could not load profiles.');
- people=(await r.json()).profiles;if(!people.some(p=>p.id===selected))remember(people[0].id);
+ people=(await r.json()).profiles;
+ let session,saved;
+ try{session=sessionStorage.getItem(key);}catch{}
+ try{saved=localStorage.getItem(key);}catch{}
+ const valid=id=>people.some(p=>p.id===id);
+ const remembered=valid(session)?session:valid(saved)?saved:null;
+ selected=remembered||(valid('main')?'main':people[0].id);
+ // TV highlights the last viewer but still asks once per session.
+ askOnStartup=people.length>1&&(!remembered||(context==='tv'&&!valid(session)));
 }
 function chip(){
  const p=people.find(p=>p.id===selected);if(!p)return;
@@ -121,6 +128,5 @@ export function connectViewers(post){
   }catch(err){$('#viewerMessage').textContent=err.message;}
   finally{saving=false;form.querySelectorAll('button,input').forEach(b=>b.disabled=false);}
  };
- let chosen=false;try{chosen=!!sessionStorage.getItem(key);}catch{}
- if(people.length>1&&!chosen)open();
+ if(askOnStartup)open();
 }
