@@ -70,7 +70,9 @@ internal static class AirRemote {
                 PostMessage(foreground,0x10,IntPtr.Zero,IntPtr.Zero);
         }else if(standby&&!LibraryOpen()&&!launching.IsRunning){
             var root=Path.GetDirectoryName(typeof(AirRemote).Assembly.Location);
-            var start=new ProcessStartInfo(Path.Combine(root,"Lunaflix.exe"),"--tv"){WorkingDirectory=root};
+            var start=new ProcessStartInfo(Path.Combine(root,"Lunaflix.exe")){WorkingDirectory=root,UseShellExecute=false};
+            // A local remote press should use the desktop profile even if Sunshine started the listener.
+            start.EnvironmentVariables.Remove("SUNSHINE_APP_NAME");
             try{
                 using(Process.Start(start))launching.Restart();
             }catch(System.ComponentModel.Win32Exception){}

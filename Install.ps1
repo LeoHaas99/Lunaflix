@@ -172,7 +172,7 @@ if ($AirRemoteStartup) {
   $remoteShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($remoteLink)
   $remoteShortcut.TargetPath = $receiver
   $remoteShortcut.WorkingDirectory = $InstallDir
-  $remoteShortcut.Description = 'Open Lunaflix TV with the Fantec AIR-300 power button'
+  $remoteShortcut.Description = 'Open Lunaflix in desktop mode with the Fantec AIR-300 power button'
   $remoteShortcut.Save()
 }
 if ($AirRemoteStartup -or $resumeRemote) {
