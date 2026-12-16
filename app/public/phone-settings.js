@@ -39,7 +39,7 @@ export function preferredSubtitle(tracks,language){
  if(!language)return null;
  const matches=tracks.filter(t=>t.language===language);
  const full=matches.filter(t=>!/\bforced\b/i.test(t.label));
- return full.find(t=>!t.pgs)||full[0]||matches[0]||null;
+ return full.find(t=>!t.overlay)||full[0]||matches[0]||null;
 }
 
 export function phoneSettings(){

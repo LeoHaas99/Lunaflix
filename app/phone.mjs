@@ -10,7 +10,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import {episodePreviews,mediaProbe,videoOptions,pgsIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
+import {episodePreviews,mediaProbe,videoOptions,overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 import {checkUpdates} from './updates.mjs';
 
@@ -78,27 +78,34 @@ async function readJSON(req){
  return JSON.parse(body);
 }
 
+function mediaHeaders(req,res,type,size){
+ let start=0,end=size-1;
+ if(req.headers.range){
+  const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+  if(range?.[1]) {
+   start=Number(range[1]);
+   if(range[2])end=Math.min(end,Number(range[2]));
+  }else if(range?.[2]){
+   start=Math.max(0,size-Number(range[2]));
+  }
+  if(!range||(!range[1]&&!range[2])||start>end){
+   res.writeHead(416,{'Content-Range':`bytes */${size}`}).end();
+   return;
+  }
+  res.setHeader('Content-Range',`bytes ${start}-${end}/${size}`);
+ }
+ res.writeHead(req.headers.range?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1});
+ return {start,end};
+}
+
 async function streamVideo(req,res,file,type){
  const handle=await open(file,'r').catch(()=>null);
  if(!handle)return json(res,404,{error:'This video is unavailable. Check the media drive.'});
  try{
   const {size}=await handle.stat();
-  let start=0,end=size-1;
-  if(req.headers.range){
-   const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
-   if(range?.[1]) {
-    start=Number(range[1]);
-    if(range[2])end=Math.min(end,Number(range[2]));
-   }else if(range?.[2]){
-    start=Math.max(0,size-Number(range[2]));
-   }
-   if(!range||(!range[1]&&!range[2])||start>end){
-    res.writeHead(416,{'Content-Range':`bytes */${size}`}).end();
-    return;
-   }
-   res.setHeader('Content-Range',`bytes ${start}-${end}/${size}`);
-  }
-  res.writeHead(req.headers.range?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1});
+  const range=mediaHeaders(req,res,type,size);
+  if(!range)return;
+  const {start,end}=range;
   if(req.method==='HEAD'||size===0)return res.end();
   await pipeline(handle.createReadStream({start,end,autoClose:false}),res);
  }finally{await handle.close();}
@@ -118,8 +125,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
 
  async function prepare(item,retry,hevc,subtitle,quality){
   const source=await probe(item.path);
-  const pgs=pgsIndex(source,subtitle);
-  const {args,copyHEVC}=videoOptions(source.streams,hevc,pgs,quality);
+  const overlay=overlayIndex(source,subtitle);
+  const {args,copyHEVC}=videoOptions(source.streams,hevc,overlay,quality);
   const key=source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality;
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
@@ -129,7 +136,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     await rm(preparedFile,{force:true});
     await run(ffmpeg,[
      '-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-i',item.path,
-     '-map',pgs==null?'0:V:0':'[captioned]','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
+     '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
     ],{windowsHide:true,timeout:60*60*1000});
     current.state='ready';
    }catch{
@@ -253,8 +260,9 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const source=await probe(item.path);
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
-    if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language,pgs})=>({id,label,language,pgs})),hasImages});
-    const track=tracks.find(t=>!t.pgs&&t.id===subtitles[2]);
+    // Already-open clients use the old pgs flag for server-rendered subtitles.
+    if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
+    const track=tracks.find(t=>!t.overlay&&t.id===subtitles[2]);
     if(!track)return json(res,404,{error:'Subtitle unavailable.'});
     if(res.destroyed)return;
     if(subtitleReaders>=3)return json(res,429,{error:'Other subtitles are loading. Try again shortly.'});
@@ -284,8 +292,9 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const segment=await streams.read(part[1],part[2],items());
     if(!segment)return json(res,404,{error:'Stream unavailable.'});
     const {type,body}=segment;
-    res.writeHead(200,{'Content-Type':type,'Content-Length':body.length});
-    return res.end(req.method==='HEAD'?undefined:body);
+    const range=mediaHeaders(req,res,type,body.length);
+    if(!range)return;
+    return res.end(req.method==='HEAD'?undefined:body.subarray(range.start,range.end+1));
    }
    const match=/^\/video\/([a-f0-9]{24})$/.exec(route);
    if(match&&req.method==='POST'&&ffmpeg){

@@ -76,20 +76,24 @@ export function mediaProbe(ffmpeg){
  };
 }
 
-const isPGS=s=>s.codec_type==='subtitle'&&s.codec_name==='hdmv_pgs_subtitle'&&Number.isSafeInteger(s.index)&&s.index>=0;
+function imageFormat(stream){
+ if(stream.codec_type!=='subtitle'||!Number.isSafeInteger(stream.index)||stream.index<0)return;
+ if(stream.codec_name==='hdmv_pgs_subtitle')return 'PGS';
+ if(stream.codec_name==='dvd_subtitle')return 'VobSub';
+}
 
 // A phone can only choose an opaque track ID from this exact media file.
-export function pgsIndex({key,streams},id){
+export function overlayIndex({key,streams},id){
  if(id==null)return;
- const stream=streams.find(s=>isPGS(s)&&trackId(key+'|'+s.index)===id);
- if(!stream)throw Error('PGS track unavailable.');
+ const stream=streams.find(s=>imageFormat(s)&&trackId(key+'|'+s.index)===id);
+ if(!stream)throw Error('Image subtitle track unavailable.');
  return stream.index;
 }
 
-export function videoFilter(filter,pgs){
- if(pgs==null)return ['-vf',filter];
- // PGS may use a different canvas size from the movie (e.g. 1080p on UHD).
- return ['-filter_complex',`[0:V:0]${filter},format=yuv420p[main];[0:${pgs}][main]scale2ref=w=iw:h=ih[sub][base];[base][sub]overlay=eof_action=pass[captioned]`];
+export function videoFilter(filter,overlay){
+ if(overlay==null)return ['-vf',filter];
+ // Subtitle images may use a different canvas size from the movie.
+ return ['-filter_complex',`[0:V:0]${filter},format=yuv420p[main];[0:${overlay}][main]scale2ref=w=iw:h=ih[sub][base];[base][sub]overlay=eof_action=pass[captioned]`];
 }
 
 // Keep the encoder limits, the HLS manifest and the browser's codec in sync.
@@ -124,16 +128,16 @@ export function scaleVideo({width,height}){
  return `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
 }
 
-export function videoOptions(streams,hevc,pgs,quality='auto'){
+export function videoOptions(streams,hevc,overlay,quality='auto'){
  const v=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
  const a=streams.find(s=>s.codec_type==='audio');
  // A single fallback MP4 cannot adapt. Prefer Full HD unless Original was requested.
  const size=renditions(v,quality==='auto'?'1080':quality)[0];
- const copy=pgs==null&&fits(v,size);
+ const copy=overlay==null&&fits(v,size);
  const copyH264=copy&&v.codec_name==='h264'&&v.pix_fmt==='yuv420p'&&v.level>0&&v.level<=42;
  const copyHEVC=copy&&hevc&&v.codec_name==='hevc'&&['yuv420p','yuv420p10le'].includes(v.pix_fmt);
  const video=copyHEVC?['-c:v','copy','-tag:v','hvc1']:copyH264?['-c:v','copy']:[
-  ...videoFilter(scaleVideo(size),pgs),
+  ...videoFilter(scaleVideo(size),overlay),
   '-c:v','libx264','-preset','ultrafast','-crf','23','-pix_fmt','yuv420p',
   '-maxrate',size.mbps+'M','-bufsize',size.buffer+'M',
   '-threads',String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2)))),
@@ -169,13 +173,13 @@ export async function subtitleTracks(file,{key,streams},ffmpeg){
  let hasImages=false;
  for(const stream of streams){
   if(stream.codec_type!=='subtitle')continue;
-  const pgs=ffmpeg&&isPGS(stream);
-  if(!pgs&&!textCodecs.has(stream.codec_name)){hasImages=true;continue;}
+  const image=ffmpeg&&imageFormat(stream);
+  if(!image&&!textCodecs.has(stream.codec_name)){hasImages=true;continue;}
   const info=trackLabel(stream.tags?.language,stream.tags?.title,'Track '+(stream.index+1));
   if(stream.disposition?.forced&&!/forced/i.test(info.label))info.label+=' · Forced';
   if(stream.disposition?.hearing_impaired&&!/sdh/i.test(info.label))info.label+=' · SDH';
-  if(pgs)info.label+=' · PGS';
-  tracks.push({id:trackId(key+'|'+stream.index),...info,file,index:stream.index,pgs:pgs||undefined});
+  if(image)info.label+=' · '+image;
+  tracks.push({id:trackId(key+'|'+stream.index),...info,file,index:stream.index,overlay:image?true:undefined});
  }
  const seen=new Map();
  for(const track of tracks){

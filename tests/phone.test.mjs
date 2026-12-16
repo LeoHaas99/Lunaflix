@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
-import {episodePreviews,pgsIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {episodePreviews,overlayIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
 import {seasonSummary} from '../app/public/phone-episodes.js';
 import {movieRuntime,versionName} from '../app/public/phone-movies.js';
 import {preferredSubtitle} from '../app/public/phone-settings.js';
@@ -98,15 +98,21 @@ test('embedded text and Blu-ray PGS tracks have distinct labels and file-specifi
  assert.equal(hasImages,false);
  assert.deepEqual(tracks.map(t=>t.label),['English','English (2)','English · Forced','English · PGS']);
  assert.equal(new Set(tracks.map(t=>t.id)).size,4);
- assert.equal(tracks[3].pgs,true);
- assert.equal(pgsIndex(source,tracks[3].id),4);
- assert.equal(pgsIndex(source),undefined);
+ assert.equal(tracks[3].overlay,true);
+ assert.equal(overlayIndex(source,tracks[3].id),4);
+ assert.equal(overlayIndex(source),undefined);
  for(const invalid of [4,'4','0:4',tracks[0].id,'-vf']){
-  assert.throws(()=>pgsIndex(source,invalid),/PGS track unavailable/);
+  assert.throws(()=>overlayIndex(source,invalid),/Image subtitle track unavailable/);
  }
- assert.throws(()=>pgsIndex({...source,key:'changed'},tracks[3].id),/PGS track unavailable/);
- const other=await subtitleTracks(file,{streams:[{...track,index:5,codec_name:'dvd_subtitle'}]},'ffmpeg');
- assert.deepEqual(other,{tracks:[],hasImages:true});
+ assert.throws(()=>overlayIndex({...source,key:'changed'},tracks[3].id),/Image subtitle track unavailable/);
+ const dvd={key:'dvd',streams:[{...track,index:5,codec_name:'dvd_subtitle'}]};
+ const other=await subtitleTracks(file,dvd,'ffmpeg');
+ assert.equal(other.hasImages,false);
+ assert.equal(other.tracks[0].label,'English · VobSub');
+ assert.equal(other.tracks[0].overlay,true);
+ assert.equal(overlayIndex(dvd,other.tracks[0].id),5);
+ assert.throws(()=>overlayIndex(source,other.tracks[0].id),/unavailable/);
+ assert.deepEqual(await subtitleTracks(file,dvd,null),{tracks:[],hasImages:true});
 });
 
 test('PGS overlays require encoding even for compatible H.264 and HEVC streams',()=>{
@@ -127,20 +133,20 @@ test('prepared phone copies obey quality caps, even for compatible video and PGS
   assert.equal(copyHEVC,false);
   assert.ok(args[args.indexOf('-vf')+1].includes('min('+width+',iw)'));
  }
- const pgs=videoOptions([video],true,2,'original');
- assert.equal(pgs.copyHEVC,false);
- assert.ok(pgs.args[pgs.args.indexOf('-filter_complex')+1].includes('min(3840,iw)'));
+ const overlay=videoOptions([video],true,2,'original');
+ assert.equal(overlay.copyHEVC,false);
+ assert.ok(overlay.args[overlay.args.indexOf('-filter_complex')+1].includes('min(3840,iw)'));
 });
 
 test('a preferred language selects full text before PGS, then forced tracks',()=>{
  const forced={language:'en',label:'English · Forced'};
- const pgs={language:'en',label:'English · PGS',pgs:true};
+ const overlay={language:'en',label:'English · PGS',overlay:true};
  const text={language:'en',label:'English'};
- const tracks=[forced,pgs,text];
+ const tracks=[forced,overlay,text];
  assert.equal(preferredSubtitle(tracks,''),null);
  assert.equal(preferredSubtitle(tracks,'de'),null);
  assert.equal(preferredSubtitle(tracks,'en'),text);
- assert.equal(preferredSubtitle([forced,pgs],'en'),pgs);
+ assert.equal(preferredSubtitle([forced,overlay],'en'),overlay);
  assert.equal(preferredSubtitle([forced],'en'),forced);
 });
 

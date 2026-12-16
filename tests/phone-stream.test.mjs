@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {fragments,phoneStreams,playlist,streamPlan} from '../app/phone-stream.mjs';
 import {createPhoneServer} from '../app/phone.mjs';
-import {adaptiveQuality} from '../app/public/phone-stream.js';
+import {adaptiveQuality,attachStream,canRetryManaged} from '../app/public/phone-stream.js';
 
 const source={duration:18.25,streams:[
  {codec_type:'video',disposition:{attached_pic:1}},
@@ -61,6 +61,42 @@ test('Auto adapts to delivery speed and does not promote a data saver connection
  const fixed=adaptiveQuality(streamPlan(source,0,'1080').variants,{saveData:true});
  fixed.sample(9,4,0);
  assert.equal(fixed.current.height,1080);
+});
+
+test('iPhone can retry native HLS with managed fragments at the resume point',async t=>{
+ let managed;
+ class Managed extends EventTarget{
+  static isTypeSupported(type){return type.includes('avc1.42C028');}
+  constructor(){super();managed=this;}
+  addSourceBuffer(){
+   const buffer=new EventTarget();
+   buffer.buffered={length:0};
+   buffer.appendBuffer=()=>queueMicrotask(()=>buffer.dispatchEvent(new Event('updateend')));
+   return buffer;
+  }
+ }
+ globalThis.window={ManagedMediaSource:Managed};
+ t.after(()=>delete globalThis.window);
+ const video=Object.assign(new EventTarget(),{canPlayType:()=> 'probably',disableRemotePlayback:false});
+ const plan={...streamPlan(source,12.5,'auto',false),token:'fixture'};
+ const paths=[];
+ t.mock.method(URL,'createObjectURL',()=> 'blob:retry');
+ t.mock.method(globalThis,'fetch',async path=>{paths.push(path);return new Response('part');});
+ assert.equal(canRetryManaged(video,plan),true);
+ attachStream(video,plan,assert.fail)();
+ assert.equal(video.src,'/stream/fixture/index.m3u8');
+ const detach=attachStream(video,plan,assert.fail,true);
+ assert.equal(video.disableRemotePlayback,true);
+ managed.streaming=false;
+ managed.dispatchEvent(new Event('sourceopen'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(paths,['/stream/fixture/1080/init.mp4']);
+ managed.streaming=true;
+ managed.dispatchEvent(new Event('startstreaming'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(paths[1],'/stream/fixture/1080/3.m4s');
+ detach();
+ assert.equal(video.disableRemotePlayback,false);
 });
 
 test('HLS Auto offers only available variants and keeps the same resume time',async()=>{

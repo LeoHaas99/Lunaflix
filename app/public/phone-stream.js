@@ -34,17 +34,24 @@ export function adaptiveQuality(variants,connection){
 }
 
 // Use the same timed fragments for native HLS and browsers with MediaSource.
-export function attachStream(video,plan,failed){
+export function canRetryManaged(video,plan){
+ const level=Math.min(plan.variants.at(-1).level,40);
+ return nativeHls(video)&&!!window.ManagedMediaSource?.isTypeSupported(mime(plan.audio,level));
+}
+
+export function attachStream(video,plan,failed,managed=false){
  const base='/stream/'+plan.token+'/';
  // Some native HLS players fetch the opening segments before seeking. On
- // resume or a PGS change, go straight to the requested segment when possible.
+ // resume or a subtitle change, go straight to the requested segment when possible.
  const {duration,count,seconds,start,audio,variants}=plan;
  const level=variants.at(-1).level;
- if(nativeHls(video)&&((variants.length===1&&!start)||!mediaSource(audio,level))){
+ if(!managed&&nativeHls(video)&&((variants.length===1&&!start)||!mediaSource(audio,level))){
   video.src=base+'index.m3u8';
   return ()=>{};
  }
- const source=new MediaSource();
+ // iPhone requires remote playback to be disabled for ManagedMediaSource
+ // when no alternate AirPlay source is attached.
+ const source=managed?new window.ManagedMediaSource():new window.MediaSource();
  const url=URL.createObjectURL(source);
  const quality=adaptiveQuality(variants,navigator.connection);
  const ahead=level>=51?12:20;
@@ -79,10 +86,10 @@ export function attachStream(video,plan,failed){
   void fill();
  }
  async function fill(){
-  if(closed||busy||!buffer)return;
+  if(closed||busy||!buffer||(managed&&source.streaming===false))return;
   busy=true;
   try{
-   while(!closed&&next<count&&next*seconds<(video.readyState?video.currentTime:start)+ahead){
+   while(!closed&&(!managed||source.streaming!==false)&&next<count&&next*seconds<(video.readyState?video.currentTime:start)+ahead){
     const index=next;
     const size=quality.current;
     const before=performance.now();
@@ -124,14 +131,21 @@ export function attachStream(video,plan,failed){
    await update(()=>buffer.appendBuffer(init));
    if(closed)return;
    source.duration=duration;
+   if(managed)source.addEventListener('startstreaming',fill);
    video.addEventListener('seeking',seek);
    video.addEventListener('timeupdate',fill);
    void fill();
   }catch{if(!closed)failed();}
  },{once:true});
+ const remoteDisabled=video.disableRemotePlayback;
+ if(managed)video.disableRemotePlayback=true;
  video.src=url;
  return ()=>{
   closed=true;
+  if(managed){
+   source.removeEventListener('startstreaming',fill);
+   video.disableRemotePlayback=remoteDisabled;
+  }
   video.removeEventListener('seeking',seek);
   video.removeEventListener('timeupdate',fill);
   request?.abort();

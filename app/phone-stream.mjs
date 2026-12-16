@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {availableParallelism} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
-import {videoFilter,pgsIndex,renditions,scaleVideo} from './phone-media.mjs';
+import {videoFilter,overlayIndex,renditions,scaleVideo} from './phone-media.mjs';
 
 const seconds=4;
 // Allow for a four-second UHD fragment plus a burst from the encoder buffer.
@@ -82,13 +82,13 @@ export async function* fragments(input){
  if(used||first)throw Error('Incomplete stream.');
 }
 
-function encoder(ffmpeg,file,{rate,audio},index,pgs,size){
+function encoder(ffmpeg,file,{rate,audio},index,overlay,size){
  const start=index*seconds;
  const threads=String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2))));
  const child=spawn(ffmpeg,[
   '-v','error','-nostdin','-protocol_whitelist','file','-ss',String(start),'-i',file,
-  '-map',pgs==null?'0:V:0':'[captioned]','-map','0:a:0?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
-  ...videoFilter(`fps=${rate}:start_time=0,${scaleVideo(size)}`,pgs),
+  '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:0?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
+  ...videoFilter(`fps=${rate}:start_time=0,${scaleVideo(size)}`,overlay),
   '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads',threads,
   '-profile:v','baseline','-level:v',(size.level/10).toFixed(1),'-pix_fmt','yuv420p','-crf','22',
   '-maxrate',size.mbps+'M','-bufsize',size.buffer+'M',
@@ -128,7 +128,7 @@ async function readPart(session,index,ffmpeg){
  }
  if(!job){
   const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/seconds)):index;
-  job=session.job=encoder(ffmpeg,file,plan,first,session.pgs,session.size);
+  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size);
  }
  clearTimeout(job.timer);
  job.timer=setTimeout(()=>stop(session),60000).unref();
@@ -162,7 +162,7 @@ export function phoneStreams(ffmpeg){
  }
  return {
   open(item,source,resume,subtitle,quality,uhd){
-   const pgs=pgsIndex(source,subtitle);
+   const overlay=overlayIndex(source,subtitle);
    const plan=streamPlan(source,resume,quality,uhd);
    if(!plan)return null;
    if(sessions.size>=12){
@@ -171,7 +171,7 @@ export function phoneStreams(ffmpeg){
     close(idle.token);
    }
    const token=randomBytes(16).toString('hex');
-   const variants=plan.variants.map(size=>({size,file:item.path,plan,pgs}));
+   const variants=plan.variants.map(size=>({size,file:item.path,plan,overlay}));
    sessions.set(token,{token,id:item.id,file:item.path,plan,variants});
    return {token,...plan};
   },

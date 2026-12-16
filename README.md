@@ -53,15 +53,17 @@ Enter the account token in the masked Windows dialog. Lunaflix verifies the clie
 
 - **Auto** is the default. It tries direct playback for compatible files. If that stalls or the file needs conversion, the stream can change resolution as delivery speeds change. A fast PC, phone and Wi-Fi connection can reach 4K with a 4K source.
 - **480p**, **720p** and **1080p** cap the resolution. Smaller sources stay at their own size.
-- **Original** keeps compatible files untouched. For formats requiring conversion or PGS overlays, the PC streams at the highest supported resolution up to 3840 × 2160. Converted streams use H.264 video and AAC stereo, even at the original resolution.
+- **Original** keeps compatible files untouched. For formats requiring conversion or image subtitles, the PC streams at the highest supported resolution up to 3840 × 2160. Converted streams use H.264 video and AAC stereo, even at the original resolution.
 
 If streaming stalls or fails, try a lower quality or choose **Prepare full MP4**. Lunaflix also uses this fallback when the browser can't stream segments or the movie duration is unavailable. A prepared file has a single resolution, capped at 1080p for Auto. Preparation can take several minutes. Lunaflix keeps one prepared copy in its data folder and leaves your original media untouched. If the phone can't play the HEVC copy, choose **Prepare H.264 copy**.
 
-**Phone settings.** Tap the gear beside your profile picture to choose a theme, poster size, text subtitle size and preferred subtitle language. This browser saves settings separately for each viewer. With a language selected, Lunaflix tries a full text track first, then a full PGS track, then a forced track in that language. Choose **Off** to pick tracks manually.
+**Phone settings.** Tap the gear beside your profile picture to choose a theme, poster size, text subtitle size and preferred subtitle language. This browser saves settings separately for each viewer. With a language selected, Lunaflix tries a full text track first, then a full PGS or VobSub track, then a forced track in that language. Choose **Off** to pick tracks manually.
 
-**Phone subtitles.** During playback, use **Subtitles** to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks, embedded Blu-ray **PGS** tracks and matching ASS or SSA files. Large files can take time to read.
+**Phone subtitles.** During playback, use **Subtitles** to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks, embedded Blu-ray **PGS** and DVD **VobSub** tracks and matching ASS or SSA files. Large files can take time to read.
 
-For PGS, the PC draws the subtitle images on the video as it streams. Switching to or from PGS briefly reloads playback at the same position. PGS keeps the original artwork and relative size. If you use **Prepare full MP4**, changing the PGS track requires preparing another copy. Your original movie stays unchanged.
+For PGS and VobSub, the PC draws the subtitle images on the video as it streams. Changing an image track briefly reloads playback at the same position. If you use **Prepare full MP4**, changing an image track requires preparing another copy. Your original movie stays unchanged.
+
+If native streaming fails on an iPhone that supports Managed Media Source, Lunaflix retries at up to 1080p. AirPlay is unavailable during this fallback.
 
 **Browsing defaults.** In **Settings → Browsing defaults**, select **Movies · Titles**, **Movies · Directors**, **TV shows** or **Collections**. Each view has its own watched filter and sort order. You can edit several views before saving. An existing profile starts with its previous choices in all four views. New profiles start with **Unwatched** and **Oldest first**. Director and collection names stay alphabetical. Their sort order applies to the titles inside each shelf. While browsing, **Reset filters** restores the current view’s defaults.
 

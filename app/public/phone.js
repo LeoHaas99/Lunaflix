@@ -1,6 +1,6 @@
 import {continueFor,nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
-import {attachStream,canStream,canStreamUHD} from './phone-stream.js';
+import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {episodeList} from './phone-episodes.js';
@@ -232,7 +232,7 @@ function closeStream(playback){
 }
 
 function playbackPosition(playback){
- return playback.started||video.readyState?video.currentTime:playback.resume;
+ return playback.started||video.currentTime>0?video.currentTime:playback.resume;
 }
 
 function showResolution(){
@@ -244,7 +244,7 @@ video.addEventListener('resize',showResolution);
 
 function changePlayback(playback,options={}){
  const {file,subtitle,choices}=playback;
- return play(file,{subtitle,choices,position:playbackPosition(playback),paused:video.paused&&!playback.interrupted,...options});
+ return play(file,{subtitle,choices,managed:playback.managed,position:playbackPosition(playback),paused:video.paused&&!playback.interrupted,...options});
 }
 
 $('play-quality').onchange=()=>{
@@ -256,7 +256,7 @@ $('play-quality').onchange=()=>{
 function offerFullCopy(playback){
  const {file,subtitle}=playback;
  showAction('Prepare full MP4',()=>play(file,{prepare:true,stream:false,position:playbackPosition(playback),subtitle}));
- if(subtitle?.pgs){
+ if(subtitle?.overlay){
   const button=element('button','Play without subtitles','secondary');
   button.onclick=()=>play(file,{position:playbackPosition(playback),subtitle:null});
   $('player-actions').append(button);
@@ -266,6 +266,10 @@ function offerFullCopy(playback){
 function streamFailed(playback){
  if(active!==playback||playback.interrupted)return;
  playback.interrupted=true;
+ if(!playback.managed&&playback.stream&&canRetryManaged(video,playback.stream)){
+  void changePlayback(playback,{prepare:true,managed:true,uhd:false});
+  return;
+ }
  if(settings.quality==='auto'&&playback.stream?.variants.some(v=>v.height>1080)){
   void changePlayback(playback,{prepare:true,uhd:false});
   return;
@@ -294,6 +298,10 @@ function watchBuffer(playback){
  }
  playback.waiting=setTimeout(()=>{
   if(active!==playback||!playback.stream||video.paused||video.readyState>=3)return;
+  if(!playback.started&&!playback.managed&&canRetryManaged(video,playback.stream)){
+   streamFailed(playback);
+   return;
+  }
   $('player-status').textContent='Still buffering. Keep waiting or prepare a full copy.';
   offerFullCopy(playback);
  },12000);
@@ -308,10 +316,10 @@ function showAction(text,onClick){
 function syncSubtitles(){
  if(!active?.choices)return;
  const status=$('subtitle-status');
- const copyWarning='Changing PGS subtitles requires preparing another MP4.';
- subtitles.dataset.hint=active.choices.tracks.some(t=>t.pgs)
-  ?active.fullCopy?copyWarning:'PGS subtitles are drawn on the video. Changing them briefly reloads playback.':'';
- if(active.subtitle?.pgs){
+ const copyWarning='Changing image subtitles requires preparing another MP4.';
+ subtitles.dataset.hint=active.choices.tracks.some(t=>t.overlay)
+  ?active.fullCopy?copyWarning:'Image subtitles are drawn on the video. Changing them briefly reloads playback.':'';
+ if(active.subtitle?.overlay){
   subtitles.value=active.subtitle.id;
   status.textContent='';
   $('subtitle-picker').classList.add('active');
@@ -330,7 +338,7 @@ video.textTracks.addEventListener('change',()=>{
 subtitles.onchange=()=>{
  if(!active?.choices)return;
  const subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
- if(active.subtitle?.pgs||subtitle?.pgs){
+ if(active.subtitle?.overlay||subtitle?.overlay){
   void changePlayback(active,{subtitle,stream:!active.fullCopy});
   return;
  }
@@ -354,9 +362,9 @@ async function loadSubtitles(playback){
    return;
   }
   subtitles.replaceChildren(new Option('Off',''));
-  for(const {id,label,language,pgs} of tracks){
+  for(const {id,label,language,overlay} of tracks){
    subtitles.append(new Option(label,id));
-   if(pgs||playback.subtitle?.pgs)continue;
+   if(overlay||playback.subtitle?.overlay)continue;
    const node=element('track');
    node.dataset.id=id;
    node.kind='subtitles';
@@ -398,11 +406,11 @@ async function startVideo(playback){
 async function play(file,{
  prepare=conversion&&file.prepareFirst,
  hevc=!!video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0"'),
- stream=true,position,subtitle,choices,paused=false,uhd=canStreamUHD(video),
+ stream=true,position,subtitle,choices,paused=false,managed=false,uhd=!managed&&canStreamUHD(video),
 }={}){
  stopVideo();
  const entry = history.positions?.[file.id];
- const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused};
+ const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused,managed};
  episodes.clear();
  $('files').hidden=true;
  season.hidden=true;
@@ -430,24 +438,24 @@ async function play(file,{
   }
   if(active!==playback||!detail.open)return;
  }
- const pgs=subtitle?.pgs?subtitle.id:undefined;
+ const overlay=subtitle?.overlay?subtitle.id:undefined;
  const quality=settings.quality;
- const direct=!prepare&&!pgs;
+ const direct=!prepare&&!overlay;
  const fixed=quality!=='original'&&quality!=='auto';
- if(pgs||(conversion&&(fixed||(quality==='auto'&&navigator.connection?.saveData))))prepare=true;
+ if(overlay||(conversion&&(fixed||(quality==='auto'&&navigator.connection?.saveData))))prepare=true;
  playback.prepare=prepare;
  playback.subtitle=subtitle;
  video.preload=paused?'auto':'metadata';
  if(prepare&&stream&&canStream(video)){
   $('preparing').hidden=false;
-  $('player-status').textContent='Starting stream…';
+  $('player-status').textContent=managed?'Starting compatibility stream…':'Starting stream…';
   try{
-   const result=await api('/stream/'+file.id,{body:{resume:playback.resume,subtitle:pgs,quality,uhd,direct:direct&&fixed}});
+   const result=await api('/stream/'+file.id,{body:{resume:playback.resume,subtitle:overlay,quality,uhd,direct:direct&&fixed}});
    playback.stream=result.stream;
    if(active!==playback||!detail.open){closeStream(playback);return;}
    if(result.direct)playback.prepare=prepare=false;
    if(playback.stream){
-    playback.detach=attachStream(video,playback.stream,()=>streamFailed(playback));
+    playback.detach=attachStream(video,playback.stream,()=>streamFailed(playback),managed);
     video.hidden=false;
     $('quality-picker').hidden=!conversion;
     watchBuffer(playback);
@@ -458,6 +466,7 @@ async function play(file,{
   }catch(error){
    if(active!==playback)return;
    if(error.status===401){handleError(error);return;}
+   if(managed){streamFailed(playback);return;}
    closeStream(playback);
   }
  }
@@ -468,7 +477,7 @@ async function play(file,{
   try{
    let retry = true;
    while(active===playback && detail.open){
-    const {state,copyHEVC} = await api('/video/'+file.id,{body:{retry,hevc,subtitle:pgs,quality}});
+    const {state,copyHEVC} = await api('/video/'+file.id,{body:{retry,hevc,subtitle:overlay,quality}});
     retry = false;
     if(active!==playback || !detail.open)return;
     if(state==='ready'){playback.copyHEVC=copyHEVC;break;}
@@ -482,7 +491,7 @@ async function play(file,{
     $('preparing').hidden=true;
     $('player-status').textContent=error.message;
     if(error.status===401)handleError(error);
-    else if(pgs)showAction('Play without subtitles',()=>play(file,{position:playback.resume,subtitle:null}));
+    else if(overlay)showAction('Play without subtitles',()=>play(file,{position:playback.resume,subtitle:null}));
     else showAction('Try again',()=>play(file,{prepare,hevc,stream:false,position:playback.resume,subtitle}));
    }
    return;
@@ -493,7 +502,7 @@ async function play(file,{
  $('player-status').textContent='Loading video…';
  video.hidden = false;
  $('quality-picker').hidden=!conversion;
- video.src = '/video/'+file.id+(prepare?'?prepared=1&quality='+quality:'')+(pgs?'&subtitle='+pgs:'');
+ video.src = '/video/'+file.id+(prepare?'?prepared=1&quality='+quality:'')+(overlay?'&subtitle='+overlay:'');
  if(!prepare)watchBuffer(playback);
  if(!paused)void startVideo(playback);
  void loadSubtitles(playback);
@@ -526,7 +535,7 @@ video.addEventListener('error',()=>{
   return;
  }
  status.textContent = 'This video could not play. Check that the media drive is connected.';
- if(subtitle?.pgs){
+ if(subtitle?.overlay){
   showAction('Play without subtitles',()=>play(file,{subtitle:null,position}));
  }else if(active.copyHEVC){
   status.textContent='This phone couldn’t play the HEVC copy.';
