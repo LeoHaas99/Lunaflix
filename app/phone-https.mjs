@@ -49,7 +49,7 @@ export function setupServer(host,tls){
 <p>Transfer <b>Lunaflix-Home.cer</b> directly from your PC, or <a href="/Lunaflix-Home.cer">download the certificate</a> and check its SHA-256 fingerprint against <b>Settings → Phone access</b> on the PC before trusting it. If you cannot verify it, use the direct transfer.</p>
 <details><summary>iPhone or iPad</summary><p>Open the certificate in Safari or Files. Go to Settings → Profile Downloaded and install the profile. Then go to General → About → Certificate Trust Settings and enable full trust for the verified Lunaflix Home certificate.</p></details>
 <details><summary>Android</summary><p>Search Settings for “Install a certificate”. Choose CA certificate, confirm your screen lock and select the verified file. Open the secure address in Chrome.</p></details>
-<p>Certificate trust applies across your device. Only enter your access code on the secure page, with no certificate warning.</p></html>`);
+<p>Certificate trust applies across your device. Only use the secure page when your browser shows no certificate warning.</p></html>`);
  });
 }
 

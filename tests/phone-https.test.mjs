@@ -69,6 +69,62 @@ async function makeTestCertificate(directory,address){
  return new X509Certificate(loadDuckCertificate(directory,address).cert);
 }
 
+test('Direct access requires HTTPS even if a password was left in settings',()=>{
+ assert.throws(()=>createPhoneServer({accessMode:'HomeNetwork',password:'unused'}),/requires HTTPS/);
+});
+
+test('Direct home HTTPS allows a fresh browser but still enforces network and origin boundaries',{skip:process.platform!=='win32'},async t=>{
+ const tmp=await mkdtemp(path.join(os.tmpdir(),'lunaflix-direct-'));
+ t.after(()=>rm(tmp,{recursive:true,force:true}));
+ const host='127.0.0.1',dir=path.join(tmp,'tls');
+ const script=fileURLToPath(new URL('../scripts/New-PhoneCertificate.ps1',import.meta.url));
+ execFileSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Directory',dir,'-Address',host],{windowsHide:true});
+ const tls=phoneCertificate(dir,host);
+ const id='a'.repeat(24),movie=path.join(tmp,'clip.mp4');
+ await writeFile(movie,'0123456789');
+ const app=createPhoneServer({host,tls,accessMode:'HomeNetwork',data:tmp,viewers:()=>[{id:'viewer'}],
+  artwork:()=>({}),items:()=>[{id,path:movie,kind:'movie'}],
+  publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
+ app.listen(0,host);
+ await once(app,'listening');
+ t.after(()=>new Promise(resolve=>app.close(resolve)));
+ assert.equal(app.directAccess,true);
+ const port=app.address().port,authority='lunaflix.local:'+port;
+ function request(route,headers={},method='GET'){
+  return new Promise((resolve,reject)=>{
+   const req=https.request({host,port,path:route,method,ca:tls.ca.toString(),servername:'lunaflix.local',
+    headers:{Host:authority,...headers},agent:false},res=>{
+     let body='';
+     res.on('data',chunk=>{body+=chunk;});
+     res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));
+    });
+   req.on('error',reject);
+   req.end();
+  });
+ }
+ const page=await request('/',{'Sec-Fetch-Site':'cross-site'});
+ assert.equal(page.status,200);
+ assert.doesNotMatch(page.body,/type="password"|Phone access code/);
+ const library=await request('/api/catalogue');
+ assert.equal(library.status,200);
+ assert.equal(JSON.parse(library.body).profiles[0].id,'viewer');
+ assert.equal(library.headers['set-cookie'],undefined);
+ assert.equal(library.headers['cross-origin-resource-policy'],'same-origin');
+ const range=await request('/video/'+id,{Range:'bytes=2-5','Sec-Fetch-Site':'same-origin'});
+ assert.equal(range.status,206);
+ assert.equal(range.body,'2345');
+ assert.equal((await request('/api/login',{Origin:'https://'+authority},'POST')).status,404);
+ assert.equal((await request('/api/history',{},'POST')).status,403);
+ for(const headers of [{Host:'other.local:'+port},{Origin:'https://other.local'},{'Sec-Fetch-Site':'cross-site'},{'Sec-Fetch-Site':'same-site'}]){
+  assert.equal((await request('/api/catalogue',headers)).status,403);
+  assert.equal((await request('/video/'+id,headers)).status,403);
+ }
+ tls.onNetwork=()=>false;
+ for(const route of ['/','/api/catalogue','/video/'+id]){
+  assert.equal((await request(route,{'X-Forwarded-For':host})).status,403);
+ }
+});
+
 test('HTTPS protects phone login and only the public certificate is available over HTTP',{skip:process.platform!=='win32'},async t=>{
  const tmp=await mkdtemp(path.join(os.tmpdir(),'lunaflix-https-'));
  t.after(()=>rm(tmp,{recursive:true,force:true}));

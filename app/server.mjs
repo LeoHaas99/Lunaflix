@@ -137,7 +137,8 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && url.pathname==='/api/phone-access'){
    if(!phoneServer?.listening)return json(res,200,{enabled:false});
    res.setHeader('Cache-Control','no-store');
-   return json(res,200,{enabled:true,url:`http://${install.phone.host}:47832`,...phoneServer.phoneAccess,code:install.phone.password});
+   const access=phoneServer.directAccess?{direct:true}:{code:install.phone.password};
+   return json(res,200,{enabled:true,url:`http://${install.phone.host}:47832`,...phoneServer.phoneAccess,...access});
   }
   if(req.method==='GET' && url.pathname==='/api/profiles')return json(res,200,{profiles:viewers()});
   if(req.method==='GET' && url.pathname.startsWith('/api/profiles/')){
@@ -519,7 +520,7 @@ server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneServer=startPhoneServer({
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
- tlsDirectory:install.phone?.tlsDirectory,
+ tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,
  allowShortCode:install.phone?.allowShortCode,
  publicDir:path.join(base,'public'),data,items:()=>items,catalogue:itemsWithEditionLabels,artwork:()=>art.metadata,
  movieDirectors:()=>directorReview.catalogue(items,true),pictures,viewers,

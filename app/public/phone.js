@@ -48,7 +48,7 @@ function handleError(error) {
   if(viewers.open)viewers.close();
   if($('settings').open)$('settings').close();
   $('library').hidden = profile.hidden = $('open-settings').hidden = true;
-  $('login').hidden = false;
+  showLogin();
  }
 }
 
@@ -651,7 +651,7 @@ async function start(){
    saved=people.find(p=>p.id===id);
   }catch{}
   selectViewer(saved||people[0]);
-  $('login').hidden = true;
+  $('login')?.remove();
   $('status').textContent = '';
   $('library').hidden = profile.hidden = $('open-settings').hidden = false;
   renderCatalogue();
@@ -660,14 +660,25 @@ async function start(){
  }catch(error){handleError(error);}
 }
 
-$('login').onsubmit = async event=>{
- event.preventDefault();
- try{
-  await api('/api/login',{body:{password:$('password').value}});
-  $('password').value='';
-  await start();
- }catch(error){handleError(error);}
-};
+function showLogin(){
+ if($('login'))return;
+ const form=element('form'),label=element('label','Phone access code'),input=element('input');
+ form.id='login';
+ label.htmlFor=input.id='password';
+ input.type='password';
+ input.required=true;
+ input.autocomplete='current-password';
+ form.append(label,input,element('button','Unlock library'));
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  try{
+   await api('/api/login',{body:{password:input.value}});
+   input.value='';
+   await start();
+  }catch(error){handleError(error);}
+ };
+ $('status').before(form);
+}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('library').hidden)void loadHistory();});
 search.oninput=renderCatalogue;
 search.onkeydown=event=>{if(event.key==='Enter')search.blur();};

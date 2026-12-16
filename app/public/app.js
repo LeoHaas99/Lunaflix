@@ -551,9 +551,11 @@ $('#phoneAccess').onclick=async()=>{
  try{
   const response=await fetch('/api/phone-access');
   if(!response.ok)throw Error();
-  const {enabled,url,code,setup,fallback,fingerprint,expires,managed}=await response.json();
+  const {enabled,url,code,direct,setup,fallback,fingerprint,expires,managed}=await response.json();
   if(!$('#settingsDialog').open)return;
-  status.textContent=enabled?`On your home Wi-Fi, open ${url} and enter ${code}.`:'Phone access is off on this PC.';
+  if(!enabled){status.textContent='Phone access is off on this PC.';return;}
+  status.textContent=direct?`Open ${url} on your home Wi-Fi. Everyone on this subnet can watch and update history without a code.`:
+   `On your home Wi-Fi, open ${url} and enter ${code}.`;
   if(managed){
    status.append(document.createElement('br'),'Home Wi-Fi only. No certificate installation needed. ',
     'Automatic renewal is enabled. Current certificate expires '+new Date(expires).toLocaleDateString()+'.');

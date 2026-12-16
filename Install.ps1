@@ -8,6 +8,7 @@ param(
   [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$LetterboxdProfile,
   [ValidatePattern('^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$')][string]$PhoneAddress,
   [string]$PhoneFFmpeg,
+  [ValidateSet('Code','HomeNetwork')][string]$PhoneAccessMode,
   [switch]$PhoneHttps,
   [switch]$RenewPhoneCertificate,
   [switch]$DisablePhoneAccess,
@@ -24,8 +25,8 @@ if (!$DataDir) {
   $DataDir = if ($previous.dataDirectory) { $previous.dataDirectory } else { Join-Path $env:LOCALAPPDATA 'Lunaflix\data' }
 }
 $DataDir = [IO.Path]::GetFullPath($DataDir)
-if (($PhoneHttps -or $RenewPhoneCertificate) -and ($DisablePhoneAccess -or (!$PhoneAddress -and !$previous.phone.host))) {
-  throw 'Phone HTTPS needs phone access enabled and a home IPv4 address.'
+if (($PhoneHttps -or $RenewPhoneCertificate -or $PhoneAccessMode) -and ($DisablePhoneAccess -or (!$PhoneAddress -and !$previous.phone.host))) {
+  throw 'Phone settings need phone access enabled and a home IPv4 address.'
 }
 if (!$PSBoundParameters.ContainsKey('BackupFolder')) {
   if ($previous -and $previous.PSObject.Properties['backupDirectory']) { $BackupFolder = $previous.backupDirectory }
@@ -108,10 +109,15 @@ if ($Restore) {
 $config = [ordered]@{dataDirectory=$DataDir;backupDirectory=$BackupFolder}
 if ($LetterboxdProfile) { $config.letterboxdProfile=$LetterboxdProfile }
 elseif ($previous.letterboxdProfile) { $config.letterboxdProfile=$previous.letterboxdProfile }
-if (!$DisablePhoneAccess) {
-  if ($PhoneAddress) {
-    $phoneIP = [Net.IPAddress]::Parse($PhoneAddress)
-    if ($phoneIP.ToString() -ne $PhoneAddress) { throw 'Enter the full IPv4 address of your PC on home Wi-Fi.' }
+if (!$DisablePhoneAccess -and ($PhoneAddress -or $previous.phone.host)) {
+  $address = if ($PhoneAddress) { $PhoneAddress } else { $previous.phone.host }
+  if ([Net.IPAddress]::Parse($address).ToString() -ne $address) { throw 'Enter the full IPv4 address of your PC on home Wi-Fi.' }
+  $config.phone = @{host=$address}
+  # A regular update keeps the choice. A different adapter requires a fresh opt-in.
+  $keepHomeAccess = !$PhoneAccessMode -and $address -eq $previous.phone.host -and $previous.phone.accessMode -ceq 'HomeNetwork'
+  if ($PhoneAccessMode -eq 'HomeNetwork' -or $keepHomeAccess) {
+    $config.phone.accessMode = 'HomeNetwork'
+  } else {
     $password = $previous.phone.password
     if (!$password) {
       $bytes = New-Object byte[] 18
@@ -119,22 +125,19 @@ if (!$DisablePhoneAccess) {
       try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
       $password = [Convert]::ToBase64String($bytes)
     }
-    $config.phone = @{host=$PhoneAddress;password=$password}
+    $config.phone.password = $password
     if ($previous.phone.allowShortCode -is [bool] -and $previous.phone.allowShortCode) { $config.phone.allowShortCode = $true }
-  } elseif ($previous.phone) { $config.phone = $previous.phone }
-  if ($config.phone) {
-    if ($PhoneFFmpeg) { $config.phone.ffmpeg = (Get-Item -LiteralPath $PhoneFFmpeg).FullName }
-    elseif ($previous.phone.ffmpeg) { $config.phone.ffmpeg = $previous.phone.ffmpeg }
-    if ($PhoneHttps -or $RenewPhoneCertificate -or $previous.phone.tlsDirectory) {
-      $tls = $previous.phone.tlsDirectory
-      if (!$tls -or $RenewPhoneCertificate -or $config.phone.host -ne $previous.phone.host) {
-        $tls = Join-Path $InstallDir ('phone-tls\'+[guid]::NewGuid().ToString('N'))
-        & (Join-Path $PSScriptRoot 'scripts\New-PhoneCertificate.ps1') -Directory $tls -Address $config.phone.host
-        Write-Output "Transfer only Lunaflix-Home.cer from $tls to your phone."
-      }
-      if ($config.phone -is [hashtable]) { $config.phone.tlsDirectory = $tls }
-      else { $config.phone | Add-Member -MemberType NoteProperty -Name tlsDirectory -Value $tls -Force }
+  }
+  if ($PhoneFFmpeg) { $config.phone.ffmpeg = (Get-Item -LiteralPath $PhoneFFmpeg).FullName }
+  elseif ($previous.phone.ffmpeg) { $config.phone.ffmpeg = $previous.phone.ffmpeg }
+  if ($PhoneHttps -or $RenewPhoneCertificate -or $previous.phone.tlsDirectory -or $config.phone.accessMode -eq 'HomeNetwork') {
+    $tls = $previous.phone.tlsDirectory
+    if (!$tls -or $RenewPhoneCertificate -or $address -ne $previous.phone.host) {
+      $tls = Join-Path $InstallDir ('phone-tls\'+[guid]::NewGuid().ToString('N'))
+      & (Join-Path $PSScriptRoot 'scripts\New-PhoneCertificate.ps1') -Directory $tls -Address $address
+      Write-Output "Transfer only Lunaflix-Home.cer from $tls to your phone."
     }
+    $config.phone.tlsDirectory = $tls
   }
 }
 [IO.File]::WriteAllText($configPath,($config | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
@@ -149,6 +152,7 @@ if (!$NoShortcut) {
 }
 Write-Output "Installed Lunaflix in $InstallDir."
 if ($config.phone.tlsDirectory) {
+  if ($config.phone.accessMode -eq 'HomeNetwork') { Write-Output 'Every device on the home subnet can access the phone library without a code.' }
   Write-Output 'Phone address: https://lunaflix.local'
   Write-Output "Phone setup: http://$($config.phone.host):47832/"
 } elseif ($PhoneAddress -and $config.phone) {
