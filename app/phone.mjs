@@ -371,9 +371,32 @@ export function startPhoneServer(options){
  },options.data);
 }
 
-// A failed bind may leave the desktop running indefinitely. Rebuild the
-// listener on each retry so the adapter, subnet and TLS files are rechecked.
-export function supervisePhone(start,data){
+// Connect to the bound address directly. Keep certificate and host checks
+// intact without depending on the router's DNS or multicast discovery.
+export function checkPhone(server,timeout=5000){
+ return new Promise((resolve,reject)=>{
+  const address=server.address();
+  if(!address)return reject(Error('Phone listener stopped'));
+  const secure=server instanceof https.Server;
+  const domain=server.phoneAccess?.managed&&new URL(server.phoneAccess.url).hostname;
+  const options={host:address.address,port:address.port,agent:false,signal:AbortSignal.timeout(timeout)};
+  if(domain)Object.assign(options,{servername:domain,headers:{host:domain}});
+  else if(secure)options.ca=server.phoneCA;
+  const client=secure?https:http;
+  client.get(options,res=>{
+   res.once('error',reject);
+   res.once('end',()=>{
+    if(res.statusCode===200&&res.headers['content-type']?.startsWith('text/html'))resolve();
+    else reject(Error('Unexpected phone page response: '+res.statusCode));
+   });
+   res.resume();
+  }).once('error',reject);
+ });
+}
+
+// Rebuild the listener on each retry so the adapter, subnet and TLS files
+// are rechecked. Only one probe or retry can be pending at a time.
+export function supervisePhone(start,data,{interval=20000,recheck=5000,probe=checkPhone}={}){
  let current,timer,failures=0,lastFailure;
  function record(){
   try{writeFileSync(path.join(data,'phone-startup.json'),JSON.stringify(lastFailure,null,2));}
@@ -381,7 +404,7 @@ export function supervisePhone(start,data){
  }
  function retry(error){
   const delay=Math.min(60000,1000*2**Math.min(failures++,6));
-  console.error('Phone startup failed:',error.message);
+  console.error('Phone service failed:',error.message);
   lastFailure={time:new Date().toISOString(),attempt:failures,code:error.code,reason:error.message,retryMs:delay};
   record();
   timer=setTimeout(connect,delay).unref();
@@ -391,15 +414,39 @@ export function supervisePhone(start,data){
   try{server=start();}
   catch(error){retry(error);return;}
   current=server;
+  let misses=0,checking=false;
+  function restart(error,closed=false){
+   if(server!==current)return;
+   current=undefined;
+   clearTimeout(timer);
+   if(!closed){
+    server.close();
+    server.closeAllConnections();
+   }
+   retry(error);
+  }
+  async function check(){
+   if(server!==current||checking)return;
+   checking=true;
+   try{
+    await probe(server);
+    misses=0;
+   }catch(error){
+    if(++misses>=3)return restart(error);
+   }finally{checking=false;}
+   if(server===current)timer=setTimeout(check,misses?recheck:interval).unref();
+  }
+  server.once('close',()=>restart(Error('Phone listener closed unexpectedly'),true));
   server.on('error',error=>{
    if(server!==current)return;
-   if(server.listening){console.error('Phone server error:',error.message);return;}
-   current=undefined;
-   // Release DuckDNS watchers and renewal timers even after a failed bind.
-   server.close();
-   retry(error);
+   if(!server.listening)return restart(error);
+   clearTimeout(timer);
+   check();
   });
   server.once('listening',()=>{
+   if(server!==current)return;
+   failures=0;
+   timer=setTimeout(check,interval).unref();
    if(lastFailure){
     lastFailure.recovered=new Date().toISOString();
     record();

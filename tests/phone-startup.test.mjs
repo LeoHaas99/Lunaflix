@@ -6,7 +6,64 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
-import {supervisePhone,startPhoneServer} from '../app/phone.mjs';
+import {checkPhone,supervisePhone,startPhoneServer} from '../app/phone.mjs';
+
+async function runningPhone(t,handler,settings){
+ const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-runtime-'));
+ let starts=0,port=0;
+ const service=supervisePhone(()=>{
+  const generation=++starts;
+  return createServer((req,res)=>handler(generation,res)).listen(port,'127.0.0.1');
+ },data,settings);
+ t.after(async()=>{service.close();await rm(data,{recursive:true,force:true});});
+ await once(service.current,'listening');
+ port=service.current.address().port;
+ return {service,starts:()=>starts,async recovered(){
+  for(let i=0;i<150&&!(starts>1&&service.current?.listening);i++)await wait(25);
+  assert.equal(starts,2);
+  assert.equal(service.current.address().port,port);
+  await checkPhone(service.current);
+  const status=JSON.parse(await readFile(path.join(data,'phone-startup.json'),'utf8'));
+  assert.ok(status.recovered);
+  return status;
+ }};
+}
+
+function page(res){res.writeHead(200,{'Content-Type':'text/html'}).end('ready');}
+
+test('unexpected close reopens the same phone port, deliberate shutdown stays stopped',async t=>{
+ const {service,starts,recovered}=await runningPhone(t,(_,res)=>page(res));
+ await checkPhone(service.current);
+ service.current.close();
+ assert.match((await recovered()).reason,/closed unexpectedly/);
+ service.close();
+ await wait(1100);
+ assert.equal(starts(),2);
+ assert.equal(service.current,undefined);
+});
+
+test('three stalled page requests restart a listener that still accepts connections',async t=>{
+ let stalled=0;
+ const {recovered}=await runningPhone(t,(generation,res)=>{
+  if(generation===1){stalled++;return;}
+  page(res);
+ },{interval:30,recheck:20,probe:server=>checkPhone(server,200)});
+ assert.equal((await recovered()).code,'ABORT_ERR');
+ assert.equal(stalled,3);
+});
+
+test('healthy replies reset the failure count after a runtime error',async t=>{
+ let requests=0;
+ const {service,starts}=await runningPhone(t,(_,res)=>{
+  if(++requests%3)res.writeHead(503).end();
+  else page(res);
+ },{interval:30,recheck:20});
+ service.current.emit('error',Error('transient error'));
+ for(let i=0;i<100&&requests<6;i++)await wait(20);
+ assert.ok(requests>=6);
+ assert.equal(starts(),1);
+ assert.ok(service.current?.listening);
+});
 
 test('phone retries an occupied port, releases failed resources and serves after recovery',async t=>{
  const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-bind-'));

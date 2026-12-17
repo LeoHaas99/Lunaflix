@@ -57,6 +57,7 @@ export function startPhoneHttps(options,createServer){
  const {host,port,tlsDirectory}=options;
  const tls=phoneCertificate(tlsDirectory,host);
  const server=createServer({...options,tls});
+ server.phoneCA=tls.ca.toString();
  const leaf=new X509Certificate(readFileSync(path.join(tlsDirectory,'server.cer')));
  if(!leaf.verify(tls.ca.publicKey)||!leaf.checkHost(phoneName)||!leaf.checkIP(host)){
   throw Error('Phone certificate mismatch. Run Install.cmd -RenewPhoneCertificate.');
