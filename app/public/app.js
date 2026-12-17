@@ -34,7 +34,26 @@ const openCollection=()=>library.customCollections?.find(c=>c.id===openedCollect
 try{movieLayout=localStorage.getItem('reelroom.movieLayout')==='folders'?'folders':'movies';}catch{}
 const hue=s=>[...s].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4000);}
-async function post(route,body={},signal){const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()},body:JSON.stringify(body),signal});const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error),r.status===429?{retryAfterMs:j.retryAfterMs}:{});return j;}
+async function post(route,body={},signal){
+ const headers={'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()};
+ const options={method:'POST',headers,body:JSON.stringify(body),signal};
+ let r=await fetch('/api/'+route,options),j=await r.json();
+ // A replacement server rejects the old token before processing the action.
+ // Never replay a request after a network error or an ambiguous response.
+ if(r.status===403&&j.error==='Invalid session'){
+  const session=await fetch('/api/session',{cache:'no-store',signal});
+  if(session.ok){
+   const fresh=(await session.json()).token;
+   if(fresh&&fresh!==headers['X-Reelroom-Token']){
+    headers['X-Reelroom-Token']=token=fresh;
+    r=await fetch('/api/'+route,options);
+    j=await r.json();
+   }
+  }
+ }
+ if(!r.ok)throw Object.assign(Error(j.error),r.status===429?{retryAfterMs:j.retryAfterMs}:{});
+ return j;
+}
 function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>library.states[f.id]?.watched ?? library.states[g.seriesId]?.watched ?? false);}
 function poster(g,showMissingLabel=false,hidden=false){
  const art=g.art||library.artwork?.[g.id];

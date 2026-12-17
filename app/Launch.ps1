@@ -1,4 +1,4 @@
-param([switch]$NoWindow,[switch]$Restart,[switch]$TV)
+param([switch]$NoWindow,[switch]$Restart,[switch]$TV,[switch]$Stop,[switch]$Watch)
 $ErrorActionPreference = 'Stop'
 $appFolder = $PSScriptRoot
 $dataFolder = Join-Path $appFolder 'data'
@@ -7,13 +7,18 @@ if (Test-Path -LiteralPath $installConfig) {
     $installSettings = Get-Content -LiteralPath $installConfig -Raw | ConvertFrom-Json
     if ($installSettings.dataDirectory) { $dataFolder = $installSettings.dataDirectory }
 }
+. (Join-Path $appFolder 'Server-Watch.ps1')
+if ($Watch) { Start-LunaflixWatch $appFolder $dataFolder; exit }
 $url = 'http://127.0.0.1:47831'
 $expectedVersion = [IO.File]::ReadAllText((Join-Path $appFolder 'version.txt')).Trim()
-try {
+if (!$Stop -and !$Restart) {
+ try {
     $runningVersion = Invoke-RestMethod -Uri "$url/api/version" -TimeoutSec 2
     if ($runningVersion.version -ne $expectedVersion) { $Restart = $true }
-} catch { $Restart = $true }
-if ($Restart) {
+ } catch { $Restart = $true }
+}
+if ($Restart -or $Stop) {
+    Stop-LunaflixWatch $appFolder
     $pidFile = Join-Path $dataFolder 'server.pid'
     if (Test-Path -LiteralPath $pidFile) {
         $serverProcessId = [int]([IO.File]::ReadAllText($pidFile).Trim())
@@ -24,10 +29,11 @@ if ($Restart) {
         }
     }
 }
+if ($Stop) { exit }
 try { $null = Invoke-RestMethod -Uri "$url/api/library" -TimeoutSec 2 } catch {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = Join-Path $appFolder 'runtime\node.exe'
-    $startInfo.Arguments = '"' + (Join-Path $appFolder 'server.mjs') + '"'
+    $startInfo.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $startInfo.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Watch'
     $startInfo.WorkingDirectory = $appFolder
     $startInfo.UseShellExecute = $true
     $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden

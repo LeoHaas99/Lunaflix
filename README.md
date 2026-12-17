@@ -6,6 +6,8 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Recover on another PC.** Let OneDrive sync your `Lunaflix Backups` folder, then run `Install.cmd -Restore` before opening the app. This restores the latest database and cached artwork into an empty data folder. Reconnect your media drive and enter your TMDB token again. For a different backup location, pass `-BackupFolder "D:\Lunaflix Backups"`.
 
+**Crash recovery.** Launching Lunaflix starts a hidden Windows monitor. If the server crashes, it restarts the desktop and mobile services together after one second. Repeated crashes increase the delay up to one minute. Closing the desktop window leaves phone access running. For maintenance, run `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Lunaflix\Launch.ps1" -Stop` to stop both the monitor and server. Open Lunaflix normally to start them again. The data folder keeps the last crash details in `server-crash.json`.
+
 **Test.** Run `npm test` on Windows. No package installation is needed.
 
 **Fantec AIR-300.** Before using the red button, set the Windows power button action to **Do nothing** in your power plan. This also affects the PC's case button. The installer leaves Windows power settings alone. The remote can independently switch a TV off over infrared.
