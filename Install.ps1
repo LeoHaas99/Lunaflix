@@ -13,11 +13,20 @@ param(
   [switch]$RenewPhoneCertificate,
   [switch]$DisablePhoneAccess,
   [switch]$AirRemoteStartup,
+  [switch]$BackgroundStartup,
   [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'app'
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
+if ($BackgroundStartup) {
+  $backgroundLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Lunaflix Background.lnk'
+  $background = (New-Object -ComObject WScript.Shell).CreateShortcut($backgroundLink)
+  $launcher = Join-Path $InstallDir 'Lunaflix.exe'
+  if ((Test-Path -LiteralPath $backgroundLink) -and $background.TargetPath -ne $launcher) {
+    throw "Another installation owns $backgroundLink."
+  }
+}
 $configPath = Join-Path $InstallDir 'install-settings.json'
 $previous = if (Test-Path -LiteralPath $configPath -PathType Leaf) {
   Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
@@ -167,6 +176,13 @@ if (!$NoShortcut) {
   $shortcut.WorkingDirectory=$InstallDir
   $shortcut.IconLocation=$shortcut.TargetPath+',0'
   $shortcut.Save()
+}
+if ($BackgroundStartup) {
+  $background.TargetPath = $launcher
+  $background.Arguments = '--background'
+  $background.WorkingDirectory = $InstallDir
+  $background.Description = 'Start the Lunaflix server at sign-in without opening a window'
+  $background.Save()
 }
 if ($AirRemoteStartup) {
   $remoteShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($remoteLink)

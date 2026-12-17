@@ -8,6 +8,8 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Crash recovery.** Launching Lunaflix starts a hidden Windows monitor. If the server crashes, it restarts the desktop and mobile services together after one second. Repeated crashes increase the delay up to one minute. Closing the desktop window leaves phone access running. For maintenance, run `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Lunaflix\Launch.ps1" -Stop` to stop both the monitor and server. Open Lunaflix normally to start them again. The data folder keeps the last crash details in `server-crash.json`.
 
+**Start in the background.** Run `Install.cmd -BackgroundStartup` to start the monitored server automatically when you sign in to Windows. No desktop window opens. Ordinary updates preserve this shortcut. To turn it off, press Win+R, enter `shell:startup` and remove **Lunaflix Background**. Mobile access requires phone access to be configured and the PC to stay awake and signed in. Locking the screen is fine.
+
 **Test.** Run `npm test` on Windows. No package installation is needed.
 
 **Fantec AIR-300.** Before using the red button, set the Windows power button action to **Do nothing** in your power plan. This also affects the PC's case button. The installer leaves Windows power settings alone. The remote can independently switch a TV off over infrared.
