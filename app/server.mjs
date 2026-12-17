@@ -29,7 +29,7 @@ import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
-import {scanRoot} from './library.mjs';
+import {scanRoot,assignMovieDates,backfillMovieDates} from './library.mjs';
 import {Artwork} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
@@ -43,6 +43,7 @@ const get=(k,def)=>{const r=db.prepare('SELECT value FROM kv WHERE key=?').get(k
 const put=(k,v)=>db.prepare('INSERT OR REPLACE INTO kv VALUES (?,?)').run(k,JSON.stringify(v));
 let settings=get('settings',{movies:'E:\\Filme',series:'E:\\Serien',player:'C:\\Program Files\\MPC-BE\\mpc-be64.exe',fullscreen:true});
 let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
+if(fs.existsSync(settings.movies)&&await backfillMovieDates(items))put('items',items);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
 // Edition labels are library metadata. Keep scanned file and group identities intact.
 function itemsWithEditionLabels() {
@@ -100,7 +101,11 @@ async function scanOnce() {
    const result=await scanRoot(root,kind,skip);
    // Never replace a cached catalogue with an incomplete traversal.
    if(result.errors.length) errors.push(...result.errors);
-   else items=[...items.filter(i=>i.kind!==kind||skip(i.path)),...result.items.filter(i=>!skip(i.path))];
+   else {
+    const scanned=result.items.filter(i=>!skip(i.path));
+    if(kind==='movie')assignMovieDates(scanned,items);
+    items=[...items.filter(i=>i.kind!==kind||skip(i.path)),...scanned];
+   }
   }
   formats.backfill(items).catch(console.error);
   scanInfo={date:new Date().toISOString(),errors}; put('items',items);put('scanInfo',scanInfo);sessions.ready().then(()=>sessions.warmLibrary()).catch(console.error);

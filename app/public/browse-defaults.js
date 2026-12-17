@@ -5,7 +5,7 @@ export function browseView(section,movieLayout){
 }
 export const movieView=key=>key==='titles'||key==='directors';
 const validPair=(p,key)=>p&&['','unwatched','watched'].includes(p.status)&&
- (['title','oldest','newest'].includes(p.sort)||movieView(key)&&['shortest','longest'].includes(p.sort));
+ (['title','oldest','newest'].includes(p.sort)||movieView(key)&&['shortest','longest','lastAdded','firstAdded'].includes(p.sort));
 const pair=({status,sort})=>({status,sort});
 const tvScopes=['scripted','noTalk','all'];
 // Preserve the 0.44.0 TV-grid flags for older open clients. Only Collections still uses a split view.

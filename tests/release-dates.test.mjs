@@ -4,7 +4,27 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {Artwork} from '../app/tmdb.mjs';
+import {assignMovieDates,backfillMovieDates} from '../app/library.mjs';
 import {validReleaseDate,dateLabel,yearLabel,movieSeconds,sortCatalogue} from '../app/public/release-dates.js';
+
+test('movie additions survive rescans and new editions, with ties by title and missing dates last',async()=>{
+ const movie=(groupId,addedAt)=>({kind:'movie',groupId,addedAt});
+ const cached=[movie('A',30),movie('A',10),movie('B',20)];
+ assignMovieDates(cached);
+ assert.deepEqual(cached.map(f=>f.addedAt),[10,10,20]);
+ const scanned=[movie('A',80),movie('B',90),movie('D',1),movie('C',2)];
+ assignMovieDates(scanned,cached,100);
+ assert.deepEqual(scanned.map(f=>f.addedAt),[10,20,100,100]);
+ const groups=scanned.map(f=>({title:f.groupId,files:[f]}));
+ groups.push({title:'Absent'});
+ const titles=sort=>sortCatalogue(groups,{},sort).map(g=>g.title);
+ assert.deepEqual(titles('lastAdded'),['C','D','B','A','Absent']);
+ assert.deepEqual(titles('firstAdded'),['A','B','C','D','Absent']);
+ const legacy=[{...movie('A'),path:import.meta.filename}];
+ assert.equal(await backfillMovieDates(legacy),true);
+ assert.ok(legacy[0].addedAt>0);
+ assert.equal(await backfillMovieDates(legacy),false);
+});
 
 test('movie runtime sorts choose the matching edition, break ties by title and keep unknowns last',()=>{
  const film=(title,...times)=>({id:title,title,files:times.map(duration=>({duration}))});

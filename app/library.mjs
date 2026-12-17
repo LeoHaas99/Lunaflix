@@ -22,6 +22,36 @@ export function parseFile(file, root, kind, size) {
  const collection = parts.slice(0,-1).find(p=>!p.startsWith('_')) || 'Loose movies';
  return {id:id(file),groupId:id(kind+'|'+baseTitle+'|'+(kind==='movie'?year:'')),kind,title:baseTitle,year,edition,path:file,relative,size,collection:kind==='series'?title:collection,season:ep?Number(ep[1]):null,episode:ep?Number(ep[2]):null,episodeTitle,importedWatched:parts.some(p=>/^_(un)?sorted watched$/i.test(p))};
 }
+const fileDate=st=>st.birthtimeMs>0?st.birthtimeMs:st.mtimeMs;
+
+// Editions and folder moves share the title's original addition date.
+export function assignMovieDates(files,previous=[],now=Date.now()){
+ const known=new Map();
+ for(const file of previous){
+  if(file.kind==='movie')known.set(file.groupId,file.addedAt);
+ }
+ const dates=new Map();
+ for(const file of files){
+  if(file.kind!=='movie')continue;
+  const existing=known.get(file.groupId);
+  const date=existing||(known.size&&!known.has(file.groupId)?now:file.addedAt);
+  if(date&&date<(dates.get(file.groupId)??Infinity))dates.set(file.groupId,date);
+ }
+ for(const file of files)if(file.kind==='movie')file.addedAt=dates.get(file.groupId);
+}
+
+export async function backfillMovieDates(items){
+ const missing=items.filter(file=>file.kind==='movie'&&!file.addedAt);
+ if(!missing.length)return false;
+ for(let i=0;i<missing.length;i+=32){
+  await Promise.all(missing.slice(i,i+32).map(async file=>{
+   try{file.addedAt=fileDate(await fs.stat(file.path));}catch{/* Retry offline files on the next scan. */}
+  }));
+ }
+ assignMovieDates(items);
+ return missing.some(file=>file.addedAt);
+}
+
 export async function scanRoot(root,kind,skipFile=()=>false) {
  const items=[],errors=[];
  async function walk(dir) {
@@ -31,7 +61,12 @@ export async function scanRoot(root,kind,skipFile=()=>false) {
    if(entry.isDirectory()) await walk(full);
    else if(entry.isFile() && /\.(mkv|mp4|avi|m4v|mov|wmv)$/i.test(entry.name)) {
     if(skipFile(full))continue;
-    try { const st=await fs.stat(full); const item=parseFile(full,root,kind,st.size); if(item) { if(kind==='movie') item.mtimeMs=st.mtimeMs; items.push(item); } } catch(e) {errors.push(`${full}: ${e.code}`);}
+    try {
+     const st=await fs.stat(full),item=parseFile(full,root,kind,st.size);
+     if(!item)continue;
+     if(kind==='movie'){item.mtimeMs=st.mtimeMs;item.addedAt=fileDate(st);}
+     items.push(item);
+    } catch(e) {errors.push(`${full}: ${e.code}`);}
    }
   }
  }

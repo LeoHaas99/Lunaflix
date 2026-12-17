@@ -78,8 +78,9 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(get('#directorDiscoveryScope').value,'features');assert.equal(get('#hideUnreleasedDirectorMovies').checked,true);
 });
 
-test('runtime defaults are available only for movie grids and director shelves',()=>{
- const views={titles:{status:'',sort:'shortest'},directors:{status:'watched',sort:'longest'}};
+for(const [titles,directors] of [['shortest','longest'],['lastAdded','firstAdded']])
+test(`${titles} and ${directors} defaults are available only for movie grids and director shelves`,()=>{
+ const views={titles:{status:'',sort:titles},directors:{status:'watched',sort:directors}};
  const saved=readBrowseDefaults(updateBrowseDefaults(null,{views}));
  assert.deepEqual(saved.views.titles,views.titles);
  assert.deepEqual(saved.views.directors,views.directors);

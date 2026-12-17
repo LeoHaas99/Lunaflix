@@ -19,6 +19,14 @@ export function movieSeconds(group,sort){
  return times.length?(sort==='shortest'?Math.min(...times):Math.max(...times)):null;
 }
 export function sortCatalogue(groups,artwork,sort){
+ if(sort==='lastAdded'||sort==='firstAdded'){
+  const direction=sort==='firstAdded'?1:-1;
+  return groups.map(group=>{
+   const dates=(group.files||[]).map(file=>file.addedAt).filter(date=>Number.isFinite(date)&&date>0);
+   return {group,date:dates.length?Math.min(...dates):null};
+  }).sort((a,b)=>Number(!a.date)-Number(!b.date)||direction*(a.date-b.date)||byTitle(a.group,b.group))
+   .map(entry=>entry.group);
+ }
  if(runtimeSort(sort)){
   const direction=sort==='shortest'?1:-1;
   return groups.map(group=>({group,seconds:movieSeconds(group,sort)})).sort((a,b)=>

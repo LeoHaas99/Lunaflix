@@ -93,6 +93,8 @@ Linked collections match against the entire indexed library, so newly imported m
 
 In **Collections**, choose **Filters → Oldest first → Show TV seasons separately** to sort season cards alongside films by premiere date. Enable **Show titles missing from my library** and **Show missing TV shows** to include a matching show's missing seasons. Entirely missing shows in linked collections follow the collection's unreleased-title filter. The split view starts off. Its profile default is in **Settings → Browsing defaults → Collections**.
 
+**Movie additions.** Choose **Last added** or **First added** in Movies or set either as the default for movies or director shelves. Lunaflix estimates the initial order from file creation dates and remembers when later titles first appear in a scan. Adding another edition keeps the original date. Undated titles appear last.
+
 **Release dates.** With TMDB connected, Lunaflix saves release dates for films and first air dates for series, including existing matches. Movie cards and browsing previews show the year. Open a title to see its full date when available. **Oldest first** and **Newest first** use the full date. A title with only a year follows dated titles in that year. Titles with no year or date come last.
 
 **Watched films.** A small eye in your theme accent marks the lower-right corner of each watched movie cover. The title and preview keep their usual layout.
