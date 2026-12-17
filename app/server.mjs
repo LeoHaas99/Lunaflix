@@ -147,6 +147,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='GET' && url.pathname==='/api/window-startup')return json(res,200,windowStartup());
   if(req.method==='GET' && url.pathname==='/api/phone-access'){
+   const phoneServer=phoneService?.current;
    if(!phoneServer?.listening)return json(res,200,{enabled:false});
    res.setHeader('Cache-Control','no-store');
    const access=phoneServer.directAccess?{direct:true}:{code:install.phone.password};
@@ -533,7 +534,7 @@ const server=http.createServer(async(req,res)=>{
 server.requestTimeout=0;
 server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
-const phoneServer=startPhoneServer({
+const phoneService=startPhoneServer({
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,
  allowShortCode:install.phone?.allowShortCode,

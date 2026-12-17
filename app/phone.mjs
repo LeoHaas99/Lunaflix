@@ -5,6 +5,7 @@ import {phoneName} from './phone-name.mjs';
 import {execFile} from 'node:child_process';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {open, readFile, rm, stat} from 'node:fs/promises';
+import {writeFileSync} from 'node:fs';
 import {isIPv4} from 'node:net';
 import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -362,12 +363,52 @@ export function startPhoneServer(options){
   console.error('Phone access needs a private IPv4 address, a valid port and either a valid code or direct home HTTPS.');
   return;
  }
- if(options.tlsDirectory){
-  try{return startPhoneHttps(options,createPhoneServer);}
-  catch(error){console.error('Phone HTTPS unavailable:',error.message);return;}
+ return supervisePhone(()=>{
+  if(options.tlsDirectory)return startPhoneHttps(options,createPhoneServer);
+  const server=createPhoneServer(options);
+  server.listen(port,host,()=>console.log(`Lunaflix on home Wi-Fi: http://${host}:${port}`));
+  return server;
+ },options.data);
+}
+
+// A failed bind may leave the desktop running indefinitely. Rebuild the
+// listener on each retry so the adapter, subnet and TLS files are rechecked.
+export function supervisePhone(start,data){
+ let current,timer,failures=0,lastFailure;
+ function record(){
+  try{writeFileSync(path.join(data,'phone-startup.json'),JSON.stringify(lastFailure,null,2));}
+  catch(error){console.error('Cannot record phone startup status:',error.code);}
  }
- const server=createPhoneServer(options);
- server.on('error',error=>console.error('Phone access could not start:',error.message));
- server.listen(port,host,()=>console.log(`Lunaflix on home Wi-Fi: http://${host}:${port}`));
- return server;
+ function retry(error){
+  const delay=Math.min(60000,1000*2**Math.min(failures++,6));
+  console.error('Phone startup failed:',error.message);
+  lastFailure={time:new Date().toISOString(),attempt:failures,code:error.code,reason:error.message,retryMs:delay};
+  record();
+  timer=setTimeout(connect,delay).unref();
+ }
+ function connect(){
+  let server;
+  try{server=start();}
+  catch(error){retry(error);return;}
+  current=server;
+  server.on('error',error=>{
+   if(server!==current)return;
+   if(server.listening){console.error('Phone server error:',error.message);return;}
+   current=undefined;
+   // Release DuckDNS watchers and renewal timers even after a failed bind.
+   server.close();
+   retry(error);
+  });
+  server.once('listening',()=>{
+   if(lastFailure){
+    lastFailure.recovered=new Date().toISOString();
+    record();
+   }
+  });
+ }
+ connect();
+ return {
+  get current(){return current;},
+  close(){clearTimeout(timer);const server=current;current=undefined;server?.close();}
+ };
 }

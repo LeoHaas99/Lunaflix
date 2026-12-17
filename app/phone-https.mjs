@@ -67,7 +67,6 @@ export function startPhoneHttps(options,createServer){
   server.close();
   throw Error('Renew the phone certificate with Install.cmd -RenewPhoneCertificate.');
  }
- server.on('error',error=>console.error('Phone HTTPS could not start:',error.message));
  server.listen(443,host,()=>{
   const setup=setupServer(host,tls);
   setup.on('error',error=>console.error('Phone setup page unavailable:',error.message));
