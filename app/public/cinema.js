@@ -345,6 +345,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
 
 export function decorateDetails(content, group, library, progress, groups, card, watched) {
   content.querySelector('.detail-copy h2').toggleAttribute('data-long', group.title.length > 26);
+  if (group.kind === 'series' && group.collection === group.title) content.querySelector('.detail-copy .eyebrow').hidden = true;
   const actions = content.querySelector('.actions');
   const play = actions.querySelector('.primary');
   play.innerHTML = icon('play') + (progress ? progress.nextUp ? 'Play next' : 'Resume' : group.kind === 'series' ? 'Play first episode' : 'Play');

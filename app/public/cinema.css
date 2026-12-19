@@ -426,21 +426,25 @@ html[data-look=cinema] {
     mask-composite:intersect;
   }
   #details .detail-top {min-height:min(29vw,60vh);padding-top:max(54px,4.9vw);margin:0 0 1vw;align-items:center}
+  /* End the show backdrop above the season controls, even when the synopsis wraps. */
+  #detailContent[data-kind=series] {
+    display:grid;grid-template-columns:minmax(0,1fr);
+    .detail-backdrop {grid-row:1/2}
+    .detail-top {margin-bottom:0}
+  }
   #detailContent[data-kind=movie] .detail-top {min-height:61dvh}
   #detailContent[data-kind=movie]:not(:has(.related)) .detail-top {min-height:79dvh}
   #details .detail-top .poster {width:clamp(120px,15vw,590px)}
-  #details .detail-top .poster-title {font-size:clamp(15px,1.55vw,58px)}
-  #detailContent[data-kind=series]:has(.detail-backdrop:not([hidden])) .detail-top .poster,
-  #detailContent[data-kind=movie] .detail-top .poster:not(.has-art) {display:none}
+  #detailContent .detail-top .poster:not(.has-art) {display:none}
   @media (width > 700px) {
-    #detailContent[data-kind=movie]:has(.detail-top .poster.has-art) {
+    #detailContent:has(.detail-top .poster.has-art) {
       .detail-top {gap:2vw}
       .detail-top .poster {
         align-self:center;border:0;border-radius:var(--action-corner);
         box-shadow:0 .55vw 1.5vw #0006;
       }
       .detail-top:has(.title-options[open]) .poster {align-self:flex-start}
-      .detail-top .watched-eye {display:none}
+      .detail-top :is(.watched-eye,.tick,.season-badge) {display:none}
       .detail-copy {max-width:max(44vw,32em)}
       .detail-backdrop {width:49vw;object-position:46% 42%}
       @media (max-width:1070px) { .detail-backdrop {opacity:.4} }
