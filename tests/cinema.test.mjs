@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,relatedTitles,remaining,resumeCaption,showPage} from '../app/public/cinema.js';
+import {featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,recommendationTitles,remaining,resumeCaption,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -84,9 +84,16 @@ test('Home searches across all sections by director, year and title',()=>{
  assert.deepEqual(homeTitles(titles,'2008'),[movie]);
  assert.deepEqual(homeTitles(titles,'series'),[show]);
 });
-test('related titles prefer shared collections, deduplicate titles and exclude the current film',()=>{
- assert.deepEqual(relatedTitles(movie,titles,[{members:['one','tv']},{members:['one','tv']}]),[show,sequel]);
- assert.deepEqual(relatedTitles(show,titles,[]),[]);
+test('recommendations mix real groups and temporary details independently of the shelf',()=>{
+ const owned={groupId:sequel.id,tmdbId:8,title:'A different TMDB title',score:76};
+ const missing={tmdbId:9,title:'Outside the library',releaseDate:'2014-05-06',overview:'Synopsis'};
+ const cards=recommendationTitles(movie,titles,[owned,missing,{groupId:movie.id},{groupId:'removed'}]);
+ assert.equal(cards.length,2);
+ assert.equal(cards[0].title,sequel);
+ assert.equal(cards[0].art.score,76);
+ assert.deepEqual(cards[1].title,{id:'tmdb-missing:9',title:missing.title,kind:'movie',year:'2014',directors:[],art:missing,missing:true});
+ assert.equal(recommendationTitles(show,titles,[missing])[0].title.id,'tmdb-missing:tv:9');
+ assert.deepEqual(titles,[movie,sequel,show]);
 });
 test('Continue Watching describes the resume file, including specials and queued episodes',()=>{
  assert.equal(resumeCaption(movie,{file:movie.files[0],position:1200,duration:5100}),'1h 5m left');

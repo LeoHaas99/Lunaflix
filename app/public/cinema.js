@@ -1,5 +1,6 @@
 import {movieSeconds, sortCatalogue, yearLabel} from './release-dates.js';
 import {seasonName} from './collection-seasons.js';
+import {missingTitle} from './director-filmography.js';
 
 const $ = selector => document.querySelector(selector);
 export const cinematic = () => document.documentElement.dataset.look === 'cinema';
@@ -121,11 +122,75 @@ export function showPage(track, requested, prev, next) {
   return page;
 }
 
-export function relatedTitles(group, groups, collections) {
-  const linked = new Set(collections.filter(c => c.members.includes(group.id)).flatMap(c => c.members));
-  const score = other => (linked.has(other.id) ? 2 : 0) +
-    (other.kind === group.kind && other.collections.some(name => name && group.collections.includes(name)) ? 1 : 0);
-  return groups.filter(g => g.id !== group.id && score(g)).sort((a,b) => score(b) - score(a));
+export function recommendationTitles(group, groups, results) {
+  const local = new Map(groups.map(g => [g.id, g]));
+  return results.flatMap(art => {
+    const title = art.groupId ? local.get(art.groupId) : missingTitle(art, group.kind);
+    return title && title.id !== group.id ? [{title, art}] : [];
+  });
+}
+
+function renderRecommendations(section, name, titles, state, card, openMissing) {
+  section.innerHTML = `<div class="section-head"><h2 id="recommendationHeading">If you liked <em></em>, you might also like…</h2>
+    <div class="page-arrows"><button aria-label="Previous recommendations">${icon('arrow')}</button><button aria-label="Next recommendations">${icon('arrow')}</button></div></div>
+    <div class="continue-viewport"><div class="grid continue-track" aria-live="polite"></div></div>`;
+  section.querySelector('em').textContent = name;
+  const track = section.querySelector('.continue-track'), arrows = section.querySelector('.page-arrows');
+  const [prev, next] = arrows.children;
+  // Landscape cards need more room than the portrait posters on Home.
+  const size = Math.max(2, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10) - 2);
+  track.innerHTML = titles.map(({title, art}) => card(title, art)).join('');
+  buildPages(track, size);
+  arrows.hidden = titles.length <= size;
+  function page(by) {
+    state.page = showPage(track, state.page + by, prev, next);
+  }
+  prev.onclick = () => page(-1);
+  next.onclick = () => page(1);
+  page(0);
+  track.onclick = event => {
+    const tile = event.target.closest('.missing-title');
+    if (!tile) return;
+    // A collection behind the dialog may have the same TMDB ID and its own hide action.
+    event.stopPropagation();
+    openMissing(titles.find(({title}) => title.id === tile.dataset.id).title);
+  };
+}
+
+// Only replace the row when TMDB responds. Play, episode focus and open file options stay put.
+export function connectRecommendations(dialog, load, card, openMissing) {
+  let active;
+  function clear() {
+    active?.controller.abort();
+    active = null;
+  }
+  dialog.addEventListener('close', () => { if (!dialog.open) clear(); });
+  return (content, group, library, groups) => {
+    if (!group) return clear();
+    const source = library.artwork?.[group.id];
+    const previous = active?.group.id === group.id && active.tmdbId === source?.tmdbId ? active : null;
+    clear();
+    const state = active = {group, tmdbId:source?.tmdbId, controller:new AbortController(), page:previous?.page || 0};
+    const section = document.createElement('section');
+    section.className = 'related';
+    section.setAttribute('aria-labelledby', 'recommendationHeading');
+    function paint(results) {
+      if (active !== state) return;
+      state.results = results;
+      const titles = recommendationTitles(group, groups, results);
+      if (!titles.length) return section.remove();
+      renderRecommendations(section, source?.title || group.title, titles, state, card, openMissing);
+      if (!section.parentNode) content.append(section);
+    }
+    // Playback and layout redraws keep the same group. A new library snapshot
+    // needs another ownership check, with the old row available while it runs.
+    if (previous?.group === group && previous.results) return paint(previous.results);
+    if (previous?.results?.length) paint(previous.results);
+    else content.append(section);
+    load(group.id, state.controller.signal).then(({results}) => {
+      if (active === state && JSON.stringify(results) !== JSON.stringify(state.results)) paint(results);
+    }, () => { if (!state.results) section.remove(); });
+  };
 }
 
 export function showHeart(button, library, id) {
@@ -348,7 +413,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
   };
 }
 
-export function decorateDetails(content, group, library, progress, groups, card, watched) {
+export function decorateDetails(content, group, library, progress, watched) {
   content.querySelector('.detail-copy h2').toggleAttribute('data-long', group.title.length > 26);
   if (group.kind === 'series' && group.collection === group.title) content.querySelector('.detail-copy .eyebrow').hidden = true;
   const actions = content.querySelector('.actions');
@@ -406,10 +471,5 @@ export function decorateDetails(content, group, library, progress, groups, card,
       options.querySelector('summary').textContent = 'Versions & options';
     }
     options.querySelector('summary').after(versions);
-  }
-  const related = relatedTitles(group, groups, library.customCollections);
-  if (related.length) {
-    const count = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10);
-    content.insertAdjacentHTML('beforeend', `<section class="related"><h2>More Like This</h2><div class="poster-row">${related.slice(0,count).map(g=>card(g,false,true)).join('')}</div></section>`);
   }
 }

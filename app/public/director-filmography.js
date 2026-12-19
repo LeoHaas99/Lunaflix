@@ -40,6 +40,11 @@ function waitForBatch(ms,signal){
 }
 
 // Keep temporary TMDB results separate from playable groups and playback history.
+export function missingTitle(art,kind,director){
+ const id=(kind==='series'?'tmdb-missing:tv:':'tmdb-missing:')+art.tmdbId;
+ return {id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind,missing:true,directors:kind==='movie'&&director?[director]:[],art};
+}
+
 export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch){
  let active=null,lastLibrary=null,lastTV=false,signature='';
  function footprint(library,includeTV){
@@ -77,8 +82,8 @@ export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch)
     signal.throwIfAborted();
     received(state.shelf,result);
     for(const [kind,credits] of [['movie',result.movies],['series',result.shows||[]]])for(const art of credits){
-     const id=(kind==='series'?'tmdb-missing:tv:':'tmdb-missing:')+art.tmdbId;
-     byId.set(id,{id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind,missing:true,directors:kind==='movie'&&result.director?[result.director]:[],art});artwork[id]=art;
+     const title=missingTitle(art,kind,result.director);
+     byId.set(title.id,title);artwork[title.id]=art;
     }
     unverified+=result.unverified||0;stale||=!!result.stale;
     for(const name of result.unavailableSources||[])unavailable.add(name);

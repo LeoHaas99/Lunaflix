@@ -94,6 +94,8 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       const first = original.find(f=>f.path === plain), second = original.find(f=>f.path === extended);
       assert.ok(first && second);
       assert.equal(first.groupId,second.groupId);
+      assert.equal((await post('tmdb/recommendations',{tmdbId:1})).status,404);
+      assert.deepEqual(await (await post('tmdb/recommendations',{groupId:first.groupId})).json(),{results:[]});
       const collection = await post('collections/save',{name:'Edition fixture',members:[first.groupId]});
       assert.equal(collection.status,200);
       const labels = [{id:first.id,label:'Original HD transfer'}, {id:second.id,label:'Remastered HD transfer'}];

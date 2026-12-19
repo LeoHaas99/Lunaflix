@@ -16,6 +16,7 @@ import http from 'node:http';
 import {startPhoneServer} from './phone.mjs';
 import {episodePreviews} from './phone-media.mjs';
 import {episodeGuide} from './episode-guide.mjs';
+import {recommendations} from './recommendations.mjs';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
@@ -83,6 +84,7 @@ function saveFavorite(profile,change){
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const readEpisodes=episodeGuide(art,get,put);
+const readRecommendations=recommendations(art,get,put);
 const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
 const directorReview=new DirectorReview(get,put,art);
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
@@ -509,6 +511,11 @@ const server=http.createServer(async(req,res)=>{
     const suggestion=await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors,source?path.relative(source.root,source.path):undefined);
     if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
     return json(res,200,suggestion);
+   }
+   if(url.pathname==='/api/tmdb/recommendations'){
+    const file=items.find(f=>f.groupId===arg?.groupId);
+    if(!file)return json(res,404,{error:'Title not found in your library.'});
+    return json(res,200,{results:await readRecommendations(file)});
    }
    if(url.pathname==='/api/tmdb/search')return json(res,200,{results:await art.search(arg.groupId,arg.query)});
    if(url.pathname==='/api/tmdb/select'){

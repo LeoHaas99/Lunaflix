@@ -236,6 +236,15 @@ function seasonArrows(el,key){
  const action=el.matches('.episode-watched')?'.episode-watched':el.matches('.episode-reset')?'.episode-reset':el.matches('.episode-info')?'.episode-info':'.play';
  return focus(target.querySelector(action)||target.querySelector('.play'));
 }
+function stepAlongRow(el,row,left,change){
+ const cell=el.closest('.media-cell')||el;
+ const next=left?cell.previousElementSibling:cell.nextElementSibling;
+ if(next)return focus(tileOf(next));
+ if(!visible(change))return false;
+ change.click();
+ const list=cards(row);
+ return focus(left?list.at(-1):list[0],false);
+}
 function cinemaHome(el,key){
  const left=key==='ArrowLeft',up=key==='ArrowUp',horizontal=left||key==='ArrowRight';
  const recent=el.closest('#recentShelf'),line=el.closest('.topbar,.feature-actions,#featurePicks,.section-head');
@@ -245,15 +254,8 @@ function cinemaHome(el,key){
  const kind=$('#continueKind [aria-pressed=true]');
  if(row){
   if(horizontal){
-   const cell=el.closest('.media-cell')||el;
-   const next=left?cell.previousElementSibling:cell.nextElementSibling;
-   if(next)return focus(tileOf(next));
    const change=$(recent?(left?'#recentPrev':'#recentNext'):(left?'#continuePrev':'#continueNext'));
-   if(visible(change)){
-    change.click();
-    const list=cards(row);
-    focus(left?list.at(-1):list[0],false);
-   }else if(left)enterRail(el);
+   if(!stepAlongRow(el,row,left,change)&&left)enterRail(el);
   }else if(up){
    if(recent)focus(nearest(el,cards(),key)||selected||kind);
    else focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
@@ -313,6 +315,12 @@ function arrows(key){
  if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
  if(cinema()&&dialog?.id==='filterDialog'&&dialog.contains(el)){filterArrows(dialog,el,key);return true;}
  if(cinema()&&dialog?.id==='settingsDialog'&&dialog.contains(el)){settingsArrows(dialog,el,key);return true;}
+ const related=dialog?.id==='details'&&el.matches('.card')&&el.closest('.related');
+ if(related&&(key==='ArrowLeft'||key==='ArrowRight')){
+  const left=key==='ArrowLeft',buttons=related.querySelector('.page-arrows');
+  stepAlongRow(el,related,left,left?buttons.firstElementChild:buttons.lastElementChild);
+  return true;
+ }
  if(dialog){if(!dialog.contains(el))focus(destination(dialog));else if(dialog.id!=='details'||!seasonArrows(el,key))focus(nearest(el,all(dialog),key));return true;}
  if(el.closest('aside')){
   const row=el.closest('.favorite-row');

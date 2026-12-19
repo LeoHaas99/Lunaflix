@@ -19,7 +19,7 @@ import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseD
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
-import {buildPages,showPage,cinematic,connectCinema,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
+import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
 
 watchUpdates();
 const appearance=createAppearance(post);
@@ -95,7 +95,7 @@ function poster(g,showMissingLabel=false,hidden=false,overlay='',wide=false){
 function filmMeter(p){
  return p?.duration&&!p.nextUp?`<progress class="film-progress" value="${p.position}" max="${p.duration}" aria-label="Playback progress"></progress>`:'';
 }
-function cinemaCard(g,direct=false,related=false){
+function cinemaCard(g,direct=false){
  const p=progressFor(g),caption=p?resumeCaption(g,p):'';
  const play=direct&&p&&library.online?.[g.kind]?` data-play-file="${esc(p.file.id)}"`:'';
  const action=play?(p.nextUp?'Play next episode of':'Resume'):'Open';
@@ -103,7 +103,18 @@ function cinemaCard(g,direct=false,related=false){
  const name=direct?`<span class="resume-copy" aria-hidden="true"><strong${g.title.length>24?' data-long':''}>${esc(g.title)}</strong>
    <span>${play?'<svg class="icon"><use href="/icons.svg#play"></use></svg>':''}${esc(caption)}</span></span>`
    :`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
- return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,filmMeter(p)+name,direct||related)}</button>`;
+ return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,filmMeter(p)+name,direct)}</button>`;
+}
+function recommendationCard(g,art){
+ const p=g.missing?null:progressFor(g),date=dateLabel(g,art),score=art.score!=null?art.score+'%':'';
+ const status=g.missing?'not in library':watched(g)?'watched':'';
+ const label=['Open '+g.title,status,p&&resumeCaption(g,p),date,score&&'TMDB '+score].filter(Boolean).join(', ');
+ const overlay=(date?`<span class="release-date">${esc(date)}</span>`:'')+filmMeter(p);
+ const cover=library.artwork?.[g.id]?.backdrop?g:{...g,art};
+ return `<button class="card film-tile${g.missing?' missing-title':''}" data-id="${esc(g.id)}" aria-label="${esc(label)}">
+  ${poster(cover,true,false,overlay,true)}
+  <span class="film-caption"><strong>${esc(g.title)}</strong>${score?`<small title="TMDB user score">${esc(score)}</small>`:''}</span>
+ </button>`;
 }
 function catalogueCard(g,runtime=''){
  const year=yearLabel(g,g.art||library.artwork?.[g.id]);
@@ -202,6 +213,7 @@ const collectionFilms=createFilmography((id,options,signal)=>post('collections/f
 const seasonCache=new Map();
 const seasonDates=createSeasonLoader((id,tmdbIds,signal)=>post('collections/seasons',{id,tmdbIds},signal),render,Date.now,seasonCache);
 const updateShowSeasons=connectSeriesDetailSeasons($('#details'),(tmdbIds,signal)=>post('series/seasons',{tmdbIds},signal),seasonCache);
+const updateRecommendations=connectRecommendations($('#details'),(groupId,signal)=>post('tmdb/recommendations',{groupId},signal),recommendationCard,g=>showMissingDetails(g,true));
 let seasonCards=new Map();
 const hiddenKey=g=>(g.kind==='series'?'tv:':'movie:')+g.art.tmdbId;
 const pendingHidden=new Set();
@@ -639,22 +651,21 @@ function addDirectorActions(container,g,names=g.directors){
   else {button.className='director-link';button.title='Go to director';}
   button.onclick=()=>{
    if(menu)closeCardMenu();
-   else container.closest('dialog').close();
+   else {
+    container.closest('dialog').close();
+    if($('#details').open)$('#details').close();
+   }
    navigateTo('movie',{type:'director',name:shelf});
   };
   container.append(button);
  }
 }
-function detail(id,wholeShow=false){
- const card=seasonCards.get(id);
- const missing=card?.missing?card:filmography.title(id)||collectionFilms.title(id);
- if(missing){
-  const g=missing,dialog=$('#missingMovieDialog'),show=g.kind==='series',lookup=!show&&collectionFilms.title(id)===g;
+function showMissingDetails(g,loadDirectors,target){
+  const dialog=$('#missingMovieDialog'),show=g.kind==='series',lookup=!show&&loadDirectors;
   const names=lookup?creditData.known(g.art.tmdbId):g.directors;
   const heading=g.seriesId?'TV show · '+seasonName(g.season):show?'TV show':names?.length?names.join(' · '):lookup?(names?'Director unavailable':'Loading director…'):'';
   const date=dateLabel(g,g.art),searchTitle=g.seriesId?g.title+' S'+String(g.season).padStart(2,'0'):g.title,searchYear=g.seriesId?'':g.year;
   $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div id="missingMovieDirectors" class="eyebrow">${esc(heading)}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([show&&date?'First aired '+date:date,'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"><a class="primary film-search" href="${esc(filmSearchURL(searchTitle,searchYear))}" target="_blank" rel="noopener noreferrer" title="Opens in Brave" aria-label="Search The Pirate Bay for ${esc([searchTitle,searchYear].filter(Boolean).join(' '))} in Brave">Search The Pirate Bay</a></div></div></div>`;
-  const target=missingTarget(g);
   if(target){
    const button=document.createElement('button');button.className='secondary';button.textContent=(target.hidden?'Unhide':'Hide')+(g.missingFromOwned?' missing seasons':g.seriesId?' show':'');
    button.onclick=()=>toggleHidden(target,button);
@@ -675,8 +686,11 @@ function detail(id,wholeShow=false){
     addDirectorActions(label,g,people);
    });
   }
-  return;
- }
+}
+function detail(id,wholeShow=false){
+ const card=seasonCards.get(id);
+ const missing=card?.missing?card:filmography.title(id)||collectionFilms.title(id);
+ if(missing)return showMissingDetails(missing,collectionFilms.title(id)===missing,missingTarget(missing));
  id=card?.seriesId||id;
  const g=groups.find(g=>g.id===id);if(!g)return;
  const dialog=$('#details'),content=$('#detailContent'),same=dialog.open&&content.dataset.group===id&&content.dataset.viewer===library.profile.id;
@@ -706,7 +720,9 @@ function detail(id,wholeShow=false){
   content.innerHTML=`<div class="detail-top">${poster(season)}<div class="detail-copy"><div class="eyebrow">${esc(seasonName(season.season))}</div><h2>${esc(g.title)}</h2><p class="muted">${esc([date?'First aired '+date:'',countLabel(files.length,'episode'),!library.online.series?'Drive disconnected':''].filter(Boolean).join(' · '))}</p><div class="actions"><button class="primary play" data-id="${esc(play.id)}">▶ ${p?.inProgress?'Continue':p?.nextUp?'Play next episode':'Play first episode'}</button>${nextButton}<button id="viewWholeSeries" class="secondary">View full show</button></div></div></div>${rows}`;
  }else $('#detailContent').innerHTML=`${library.artwork?.[g.id]?.backdrop?`<img class="detail-backdrop" src="${esc(library.artwork[g.id].backdrop)}" alt="">`:''}<div class="detail-top">${poster(g)}<div class="detail-copy"><div class="eyebrow">${esc(g.kind==='movie'?g.directors.join(' · '):g.collection)}</div><h2>${esc(g.title)}</h2><p class="muted">${detailDate(g)}${g.kind==='movie'?g.files.length+' available version'+(g.files.length>1?'s':''):g.files.length+' episodes'} ${library.online[g.kind]?'':'· Drive disconnected'}</p><div class="actions">${p?`<button class="primary play" data-id="${p.file.id}">▶ ${p.nextUp?'Play next episode':'Continue'}</button>`:`<button class="primary play" data-id="${firstFile.id}">▶ ${g.kind==='series'?'Play first episode':'Play movie'}</button>`}<button id="toggleWatched" class="secondary">${watched(g)?'✓ Watched':'Mark watched'}</button></div><details class="title-options"${openOptions?' open':''}><summary id="titleMoreOptions">More options</summary><div>${progressFor(g)&&!progressFor(g).nextUp?`<button class="secondary" id="resetProgress">${g.kind==='series'?'Reset this episode’s position':'Reset playback position'}</button>`:''}${g.kind==='movie'?'<button class="secondary" id="moveMovie">Move to folder</button><button class="secondary" id="editDirectors">Edit directors</button>':''}<button class="secondary" id="titleCollection">Add to collection</button>${letterboxdLink(g)}<button id="fixMatch" class="secondary">Fix cover match</button></div></details><p class="muted">${esc(library.artwork?.[g.id]?.overview || '')}</p></div></div>${rows}`;
  content.dataset.kind=g.kind;
- if(cinematic()&&!selection)decorateDetails(content,g,library,p,groups,cinemaCard,watched(g));
+ const cinemaDetails=cinematic()&&!selection;
+ if(cinemaDetails)decorateDetails(content,g,library,p,watched(g));
+ updateRecommendations(content,cinemaDetails?g:null,library,groups);
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
  if(episode&&cinematic()&&seasonChoices.get('selected')!=='all')dialog.scrollTop=0;

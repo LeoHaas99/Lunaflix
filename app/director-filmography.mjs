@@ -45,7 +45,7 @@ export function matchSeriesLibrary(credits,files,artwork={}){
  return matchLibraryCredits(credits,files,artwork,{},'series');
 }
 function matchLibraryCredits(credits,files,artwork,records,kind){
- const ids=new Set(credits.map(f=>f.tmdbId)),aliases=new Map(),owned=new Set(),groups=new Set(),seen=new Set();
+ const ids=new Set(credits.map(f=>f.tmdbId)),aliases=new Map(),byTmdbId=new Map(),groups=new Set(),seen=new Set();
  for(const film of credits){
   if(!film.releaseDate)continue;
   for(const t of [film.title,film.originalTitle].filter(Boolean)){
@@ -61,14 +61,19 @@ function matchLibraryCredits(credits,files,artwork,records,kind){
   if(tv&&art?.media&&art.media!=='tv')continue;
   const folderYear=tv?f.relative?.split(/[\\/]/)[0]?.match(/\((\d{4})\)/)?.[1]:null;
   const year=tv?(validReleaseDate(art?.releaseDate)?.slice(0,4)||folderYear||f.year):f.year;
-  let id=tv?(Number.isSafeInteger(art?.tmdbId)&&art.tmdbId>0?art.tmdbId:null):matchedId(art,records[f.groupId]);
+  const match=tv?(Number.isSafeInteger(art?.tmdbId)&&art.tmdbId>0?art.tmdbId:null):matchedId(art,records[f.groupId]);
+  let id=match;
   if(!id&&/^\d{4}$/.test(year)&&f.title){
    const matches=new Set(fileTitleKeys(f).map(k=>aliases.get(year+'|'+k)).filter(Boolean));
    if(matches.size===1)id=[...matches][0];
   }
-  if(ids.has(id)){owned.add(id);groups.add(f.groupId);}
+  if(ids.has(id)){
+   groups.add(f.groupId);
+   // A single recommendation opens the matched group in preference to a filename alias.
+   if(match||!byTmdbId.has(id))byTmdbId.set(id,f.groupId);
+  }
  }
- return {owned:[...groups],missing:credits.filter(f=>!owned.has(f.tmdbId))};
+ return {owned:[...groups],missing:credits.filter(f=>!byTmdbId.has(f.tmdbId)),byTmdbId};
 }
 export function missingFilms(credits,files,artwork,records){return matchFilmLibrary(credits,files,artwork,records).missing;}
 export function localDateKey(time){
