@@ -28,15 +28,15 @@ html[data-look=cinema] {
     .muted,small {font-size:.92em;line-height:1.46;color:var(--hint);overflow-wrap:anywhere}
     :is(.muted,small,[role=status]):empty {display:none}
     .actions {align-items:center;gap:.6em;margin:1.15em 0}
-    .close {
+    .close,#exitProfiles {
       width:calc(var(--ui) * 2.25);height:calc(var(--ui) * 2.25);display:grid;place-items:center;
       border-radius:var(--action-corner);padding:0;color:var(--key);font-size:0;
     }
-    .close::before {
+    .close::before,#exitProfiles::before {
       content:"";display:block;position:absolute;width:50%;height:50%;background:currentColor;
       mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 5 14 14M19 5 5 19' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat;
     }
-    .close:hover {background:var(--hover)}
+    .close:hover,#exitProfiles:hover {background:var(--hover)}
   }
   :is(#settingsDialog,.cinema-panel,#toolsDialog,#watchedPrompt,#missingMovieDialog) {
     font:400 var(--ui)/1.4 "Segoe UI Variable Text","Segoe UI",sans-serif;
@@ -345,16 +345,104 @@ html[data-look=cinema] {
     .eyebrow {letter-spacing:0;font-size:1em;color:var(--mark);margin:0 0 .6em}
     .close {top:var(--ui);right:var(--ui)}
   }
+  /* Keep the portraits centered independently of the brand and exit button. */
   #profilesDialog {
-    --key:var(--base-text);--surface:var(--bg);
-    --text:var(--base-text);
-    h2 {font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;font-weight:670}
-    .profiles-brand span {font-family:"Segoe UI",sans-serif;font-weight:900;text-transform:uppercase;letter-spacing:.03em;font-size:clamp(19px,1.45vw,44px)}
-    :is(#exitProfiles,.photo-btn,.profile-manage,#viewerName,.avatar-tile) {border-radius:var(--action-corner)}
-    .profile-manage,.photo-btn {background:var(--wash);border:0;font-weight:600;color:var(--key)}
-    .profile-manage:hover,.photo-btn:hover {background:var(--hover)}
-    .editor-title .eyebrow {letter-spacing:.06em;font-size:.94em}
+    --key:var(--base-text);--surface:var(--bg);--text:var(--base-text);
+    --profile-bar:clamp(62px,5.7vw,210px);
+    --portrait:clamp(96px,min(10.9vw,22dvh),414px);
+    --spacing:clamp(16px,2.05vw,78px);
+    --name:clamp(16px,1.29vw,49px);
+    --question:clamp(34px,min(3.62vw,7.45dvh),138px);
+    --quiet:color-mix(in srgb,var(--key) 62%,var(--bg));
+    padding:0 var(--gut);background:var(--bg);color:var(--key);
+    scroll-padding-block:calc(var(--profile-bar) + 1em) 2em;
+    .profiles-top {
+      position:sticky;top:0;z-index:2;height:var(--profile-bar);background:var(--bg);
+      font-size:var(--nav-font);
+    }
+    .profiles-brand {gap:.46em}
+    .profiles-brand img {width:2.4em}
+    .profiles-brand span {font:800 1.32em/1 "Segoe UI",sans-serif;letter-spacing:.02em;text-transform:uppercase}
+    #exitProfiles {position:relative;color:var(--hint);width:calc(var(--nav-font)*2.4);height:calc(var(--nav-font)*2.4)}
+    #exitProfiles:hover {color:var(--key)}
+    .profile-stage,.profile-editor {
+      flex:none;padding:1em 0 calc(var(--profile-bar) + 1em);font-size:var(--ui);
+    }
+    h2 {font:450 var(--question)/1.13 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.025em}
+    .viewer-list {
+      --per-row:6;
+      max-width:calc((var(--portrait) + var(--spacing)) * var(--per-row) - var(--spacing));
+      gap:var(--spacing);margin:clamp(24px,2.65vw,98px) auto clamp(34px,4.4vw,156px);
+    }
+    .profile-stage:has(.viewer-tile:nth-child(7)) {
+      padding-block:.5em 4dvh;
+      .viewer-list {--portrait:clamp(84px,min(10vw,16.5dvh),340px);margin-block:3.5dvh 5dvh}
+      .viewer-list:not(:has(:nth-child(9))) {--per-row:4}
+      .viewer-list:has(:nth-child(9)):not(:has(:nth-child(11))) {--per-row:5}
+    }
+    @media(max-width:745px) {
+      .viewer-list:has(:nth-child(6)) {--per-row:3}
+      .profile-stage {padding-block:.5em 4dvh}
+    }
+    @media(max-width:635px) {
+      .viewer-list {--per-row:3;margin-block:1.4em 2em}
+      .viewer-list:has(:nth-child(4):last-child) {--per-row:2}
+    }
+    .viewer-tile {
+      flex:none;width:var(--portrait);gap:.7em;color:var(--quiet);border-radius:0;
+      font:420 var(--name)/1.24 "Segoe UI Variable Text","Segoe UI",sans-serif;
+    }
+    .viewer-tile:is(:hover,:focus) {outline:none;color:var(--quiet)}
+    .viewer-caption {white-space:normal;text-wrap:balance}
+    #addViewer .viewer-caption {font-size:min(1em,calc(var(--portrait) * .19))}
+    .avatar-tile {border-radius:var(--round)}
+    .avatar-tile[data-face=luna] {background:linear-gradient(145deg,#c9adff,#7951b2)}
+    .avatar-tile[data-face=jaydy] {background:linear-gradient(145deg,#93e5dc,#218c9e)}
+    .avatar-portrait {width:100%;height:100%}
+    .avatar-add {border:0;background:none;color:var(--bg)}
+    .avatar-add .icon {
+      width:54%;height:54%;padding:3%;border-radius:50%;background:var(--quiet);
+      stroke-width:2.4;stroke-linecap:butt;
+    }
+    .avatar-edit-badge {
+      inset:0;width:100%;height:100%;border-radius:0;background:#0007;
+    }
+    .avatar-edit-badge .icon {
+      width:34%;height:34%;border:.1em solid currentColor;border-radius:50%;padding:5.5%;
+    }
+    .viewer-tile .avatar-tile {box-shadow:none;transform:none;transition:none}
+    #addViewer .viewer-caption,#manageViewers,&[data-mode=manage] #profilesHeading {text-transform:capitalize}
+    #manageViewers {
+      padding:.48em 1.54em .54em;border:max(1px,.06vw) solid currentColor;border-radius:0;
+      font:450 var(--cinema-type)/1.25 "Segoe UI",sans-serif;letter-spacing:.085em;
+      background:transparent;color:var(--quiet);
+    }
+    #manageViewers .icon,.editor-title .eyebrow {display:none}
+    #manageViewers:is(:hover,:focus-visible) {color:var(--key)}
+    &[data-mode=manage] #manageViewers {background:var(--key);color:var(--bg);border-color:var(--key);font-weight:650}
+    &[data-mode=manage] #manageViewers:hover {background:var(--accent);color:var(--on-accent);border-color:transparent}
+    .editor-title h2 {font-size:calc(.88 * var(--question));font-weight:550}
+    .avatar-choice {border-radius:var(--round)}
+    .photo-btn,#viewerName {border-radius:var(--action-corner)}
+    .photo-btn {background:var(--wash);border:0;font-weight:600;color:var(--key)}
+    .photo-btn:hover {background:var(--hover)}
     .editor-actions {flex-wrap:wrap}
+    #viewerConfirm {background:#b12626;color:white}
+    #viewerConfirm:hover {background:#921616}
+  }
+  &[data-screen=tv] #profilesDialog {
+    --portrait:clamp(104px,min(12.1vw,23.5dvh),465px);
+    --question:clamp(36px,min(4vw,8.1dvh),158px);
+    --name:calc(var(--cinema-type) * 1.1);
+  }
+  /* Only the portrait gets the focus frame, never a second ring around the name. */
+  &[data-remote=on] #profilesDialog .viewer-tile:focus,
+  &:not([data-remote]) #profilesDialog .viewer-tile:hover,
+  &:not([data-remote]) #profilesDialog:not(:has(button:hover)) .viewer-tile:focus-visible {
+    color:var(--key);
+    .avatar-tile {box-shadow:0 0 0 max(3px,.22vw) var(--key)}
+    .avatar-add {background:var(--key)}
+    .avatar-add .icon {background:var(--bg);color:var(--key)}
   }
 }
 @supports (appearance:base-select) {
@@ -378,11 +466,17 @@ html[data-look=cinema] {
 }
 @media(prefers-reduced-motion:no-preference) {
   html[data-look=cinema] {
+    #profilesDialog[open] :is(.profile-stage,.profile-editor) {animation:show-profiles .28s cubic-bezier(.2,.8,.3,1)}
+    #profilesDialog .viewer-tile {transition:color .16s}
+    #profilesDialog .viewer-tile .avatar-tile {transition:box-shadow .16s,transform .18s ease-out,background-color .16s}
+    &[data-remote=on] #profilesDialog .viewer-tile:focus .avatar-tile,
+    &:not([data-remote]) #profilesDialog .viewer-tile:hover .avatar-tile {transform:scale(1.04)}
     dialog.cinema-panel[open] {animation:show-editor .23s cubic-bezier(.22,.8,.3,1)}
     #settingsDialog[open] .settings-page.current {animation:show-page .2s ease-out}
     #toolsDialog[open] {animation:show-page .16s ease-out}
   }
   @keyframes show-editor {from {translate:2.2em 0;opacity:0}}
+  @keyframes show-profiles {from {transform:scale(.965);opacity:0}}
   @keyframes show-page {from {translate:0 .38em;opacity:0}}
 }
 @media(max-width:1240px) {

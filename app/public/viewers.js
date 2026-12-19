@@ -43,7 +43,11 @@ export async function thumbnail(file){
 export function connectViewers(post){
  const dialog=$('#profilesDialog'),chooser=$('#viewerChooser'),form=$('#viewerForm'),input=$('#viewerName'),fileInput=$('#avatarFile');
  let mode='choose',returnMode='choose',editing=null,draft,original,saving=false,generation=0,loadingPhoto=false;
- const focus=(el)=>el?.focus({preventScroll:true});
+ function focus(el){
+  if(!el)return;
+  el.focus({preventScroll:true});
+  if(document.documentElement?.dataset.look==='cinema')el.scrollIntoView({block:'nearest',behavior:'instant'});
+ }
  function slot(label,attr,val,art){
   const b=document.createElement('button');b.type='button';b.className='viewer-tile';b.dataset[attr]=val;
   const cap=document.createElement('span');cap.className='viewer-caption';cap.textContent=label;
@@ -115,7 +119,18 @@ export function connectViewers(post){
  const cancelEdit=()=>$('#viewerWarning').hidden?grid(returnMode,editing?.id||selected):confirmDelete(false);
  $('#viewerCancel').onclick=()=>{if(!saving)cancelEdit();};
  $('#exitProfiles').onclick=()=>{if(!saving)dialog.close();};
- dialog.addEventListener('cancel',e=>{if(saving){e.preventDefault();return;}if(mode==='edit'){e.preventDefault();cancelEdit();}else if(mode==='manage'){e.preventDefault();grid();}});
+ function back(e){
+  if(!saving&&mode==='choose')return;
+  e.preventDefault();
+  if(saving)return;
+  if(mode==='edit')cancelEdit();else grid();
+ }
+ dialog.addEventListener('cancel',back);
+ // A second native cancel can be non-cancelable. Handle Escape inside the
+ // editor and manager before the browser dismisses the whole picker.
+ dialog.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing)back(e);
+ });
  dialog.addEventListener('close',()=>{generation++;loadingPhoto=false;});
  form.onsubmit=async e=>{
   e.preventDefault();if(saving||loadingPhoto||!$('#viewerWarning').hidden)return;

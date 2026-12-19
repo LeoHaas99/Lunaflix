@@ -396,10 +396,13 @@ export function connectTV(redraw){
  }
  document.addEventListener('click',e=>{if(e.target.closest('nav [data-view]'))resetCataloguePosition();},true);
  document.addEventListener('pointerdown',e=>{delete root.dataset.remote;if(e.target.matches('input,textarea,[contenteditable=true]'))editor=e.target;if(e.target.matches('select'))nativeSelect=e.target;},true);
+ $('#profilesDialog').addEventListener('pointermove',e=>{
+  if(cinema()&&(e.movementX||e.movementY))delete root.dataset.remote;
+ });
  document.addEventListener('input',e=>{if(e.target.matches('input,textarea'))editor=e.target;},true);
  document.addEventListener('change',e=>{if(nativeSelect===e.target)nativeSelect=null;},true);
  document.addEventListener('keydown',e=>{
-  if(e.key==='Tab'&&cinema()&&tv())root.dataset.remote='on';
+  if(e.key==='Tab'&&cinema()&&(tv()||$('#profilesDialog').open))root.dataset.remote='on';
   if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||e.defaultPrevented)return;
   const el=e.target;
   if(!el.matches)return;
