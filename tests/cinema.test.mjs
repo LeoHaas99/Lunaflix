@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureMetadata,formatBadges,homeTitles,posterInfo,relatedTitles,remaining,showPage} from '../app/public/cinema.js';
+import {featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,relatedTitles,remaining,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -50,12 +50,34 @@ test('Cinema director panels and collection mosaics use distinct film stills wit
  assert.match(mixed,/src="two.jpg"/);
  assert.equal(mixed.match(/src="pick/g).length,1);
 });
-test('Poster previews and screen readers keep the full movie and series metadata',()=>{
+test('Poster accessible names keep the full movie and series metadata',()=>{
  assert.equal(posterInfo({...movie,directors:['One','Two','Three']},2008,'85 min'),'2008 · 85 min · One · Two · Three');
  assert.equal(posterInfo({...movie,files:movie.files.slice(0,1)},2008),'2008 · 1h 25m · A. Director');
  assert.equal(posterInfo({...movie,files:[{duration:7200},{duration:6600}]},2008),'2008 · 1h 50m – 2h · A. Director');
  assert.equal(posterInfo(show,2001),'2001 · 1 season · 1 episode');
  assert.equal(posterInfo({...show,seriesId:'show',season:0},2001),'2001 · Specials · 1 episode');
+});
+test('A preview shows up to two director names and summarizes longer credits without changing them',()=>{
+ const film={...movie,directors:['A','B','C']};
+ assert.equal(previewInfo(film,2008),'2008 · 1h 25m · 3 directors');
+ assert.equal(posterInfo(film,2008),'2008 · 1h 25m · A · B · C');
+ assert.equal(previewInfo({...film,directors:['A','B']},2008),'2008 · 1h 25m · A, B');
+ assert.equal(featureMetadata(film,{}),'2008  ·  1h 25m  ·  3 directors');
+ assert.equal(previewInfo({...film,files:undefined,missing:true},2008),'2008 · 3 directors · Missing from library');
+ assert.equal(previewInfo(show,2001),'2001 · 1 season · 1 episode');
+});
+test('The preview stays on the right and the poster only moves inward at the last two columns',()=>{
+ for(const columns of [3,7,8,10,11]){
+  const width=161.25,gap=15.75,pitch=width+gap;
+  const grid={width:columns*pitch-gap,right:42+columns*pitch-gap};
+  for(let i=0;i<columns;i++){
+   const poster={width,right:42+i*pitch+width+.1};
+   const shift=previewShift(grid,poster,gap);
+   assert.equal(shift,Math.max(0,i+3-columns));
+   assert.ok(poster.right+(2-shift)*pitch<=grid.right+.5);
+  }
+ }
+ assert.equal(previewShift({width:210,right:215},{width:100,right:105},10),null);
 });
 test('Home searches across all sections by director, year and title',()=>{
  assert.deepEqual(homeTitles(titles,' DIRECTOR '),[movie]);

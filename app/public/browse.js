@@ -1,44 +1,95 @@
 import {yearLabel} from './release-dates.js';
-import {cinematic,decorateFeature,posterInfo} from './cinema.js';
+import {cinematic,decorateFeature,previewInfo,previewShift} from './cinema.js';
 import {movieView,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
-// Cinema previews float beside the selected poster. They never resize the grid.
-function connectPreview(preview){
- const grid=$('#grid'), viewport=$('#catalogueScroll'), enabled=$('#previewOnPause');
+// Attach the preview to its button so the whole expanded area opens the same
+// title. Keeping the grid children unchanged also preserves TV row navigation.
+function connectPreview(){
+ const grid=$('#grid'),viewport=$('#catalogueScroll'),enabled=$('#previewOnPause');
  const key='lunaflix.cinema.preview';
  try{enabled.checked=localStorage.getItem(key)!=='off';}catch{}
- let timer;
- function hide(){clearTimeout(timer);preview.classList.remove('floating');}
+ let timer,active;
+ const cellOf=tile=>tile.closest('.media-cell')||tile;
+ const tileIn=cell=>cell?.matches('.card')?cell:cell?.querySelector('.card');
+ function hide(){
+  clearTimeout(timer);
+  if(!active)return;
+  const {cell,panel}=active;active=null;
+  cell.classList.remove('preview-open');
+  // Reverse the reveal before removing the strip. With reduced motion there
+  // are no transitions and the cleanup runs immediately.
+  Promise.allSettled(panel.getAnimations().map(a=>a.finished)).then(()=>{
+   panel.remove();
+   if(active?.cell!==cell)cell.removeAttribute('data-preview-shift');
+  });
+ }
+ function reveal(tile){
+  const group=titles.get(tile.dataset.id);
+  if(!group||!tile.isConnected||!cinematic()||document.querySelector('dialog[open]')||!$('#cardMenu')?.hidden)return;
+  const cell=cellOf(tile),row=cell.parentElement;
+  const rect=cell.getBoundingClientRect(),bounds=viewport.getBoundingClientRect();
+  if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)return;
+  const shift=previewShift(row.getBoundingClientRect(),rect,parseFloat(getComputedStyle(row).columnGap));
+  if(shift==null)return;
+  const art=group.art||catalogue.artwork?.[group.id]||{};
+  const panel=document.createElement('span');
+  panel.className='preview-strip';
+  panel.setAttribute('aria-hidden','true');
+  panel.innerHTML='<span class="preview-copy"><strong></strong><span class="preview-info"></span><span class="preview-story"></span></span>';
+  panel.querySelector('strong').textContent=group.title;
+  panel.toggleAttribute('data-long',group.title.length>30);
+  panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,art));
+  panel.querySelector('.preview-story').textContent=art.overview||'';
+  if(art.backdrop){
+   const image=new Image();
+   image.alt='';image.draggable=false;
+   image.onerror=()=>image.remove();
+   image.src=art.backdrop;
+   panel.prepend(image);
+  }
+  active={cell,panel};
+  cell.dataset.previewShift=shift;
+  tile.append(panel);
+  // Establish the collapsed position before starting both transitions.
+  panel.getBoundingClientRect();
+  cell.classList.add('preview-open');
+ }
  function schedule(tile,focused){
+  if(active&&tile&&active.cell===cellOf(tile))return;
   hide();
-  if(!tile||!cinematic()||preview.hidden||!enabled.checked)return;
-  timer=setTimeout(()=>{
-   if(!tile.isConnected||preview.hidden||!cinematic()||document.querySelector('dialog[open]')||
-      !$('#cardMenu')?.hidden||currentId!==tile.dataset.id)return;
-   const rect=tile.getBoundingClientRect(),bounds=viewport.getBoundingClientRect(),gap=Math.max(10,innerWidth*.008);
-   if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)return;
-   preview.classList.add('floating');
-   const space=innerWidth-rect.right,w=preview.offsetWidth,h=preview.offsetHeight;
-   if(Math.max(space,rect.left)<w+gap*2){hide();return;}
-   preview.style.setProperty('--preview-left',(space>w+gap*2?rect.right+gap:rect.left-w-gap)+'px');
-   preview.style.setProperty('--preview-top',Math.max(gap,Math.min(innerHeight-h-gap,rect.top+(rect.height-h)/2))+'px');
-  },focused?850:650);
+  if(!cinematic()||!enabled.checked||!tile?.matches('.catalogue-tile,.missing-title')||innerWidth<=680)return;
+  timer=setTimeout(()=>reveal(tile),focused?600:450);
  }
  enabled.onchange=()=>{hide();try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}};
  grid.addEventListener('pointerover',e=>{
-  const tile=e.target.closest('.card');
-  if(e.pointerType!=='touch'&&!tile?.contains(e.relatedTarget))schedule(tile,false);
+  if(e.pointerType==='touch'||document.documentElement.dataset.remote==='on')return;
+  const cell=e.target.closest('.media-cell,.missing-title');
+  if(cell&&!cell.contains(e.relatedTarget))schedule(tileIn(cell),false);
  });
- grid.addEventListener('pointerout',e=>{if(!e.target.closest('.card')?.contains(e.relatedTarget))hide();});
+ // A real mouse move hands control back after TV navigation. A stationary
+ // cursor over a row moving underneath it should not change the selection.
+ grid.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse'&&document.documentElement.dataset.remote==='on')
+   schedule(tileIn(e.target.closest('.media-cell,.missing-title')),false);
+ });
+ grid.addEventListener('pointerout',e=>{
+  if(e.pointerType==='touch'||document.documentElement.dataset.remote==='on')return;
+  const cell=e.target.closest('.media-cell,.missing-title');
+  if(cell&&!cell.contains(e.relatedTarget))hide();
+ });
  grid.addEventListener('focusin',e=>schedule(e.target.closest('.card'),true));
- grid.addEventListener('focusout',hide);
+ grid.addEventListener('focusout',e=>{
+  if(!active?.cell.contains(e.relatedTarget))hide();
+ });
  // Arrow navigation can scroll the grid just after focus moves to a new row.
  viewport.addEventListener('scroll',()=>{
   if(document.documentElement.dataset.remote==='on')schedule(grid.querySelector('.card:focus'),true);
   else hide();
  },{passive:true});
- for(const event of ['keydown','pointerdown','resize','blur'])window.addEventListener(event,hide,true);
+ window.addEventListener('keydown',hide,true);
+ for(const event of ['click','contextmenu','resize','blur'])window.addEventListener(event,hide);
+ return hide;
 }
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
 export function connectBrowse(redraw,post){
@@ -168,7 +219,7 @@ export function connectBrowse(redraw,post){
  $('#letterboxdToggle').onclick=e=>{const b=e.currentTarget,links=$('#letterboxdLinks');links.hidden=!links.hidden;b.setAttribute('aria-expanded',String(!links.hidden));};
  $('.rail .brand').onclick=e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;e.preventDefault();$('nav [data-view="home"]').click();};
  const title=$('#previewTitle'),preview=$('#browsePreview');
- connectPreview(preview);
+ hidePreview=connectPreview();
  new ResizeObserver(([entry])=>{preview.classList.toggle('wrapped-title',entry.contentRect.height>1.5*parseFloat(getComputedStyle(title).lineHeight));}).observe(title);
  return {
   load(profileId,defaults){
@@ -212,19 +263,25 @@ function paintFeature(film,groups,library,progressFor,detail){
 
 // Keep one selection per section. Background library refreshes reuse that selection.
 const picked=new Map();
-let section='',titles=new Map(),catalogue=null,home=null,currentId='';
+let section='',titles=new Map(),catalogue=null,home=null,currentId='',hidePreview;
 function drawPreview(g){
  const art=g.art||catalogue.artwork?.[g.id]||{},img=$('#previewImage');
  $('#previewTitle').textContent=g.title;$('#previewTitle').title=g.title;
  const meta=g.kind==='movie'?(section==='collections'?['Movie',yearLabel(g,art),directorNames(g)]:[yearLabel(g,art),directorNames(g)||'Film']):(g.missing?['TV show',yearLabel(g,art)]:['Series',g.files.length+' episodes']);
  if(g.seriesId){meta.length=0;meta.push(g.season==='other'?'Other episodes':g.season===0?'Specials':'Season '+g.season,yearLabel(g,art));if(!g.missing)meta.push(g.files.length+' episode'+(g.files.length===1?'':'s'));}
  if(g.missing)meta.push('Missing from library');
- $('#previewMeta').textContent=cinematic()&&!g.missing?posterInfo(g,yearLabel(g,art)):meta.filter(Boolean).join(' · ');
+ $('#previewMeta').textContent=meta.filter(Boolean).join(' · ');
  $('#previewBlurb').textContent=art.overview||'';
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
 }
 export function refreshPreviewDirectors(id){
- if(section==='collections'&&currentId===id&&titles.get(id)?.missing)drawPreview(titles.get(id));
+ if(section!=='collections'||currentId!==id||!titles.get(id)?.missing)return;
+ const group=titles.get(id);
+ if(!cinematic())drawPreview(group);
+ else{
+  const info=$('#grid .card[data-id="'+CSS.escape(id)+'"] .preview-info');
+  if(info)info.textContent=previewInfo(group,yearLabel(group,group.art));
+ }
 }
 function select(id,force=false){
  const g=titles.get(id);
@@ -238,12 +295,12 @@ function select(id,force=false){
    $('#grid .card[data-id="'+CSS.escape(id)+'"]')?.classList.add('featured');
   }
  }
- else drawPreview(g);
+ else if(!cinematic())drawPreview(g);
 }
 export function renderBanners(view,list,groups,library,progressFor,detail,showTitles,row){
- $('#browsePreview').classList.remove('floating');
+ hidePreview?.();
  section=view;catalogue=library;currentId='';titles=new Map(list.map(g=>[g.id,g]));
- $('#browsePreview').hidden=view==='home'||!showTitles||!list.length;
+ $('#browsePreview').hidden=cinematic()||view==='home'||!showTitles||!list.length;
  if(view==='home'){
   home={groups,progressFor,detail};
   $('#featurePicks').replaceChildren();

@@ -551,9 +551,16 @@ html[data-look=cinema] {
   #grid .catalogue-tile,#grid .missing-title {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
   #grid .catalogue-tile .poster,#grid .missing-title .poster {border:none;border-radius:var(--round);box-shadow:none;aspect-ratio:2/3}
   #grid .missing-title :is(h3,p) {display:none}
-  #grid .catalogue-tile .poster :is(.watched-eye,.tick),#grid .missing-title .availability {inset:.62em auto auto .62em;font-size:var(--meta)}
+  #grid .missing-title .availability {inset:.62em auto auto .62em;font-size:var(--meta)}
+  .card .poster :is(.watched-eye,.tick) {
+    display:grid;place-items:center;inset:.55em auto auto .55em;pointer-events:none;
+    width:1.48em;height:1.48em;font-size:var(--meta);padding:0;border:none;border-radius:50%;
+    color:white;background:#0003;box-shadow:none;filter:drop-shadow(0 1px 1px #0009);
+    opacity:.48;transition:opacity .18s,background .18s;
+  }
+  .card:is(:hover,:focus-visible) .poster :is(.watched-eye,.tick) {opacity:.94;background:#090d15ad}
   .catalogue-tile .poster img,.scene-card .shelf-frame img {transition:transform .27s ease}
-  :is(.catalogue-tile,.scene-card):is(:hover,:focus-visible) img {transform:scale(1.04)}
+  .catalogue-tile:is(:hover,:focus-visible) .poster img,.scene-card:is(:hover,:focus-visible) img {transform:scale(1.04)}
   #catalogueScroll :is(.card,.scene-card):focus {outline:none}
   #catalogueScroll :is(.card,.scene-card):focus-visible,
   &[data-remote=on] #catalogueScroll :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
@@ -599,17 +606,62 @@ html[data-look=cinema] {
   .scene-card .name-prefix {
     display:block;font-size:.49em;font-weight:650;letter-spacing:.15em;line-height:1.23;
   }
-  #browsePreview {display:none}
-  #browsePreview.floating {
-    position:fixed;inset:var(--preview-top) auto auto var(--preview-left);display:flex;flex-direction:column-reverse;
-    width:clamp(280px,19vw,620px);height:auto;max-height:90vh;padding:0;margin:0;
-    border:1px solid var(--line);box-shadow:0 12px 52px #000a;pointer-events:none;z-index:8;
+  /* The poster and the reveal move together. Clipping here keeps the closed
+     part of a strip at the right edge out of the scrollable area. */
+  main:not([data-section=home]) #gridViewport {overflow:clip;overflow-clip-margin:5px}
+  [data-preview-shift] {
+    --slide:0;--reach:calc(200% + 2 * var(--gap));
+    --motion:230ms cubic-bezier(.4,0,.35,1);
+    z-index:4;translate:0;transition:translate var(--motion);
   }
-  #browsePreview.floating img {position:static;width:100%;aspect-ratio:2.35;height:auto;mask:none}
-  #browsePreview.floating>div {width:100%;padding:1em;font-size:var(--ui);gap:.45em}
-  #browsePreview.floating #previewTitle {font:650 1.22em/1.24 "Segoe UI",sans-serif;order:-1;display:block;overflow:visible}
-  #browsePreview.floating #previewMeta {white-space:normal;overflow-wrap:anywhere}
-  #browsePreview.floating #previewBlurb {font-size:.94em;line-height:1.42;-webkit-line-clamp:5}
+  [data-preview-shift="1"] {--slide:-1}
+  [data-preview-shift="2"] {--slide:-2}
+  [data-preview-shift].preview-open {
+    --motion:360ms cubic-bezier(.2,.73,.23,1);
+    translate:calc(var(--slide) * (100% + var(--gap)));
+  }
+  #grid [data-preview-shift] .poster {border-radius:var(--round) 0 0 var(--round)}
+  .preview-strip {
+    position:absolute;top:0;left:100%;width:var(--reach);height:100%;overflow:hidden;
+    border-radius:0 var(--round) var(--round) 0;isolation:isolate;container-type:inline-size;
+    display:flex;flex-direction:column;justify-content:flex-end;text-align:left;
+    background:linear-gradient(130deg,var(--overlay-panel),var(--shadow));color:white;
+    clip-path:inset(0 100% 0 0);transition:clip-path var(--motion);pointer-events:none;
+  }
+  .preview-open .preview-strip {clip-path:inset(0);pointer-events:auto}
+  .preview-strip img,.preview-strip::before {
+    position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 33%;z-index:-1;
+  }
+  .preview-strip img {z-index:-2;transform:scale(1.08);transition:transform .7s cubic-bezier(.18,.74,.32,1)}
+  .preview-open .preview-strip img {transform:none}
+  .preview-strip::before {
+    content:"";background:linear-gradient(0deg,#04060bf7 1%,#04060bd9 31%,#04060b44 68%,transparent 90%),
+      linear-gradient(90deg,#03060c5e,transparent 72%);
+  }
+  .preview-copy {
+    display:flex;flex-direction:column;gap:.46em;padding:5cqw;overflow-wrap:anywhere;
+    font:400 max(12px,4cqw)/1.34 "Segoe UI",sans-serif;text-shadow:0 1px 4px #0007;
+    opacity:0;transform:translateY(.58em);transition:opacity .12s,transform .2s;
+  }
+  .preview-open .preview-copy {opacity:1;transform:none;transition:opacity .22s .11s,transform .29s .09s}
+  .preview-copy strong {font-size:1.65em;line-height:1.08;letter-spacing:-.035em;text-wrap:balance}
+  .preview-strip[data-long] strong {font-size:1.32em}
+  .preview-info {font-weight:600;font-size:.92em;line-height:1.25;color:#f4f5f8}
+  .preview-story {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:#e3e7ef}
+  .preview-strip[data-long] .preview-story { -webkit-line-clamp:2 }
+  .preview-copy :empty {display:none}
+  &[data-screen=tv] .preview-copy {font-size:max(14px,4.42cqw)}
+  &[data-screen=tv][data-tv-text=extra] .preview-copy {font-size:max(16px,4.85cqw)}
+  #catalogueScroll .preview-open:is(:focus-visible,:has(.card:focus-visible)),
+  &[data-remote=on] #catalogueScroll .preview-open:is(:focus,:has(.card:focus)) {
+    & .poster {outline:none}
+    &::after {
+      content:"";position:absolute;inset:0 calc(-1 * var(--reach)) 0 0;pointer-events:none;
+      border-radius:var(--round);outline:2px solid var(--focus-color);outline-offset:2px;
+      transition:opacity .14s .2s;
+      @starting-style {opacity:0}
+    }
+  }
 }
 /* Secondary options sit at the edge of the library; the main grid stays visible. */
 html[data-look=cinema] {
@@ -756,7 +808,6 @@ html[data-look=cinema] {
     .scene-caption strong {font-size:1em}
     .scene-card .scene-caption {padding:.6em}
     #catalogueScroll .scene-card,#catalogueScroll .collection-card.scene-card {aspect-ratio:1.42}
-    #browsePreview.floating {display:none}
   }
   html[data-look=cinema][data-screen=desktop] main>.topbar {min-height:var(--nav-height)!important;padding-inline:var(--gut)!important}
   html[data-look=cinema][data-screen=tv] {

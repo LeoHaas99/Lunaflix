@@ -18,13 +18,18 @@ export function remaining(p) {
   return p.duration ? timeLabel(p.duration - p.position) + ' left' : timeLabel(p.position) + ' in';
 }
 
+// Keep the complete credits in Details and the accessible poster label.
+function previewDirectors(names) {
+  return names?.length > 2 ? names.length + ' directors' : names?.join(', ');
+}
+
 export function featureMetadata(group, art, progress) {
   const show = group.kind === 'series', file = progress?.file || group.files[0];
   const seconds = progress?.duration || file.duration;
   const episode = show && progress ? [file.season != null && 'S' + file.season, file.episode != null && 'E' + file.episode].filter(Boolean).join(' ') : '';
   const count = show && !episode ? group.files.length + (group.files.length === 1 ? ' episode' : ' episodes') : '';
   return [yearLabel(group, art), episode || count, progress ? remaining(progress) : seconds && timeLabel(seconds),
-    show ? file.episodeTitle : group.directors?.join(', ')].filter(Boolean).join('  ·  ');
+    show ? file.episodeTitle : previewDirectors(group.directors)].filter(Boolean).join('  ·  ');
 }
 
 // The format label is per file. Don't promise a format before a version has been chosen.
@@ -45,15 +50,33 @@ function addBadges(container, group, progress) {
   }
 }
 
-export function posterInfo(group, year, runtime = '') {
+export function posterInfo(group, year, runtime = '', directors = group.directors?.join(' · ')) {
   if (group.kind === 'movie') {
     const durations = [movieSeconds(group,'shortest'),movieSeconds(group,'longest')].filter(Boolean).map(timeLabel);
     const range = [...new Set(durations)].join(' – ');
-    return [year, runtime || range, ...group.directors].filter(Boolean).join(' · ');
+    return [year, runtime || range, directors].filter(Boolean).join(' · ');
   }
   const seasons = new Set(group.files.map(f => f.season).filter(s => s != null)).size;
   const count = seasons ? seasons + (seasons === 1 ? ' season' : ' seasons') : 'TV show';
   return [year, group.seriesId ? seasonName(group.season) : count, group.files.length + (group.files.length === 1 ? ' episode' : ' episodes')].filter(Boolean).join(' · ');
+}
+
+export function previewInfo(group, year) {
+  const credits = previewDirectors(group.directors);
+  if (group.missing) {
+    const type = group.seriesId ? seasonName(group.season) : group.kind === 'series' ? 'TV show' : '';
+    return [type, year, credits, 'Missing from library'].filter(Boolean).join(' · ');
+  }
+  return posterInfo(group, year, '', credits);
+}
+
+// Three contiguous slots, including the selected poster. Measure the grid
+// rather than counting siblings so a partly filled final row can use its gaps.
+export function previewShift(grid, poster, gap) {
+  const pitch = poster.width + gap;
+  if (!poster.width || Math.round((grid.width + gap) / pitch) < 3) return null;
+  const right = Math.round((grid.right - poster.right) / pitch);
+  return Math.max(0, Math.min(2, 2 - right));
 }
 
 const recentLimit = 30;
