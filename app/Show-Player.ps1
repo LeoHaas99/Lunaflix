@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole)
+param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,[ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -8,6 +8,12 @@ public static class ReelroomWindow {
  public delegate bool Callback(IntPtr hwnd, IntPtr extra);
  [DllImport("user32.dll")] public static extern bool EnumWindows(Callback cb, IntPtr extra);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string name);
+ public static int Receiver(uint pid,string name) {
+  uint owner;
+  var h=FindWindowEx(new IntPtr(-3),IntPtr.Zero,null,name);
+  return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out owner)!=0 && owner==pid ? h.ToInt32() : 0;
+ }
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
@@ -68,6 +74,20 @@ $arguments = '"' + $Media + '" /play'
 # overrides another viewer's native resume position for a fresh start.
 if ($StartMilliseconds -ge 0) { $arguments += ' /start ' + [Math]::Max([long]1,$StartMilliseconds) }
 if ($Fullscreen) { $arguments += ' /fullscreen' }
+# MPC-BE needs the notification window at launch, even when reusing an instance.
+# A missing or slow overlay must never prevent native playback.
+$overlay=Join-Path $PSScriptRoot 'Lunaflix-Player.exe'
+if ($OverlayTitle -and (Test-Path -LiteralPath $overlay -PathType Leaf)) {
+ try {
+  $channel='Lunaflix.Player.'+[guid]::NewGuid().ToString('N')
+  $hostId=[ReelroomWindow]::Start($overlay,("$channel $OverlayTitle"),$true)
+  for ($wait=0; $wait -lt 60; $wait++) {
+   $receiver=[ReelroomWindow]::Receiver($hostId,$channel)
+   if ($receiver) { $arguments += " /slave $receiver"; break }
+   Start-Sleep -Milliseconds 25
+  }
+ } catch {}
+}
 $startedId=[ReelroomWindow]::Start($Player,$arguments,$false)
 $playerName = [IO.Path]::GetFileNameWithoutExtension($Player)
 for ($attempt=0; $attempt -lt 50; $attempt++) {

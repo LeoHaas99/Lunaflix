@@ -57,6 +57,13 @@ test('a fullscreen library launches fullscreen playback without changing the vie
  await x.service.start(x.other,items[0],{fullscreen:false});await x.close();
  prefer=true;await x.service.start(x.other,items[0]);
  assert.deepEqual(calls.map(([,p,full,seek])=>[p,full,seek]),[[items[0].path,true,1800],[items[0].path,false,0],[items[0].path,true,0]]);
+ assert.equal(calls[0][5],'F');
+});
+test('opting out of the overlay keeps native fullscreen playback and resume',async()=>{
+ const x=fixture();x.point('f',370);await x.service.ready();
+ x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay:false});
+ x.service.launch=async(...args)=>args;
+ assert.deepEqual(await x.service.start(x.first,items[0],{launcher:'tv'}),['MPC',items[0].path,true,370,'tv',null]);
 });
 test('reset only the chosen viewer; reset native history only when its saved value belongs to that viewer',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',1200);await x.close();

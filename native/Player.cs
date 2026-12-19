@@ -1,0 +1,200 @@
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+// The overlay never takes input focus. It is completely hidden between
+// interactions so Windows can present MPC's video normally during playback.
+internal sealed class Player : IDisposable {
+    [StructLayout(LayoutKind.Sequential)] struct Bounds {public int left,top,right,bottom;}
+    [StructLayout(LayoutKind.Sequential)] struct Cursor {public int x,y;}
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo {public int size;public Bounds screen,work;public int flags;}
+    [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
+        public int size,flags;public IntPtr active,focus,capture,menu,move,caret;public Bounds r;
+    }
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Bounds bounds);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h,int flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Cursor cursor);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread,ref GuiInfo info);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int key);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int key,int value);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,int flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,int command);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    delegate bool WindowCallback(IntPtr h,IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint thread,WindowCallback callback,IntPtr l);
+    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h,out uint key,out byte alpha,out int flags);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,int flags);
+
+    readonly MpcSession session;
+    readonly DispatcherTimer timer=new DispatcherTimer();
+    readonly Stopwatch clock=Stopwatch.StartNew();
+    readonly string title;
+    PlayerView view;
+    Window window;
+    IntPtr handle,flybar;
+    Cursor previous;
+    Bounds screen;
+    bool active,paused,fading;
+    long lastActivity,nextPoll,hideAt;
+    int failures;
+
+    Player(string channel,string label) {
+        title=label;
+        session=new MpcSession(channel);
+        timer.Interval=TimeSpan.FromMilliseconds(50);
+        timer.Tick+=Tick;
+        timer.Start();
+    }
+    void CreateWindow() {
+        view=new PlayerView(session,title);
+        view.Activity+=Wake;
+        window=new Window {
+            Title="Lunaflix Player",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
+            AllowsTransparency=true,Background=Brushes.Transparent,ShowActivated=false,
+            ShowInTaskbar=false,Topmost=true,Focusable=false,Width=1,Height=1,
+            Content=new Viewbox{Child=view.Root,Stretch=Stretch.Fill}
+        };
+        handle=new WindowInteropHelper(window).EnsureHandle();
+        ShowWindow(handle,0); // consume the launcher's hidden startup state
+        SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x08000080); // NOACTIVATE | TOOLWINDOW
+        HwndSource.FromHwnd(handle).AddHook(MouseActivation);
+    }
+    IntPtr MouseActivation(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
+        if(msg==0x21){handled=true;return new IntPtr(3);} // WM_MOUSEACTIVATE / MA_NOACTIVATE
+        return IntPtr.Zero;
+    }
+    bool Fullscreen(out Bounds r) {
+        r=new Bounds();
+        var h=session.Target;
+        if(GetForegroundWindow()!=h || !IsWindowEnabled(h) || IsIconic(h))return false;
+        var gui=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
+        if(GetGUIThreadInfo(0,ref gui) && (gui.flags&0x1e)!=0)return false; // menus and modal loops
+        var monitor=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
+        return GetMonitorInfo(MonitorFromWindow(h,0),ref monitor) && GetWindowRect(h,out r) &&
+               r.Equals(monitor.screen) && (GetWindowLong(h,-16)&0xc00000)==0;
+    }
+
+    // MPC-BE also has a separate top-right pop-up controlled by its own
+    // mouse timer. Match only that player-owned flybar, preserving its saved
+    // preference and restoring its opacity on leaving fullscreen.
+    void SuppressFlybar() {
+        uint pid;
+        uint thread=GetWindowThreadProcessId(session.Target,out pid);
+        EnumThreadWindows(thread,delegate(IntPtr h,IntPtr ignored){
+            Bounds r;uint key;byte alpha;int flags;
+            if(GetWindow(h,4)==session.Target && GetLayeredWindowAttributes(h,out key,out alpha,out flags) &&
+               key==0xff00ff && alpha==150 && flags==3 && GetWindowRect(h,out r) &&
+               r.right==screen.right-10 && r.top==screen.top+10 &&
+               r.right-r.left==9*(r.bottom-r.top-10)+10 && SetLayeredWindowAttributes(h,key,0,flags)) {
+                flybar=h;return false;
+            }
+            return true;
+        },IntPtr.Zero);
+    }
+    void RestoreFlybar() {
+        if(flybar!=IntPtr.Zero && GetWindow(flybar,4)==session.Target)
+            SetLayeredWindowAttributes(flybar,0xff00ff,150,3);
+        flybar=IntPtr.Zero;
+    }
+    void Wake() {
+        lastActivity=clock.ElapsedMilliseconds;
+        if(window==null || !active)return;
+        if(!window.IsVisible || fading) {
+            fading=false;
+            double from=window.IsVisible?view.Root.Opacity:0;
+            if(!window.IsVisible) {
+                int width=screen.right-screen.left,height=screen.bottom-screen.top;
+                double scale=Math.Min(height/810.0,width/1100.0);
+                view.Root.Width=width/scale;
+                view.Root.Height=height/scale;
+                view.Update();
+                window.Show();
+                SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,width,height,0x10);
+            }
+            view.Root.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(from,1,TimeSpan.FromMilliseconds(145)));
+        }
+    }
+    void Hide() {
+        fading=false;
+        if(window!=null && window.IsVisible){window.Hide();view.Reset();}
+    }
+    void Fade() {
+        fading=true;
+        hideAt=clock.ElapsedMilliseconds+230;
+        view.Root.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,TimeSpan.FromMilliseconds(230)));
+    }
+
+    void Tick(object sender,EventArgs args) {
+        long now=clock.ElapsedMilliseconds;
+        if(session.Target==IntPtr.Zero && now<15000)return;
+        if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
+        Bounds bounds;
+        if(!session.Loaded || !Fullscreen(out bounds)) {
+            if(active){active=false;Hide();RestoreFlybar();}
+            return;
+        }
+        Cursor pos;
+        // Ignore tiny movements from an air mouse resting on the couch.
+        bool inside=GetCursorPos(out pos) && pos.x>=bounds.left && pos.x<bounds.right &&
+                    pos.y>=bounds.top && pos.y<bounds.bottom;
+        bool moved=inside && (Math.Abs(pos.x-previous.x)>2 || Math.Abs(pos.y-previous.y)>2);
+        if(moved || !inside)previous=pos;
+        bool show=!active || moved || paused!=session.Paused || !bounds.Equals(screen);
+        if(active && !bounds.Equals(screen)){Hide();RestoreFlybar();}
+        paused=session.Paused;
+        screen=bounds;
+        if(!active || (show && !window.IsVisible) || now>=nextPoll) {
+            // When MPC reuses this window for another launch the new /slave
+            // receiver gets the replies. Retire the old overlay in that case.
+            if(!session.ReadPosition()) {
+                Hide();
+                if(++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
+                return;
+            }
+            failures=0;
+            if(window==null)CreateWindow();
+            active=true;
+            if(flybar==IntPtr.Zero)SuppressFlybar();
+            if(inside && pos.y>bounds.bottom-(bounds.bottom-bounds.top)/6)
+                session.DismissToolbar(bounds.right-bounds.left,bounds.bottom-bounds.top);
+            if(show || window.IsVisible) {
+                view.Update();
+                nextPoll=now+250;
+            } else nextPoll=now+2500;
+        }
+        if(show)Wake();
+        if(fading && now>=hideAt)Hide();
+        if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>(paused?5200:3000))Fade();
+    }
+    public void Dispose() {
+        timer.Stop();
+        RestoreFlybar();
+        session.Dispose();
+    }
+    [STAThread] static int Main(string[] args) {
+        if(args.Length!=2 || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
+        try {
+            SetProcessDpiAwarenessContext(new IntPtr(-4));
+            using(var player=new Player(args[0],Encoding.UTF8.GetString(Convert.FromBase64String(args[1])))){
+                Dispatcher.Run();
+            }
+            return 0;
+        } catch(Exception e) {
+            Debug.WriteLine(e);
+            return 1; // Playback and the TV remote are independent of this UI.
+        }
+    }
+}

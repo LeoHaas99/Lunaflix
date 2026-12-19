@@ -50,6 +50,16 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     assert.deepEqual(library.items,[]);assert.equal(library.letterboxdProfile,null);
     assert.equal((await fetch(base+'/api/play',{method:'POST',body:'{}'})).status,403);
     let {token}=await(await fetch(base+'/api/session')).json();
+    await t.test('fullscreen controls can be switched independently of the library paths',async()=>{
+      assert.equal(library.playerOverlay,true);
+      const save=enabled=>fetch(base+'/api/player-overlay',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({enabled})});
+      assert.equal((await save('false')).status,400);
+      assert.deepEqual(await (await save(false)).json(),{enabled:false});
+      const updated=await (await fetch(base+'/api/library')).json();
+      assert.equal(updated.playerOverlay,false);
+      assert.deepEqual(updated.settings,library.settings);
+      assert.equal((await save(true)).status,200);
+    });
     const r=await fetch(base+'/api/play',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:'missing'})});
     assert.ok(!r.ok);
     await t.test('release labels survive scans and keep movie groups, file IDs and collection membership', async () => {

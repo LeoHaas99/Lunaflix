@@ -4,6 +4,10 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Install.** Install [Node.js 24 or later](https://nodejs.org/en/download) and [MPC-BE](https://github.com/Aleksoid1978/MPC-BE/releases). Download this repo, extract it and run `Install.cmd`. Open Lunaflix from Start. In Settings, choose your media folders and connect TMDB if you want cover art.
 
+**Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the red timeline to seek, use the curved arrows to jump 10 seconds, or open the speech bubble for audio tracks and subtitles. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
+
+MPC-BE still plays the file with your existing renderer, filters and keyboard shortcuts. The overlay uses MPC-BE's local window messages and hides during playback. Windowed playback uses the original player controls. To use those controls in fullscreen too, turn off **Settings → Playback → Use Lunaflix controls in fullscreen** before starting the next video. Exclusive fullscreen renderers may prevent Windows overlays from appearing.
+
 **Recover on another PC.** Let OneDrive sync your `Lunaflix Backups` folder, then run `Install.cmd -Restore` before opening the app. This restores the latest database and cached artwork into an empty data folder. Reconnect your media drive and enter your TMDB token again. For a different backup location, pass `-BackupFolder "D:\Lunaflix Backups"`.
 
 **Crash recovery.** Launching Lunaflix starts a hidden Windows monitor. If the server crashes, it restarts the desktop and mobile services together after one second. Repeated crashes increase the delay up to one minute. Closing the desktop window leaves phone access running. For maintenance, run `powershell.exe -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Lunaflix\Launch.ps1" -Stop` to stop both the monitor and server. Open Lunaflix normally to start them again. The data folder keeps the last crash details in `server-crash.json`.

@@ -42,6 +42,7 @@ db.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY,value TEXT NOT NULL
 const get=(k,def)=>{const r=db.prepare('SELECT value FROM kv WHERE key=?').get(k);return r?JSON.parse(r.value):def;};
 const put=(k,v)=>db.prepare('INSERT OR REPLACE INTO kv VALUES (?,?)').run(k,JSON.stringify(v));
 let settings=get('settings',{movies:'E:\\Filme',series:'E:\\Serien',player:'C:\\Program Files\\MPC-BE\\mpc-be64.exe',fullscreen:true});
+let playerOverlay=get('playerOverlay',true);
 let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
 if(fs.existsSync(settings.movies)&&await backfillMovieDates(items))put('items',items);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
@@ -74,7 +75,7 @@ const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupD
 await backups.init();
 const playbackClients=new Set();
 const exitMonitor=new PlayerExitMonitor(playerRunning,async()=>{await sessions.closed();for(const client of playbackClients)client.write('event: player-closed\ndata: {}\n\n');});
-const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:()=>settings,isRunning:playerRunning,launch:launchPlayer,onStart:()=>exitMonitor.started()});
+const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:()=>({...settings,playerOverlay}),isRunning:playerRunning,launch:launchPlayer,onStart:()=>exitMonitor.started()});
 if(profiles.data.sessions.length||profiles.data.legacyBaseline)exitMonitor.started();
 setInterval(()=>{if(profiles.data.sessions.length||profiles.data.legacyBaseline){if(!exitMonitor.running)exitMonitor.started();exitMonitor.poll().catch(()=>{});}},2000).unref();
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;
@@ -164,7 +165,7 @@ const server=http.createServer(async(req,res)=>{
    await sessions.ready();const profile=viewer();
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -225,6 +226,11 @@ const server=http.createServer(async(req,res)=>{
     const key=browseDefaultsKey(viewer());let defaults;
     try{defaults=updateBrowseDefaults(get(key,null),arg);}catch(e){return json(res,400,{error:e.message});}
     put(key,defaults);return json(res,200,readBrowseDefaults(defaults));
+   }
+   if(url.pathname==='/api/player-overlay'){
+    if(typeof arg?.enabled!=='boolean')return json(res,400,{error:'Choose whether to use Lunaflix controls.'});
+    put('playerOverlay',arg.enabled);playerOverlay=arg.enabled;
+    return json(res,200,{enabled:playerOverlay});
    }
    if(url.pathname==='/api/window-startup'){
     if(!['desktop','tv'].includes(arg.launcher)||typeof arg.fullscreen!=='boolean')return json(res,400,{error:'Choose a launcher and its fullscreen setting.'});
