@@ -1,4 +1,6 @@
-param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,[ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle)
+param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,
+      [ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle,
+      [ValidatePattern('^([0-9a-fA-F]{6}-){3}(desktop|large|extra)$')][string]$OverlayStyle)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -80,7 +82,7 @@ $overlay=Join-Path $PSScriptRoot 'Lunaflix-Player.exe'
 if ($OverlayTitle -and (Test-Path -LiteralPath $overlay -PathType Leaf)) {
  try {
   $channel='Lunaflix.Player.'+[guid]::NewGuid().ToString('N')
-  $hostId=[ReelroomWindow]::Start($overlay,("$channel $OverlayTitle"),$true)
+  $hostId=[ReelroomWindow]::Start($overlay,("$channel $OverlayTitle $OverlayStyle"),$true)
   for ($wait=0; $wait -lt 60; $wait++) {
    $receiver=[ReelroomWindow]::Receiver($hostId,$channel)
    if ($receiver) { $arguments += " /slave $receiver"; break }

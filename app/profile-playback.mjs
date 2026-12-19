@@ -31,7 +31,7 @@ export class ProfilePlayback {
   return this.profiles.settle(raw,this.items(),this.reader.cache);
  }
  closed(){return this.serial(async()=>{if((this.profiles.data.sessions.length||this.profiles.data.legacyBaseline)&&!await this.isRunning())await this.collect();});}
- start(p,item,{fullscreen=false,launcher=null}={}){return this.serial(async()=>{
+ start(p,item,{fullscreen=false,launcher=null,appearance=null,tvText=null}={}){return this.serial(async()=>{
   this.profiles.get(p.id); // A queued deletion may have run first.
   await this.initialize();
   const previous=this.profiles.data.sessions;
@@ -53,8 +53,8 @@ export class ProfilePlayback {
   this.profiles.started(p,item,start,raw.positions[item.id]);
   try{
    const config=this.settings();
-   const title=config.playerOverlay===false?null:playbackTitle(item);
-   const result=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,title);
+   const overlay=config.playerOverlay===false?null:{title:playbackTitle(item),appearance,tvText};
+   const result=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay);
    this.onStart();return result;
   }catch(e){
    // Roll back only this launch. Other viewers may have changed their own state meanwhile.

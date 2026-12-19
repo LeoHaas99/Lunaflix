@@ -37,29 +37,34 @@ internal sealed class Player : IDisposable {
     [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint thread,WindowCallback callback,IntPtr l);
     [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h,out uint key,out byte alpha,out int flags);
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,int flags);
+    delegate void WindowShown(IntPtr hook,uint ev,IntPtr h,int obj,int child,uint thread,uint ms);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WindowShown callback,uint process,uint thread,uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
 
     readonly MpcSession session;
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly Stopwatch clock=Stopwatch.StartNew();
-    readonly string title;
+    readonly string title,style;
     PlayerView view;
+    PlayerRemote remote;
     Window window;
-    IntPtr handle,flybar;
+    IntPtr handle,flybar,showHook;
+    WindowShown onShow;
     Cursor previous;
     Bounds screen;
-    bool active,paused,fading;
+    bool active,paused,fading,resumed;
     long lastActivity,nextPoll,hideAt;
     int failures;
 
-    Player(string channel,string label) {
-        title=label;
+    Player(string channel,string label,string overlayStyle) {
+        title=label;style=overlayStyle;
         session=new MpcSession(channel);
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
         timer.Start();
     }
     void CreateWindow() {
-        view=new PlayerView(session,title);
+        view=new PlayerView(session,title,style);
         view.Activity+=Wake;
         window=new Window {
             Title="Lunaflix Player",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
@@ -70,11 +75,34 @@ internal sealed class Player : IDisposable {
         handle=new WindowInteropHelper(window).EnsureHandle();
         ShowWindow(handle,0); // consume the launcher's hidden startup state
         SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x08000080); // NOACTIVATE | TOOLWINDOW
-        HwndSource.FromHwnd(handle).AddHook(MouseActivation);
+        HwndSource.FromHwnd(handle).AddHook(WindowMessage);
+        remote=new PlayerRemote(handle,session.Target,Navigate);
+        uint pid;
+        GetWindowThreadProcessId(session.Target,out pid);
+        onShow=OnPlayerWindowShown;
+        showHook=SetWinEventHook(0x8002,0x8002,IntPtr.Zero,onShow,pid,0,0); // EVENT_OBJECT_SHOW
     }
-    IntPtr MouseActivation(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
+    IntPtr WindowMessage(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
         if(msg==0x21){handled=true;return new IntPtr(3);} // WM_MOUSEACTIVATE / MA_NOACTIVATE
+        if(msg==0x312 && remote!=null){handled=true;remote.Hotkey(w.ToInt32(),clock.ElapsedMilliseconds);}
         return IntPtr.Zero;
+    }
+    void Navigate(RemoteKey key) {
+        Bounds bounds;
+        if(!active || !session.Loaded || !session.Alive || !Fullscreen(out bounds))return;
+        if(!window.IsVisible || fading){
+            view.Reset();
+            if(!session.ReadPosition())return;
+        }
+        Wake();
+        view.Navigate(key);
+    }
+    // MPC can redisplay its toolbar as the overlay fades away beneath a
+    // stationary pointer. React to the actual child window, even while idle.
+    void OnPlayerWindowShown(IntPtr hook,uint ev,IntPtr h,int obj,int child,uint thread,uint ms) {
+        if(!active || obj!=0 || child!=0 || !session.IsToolbar(h))return;
+        Bounds area;
+        if(Fullscreen(out area))session.DismissToolbar(area.right-area.left,area.bottom-area.top);
     }
     bool Fullscreen(out Bounds r) {
         r=new Bounds();
@@ -110,6 +138,7 @@ internal sealed class Player : IDisposable {
         flybar=IntPtr.Zero;
     }
     void Wake() {
+        resumed=false;
         lastActivity=clock.ElapsedMilliseconds;
         if(window==null || !active)return;
         if(!window.IsVisible || fading) {
@@ -121,6 +150,7 @@ internal sealed class Player : IDisposable {
                 view.Root.Width=width/scale;
                 view.Root.Height=height/scale;
                 view.Update();
+                nextPoll=lastActivity+250;
                 window.Show();
                 SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,width,height,0x10);
             }
@@ -131,11 +161,19 @@ internal sealed class Player : IDisposable {
         fading=false;
         if(window!=null && window.IsVisible){window.Hide();view.Reset();}
     }
+    void Deactivate() {
+        active=false;
+        if(remote!=null)remote.Release();
+        Hide();
+        RestoreFlybar();
+    }
     void Fade() {
         fading=true;
-        hideAt=clock.ElapsedMilliseconds+230;
-        view.Root.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,TimeSpan.FromMilliseconds(230)));
+        int duration=resumed?140:230;
+        hideAt=clock.ElapsedMilliseconds+duration;
+        view.Root.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,TimeSpan.FromMilliseconds(duration)));
     }
+    internal static int IdleDelay(bool paused,bool resumed) {return paused?5200:resumed?380:3000;}
 
     void Tick(object sender,EventArgs args) {
         long now=clock.ElapsedMilliseconds;
@@ -143,24 +181,27 @@ internal sealed class Player : IDisposable {
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
         Bounds bounds;
         if(!session.Loaded || !Fullscreen(out bounds)) {
-            if(active){active=false;Hide();RestoreFlybar();}
+            if(active)Deactivate();
             return;
         }
         Cursor pos;
         // Ignore tiny movements from an air mouse resting on the couch.
         bool inside=GetCursorPos(out pos) && pos.x>=bounds.left && pos.x<bounds.right &&
                     pos.y>=bounds.top && pos.y<bounds.bottom;
-        bool moved=inside && (Math.Abs(pos.x-previous.x)>2 || Math.Abs(pos.y-previous.y)>2);
+        int threshold=view!=null && view.Selected!=null?10:2;
+        bool moved=inside && (Math.Abs(pos.x-previous.x)>threshold || Math.Abs(pos.y-previous.y)>threshold);
         if(moved || !inside)previous=pos;
-        bool show=!active || moved || paused!=session.Paused || !bounds.Equals(screen);
+        bool changed=paused!=session.Paused;
+        bool playingAgain=active && changed && !session.Paused;
+        bool show=!active || moved || changed || !bounds.Equals(screen);
         if(active && !bounds.Equals(screen)){Hide();RestoreFlybar();}
         paused=session.Paused;
         screen=bounds;
-        if(!active || (show && !window.IsVisible) || now>=nextPoll) {
+        if(!active || changed || (show && !window.IsVisible) || now>=nextPoll) {
             // When MPC reuses this window for another launch the new /slave
             // receiver gets the replies. Retire the old overlay in that case.
             if(!session.ReadPosition()) {
-                Hide();
+                Deactivate();
                 if(++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
                 return;
             }
@@ -168,27 +209,34 @@ internal sealed class Player : IDisposable {
             if(window==null)CreateWindow();
             active=true;
             if(flybar==IntPtr.Zero)SuppressFlybar();
-            if(inside && pos.y>bounds.bottom-(bounds.bottom-bounds.top)/6)
-                session.DismissToolbar(bounds.right-bounds.left,bounds.bottom-bounds.top);
             if(show || window.IsVisible) {
                 view.Update();
                 nextPoll=now+250;
             } else nextPoll=now+2500;
         }
-        if(show)Wake();
+        // Also cover toolbar creation before the show hook was registered,
+        // or a missed event during a fullscreen transition.
+        if(show || (inside && pos.y>=bounds.bottom-(bounds.bottom-bounds.top)/6))
+            session.DismissToolbar(bounds.right-bounds.left,bounds.bottom-bounds.top);
+        if(moved)view.Pointer();
+        if(show){Wake();resumed=playingAgain;}
+        remote.Bind(now);
+        remote.Poll(now);
         if(fading && now>=hideAt)Hide();
-        if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>(paused?5200:3000))Fade();
+        if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>IdleDelay(paused,resumed))Fade();
     }
     public void Dispose() {
         timer.Stop();
+        if(remote!=null)remote.Dispose();
+        if(showHook!=IntPtr.Zero)UnhookWinEvent(showHook);
         RestoreFlybar();
         session.Dispose();
     }
     [STAThread] static int Main(string[] args) {
-        if(args.Length!=2 || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
+        if((args.Length!=2 && args.Length!=3) || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
         try {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
-            using(var player=new Player(args[0],Encoding.UTF8.GetString(Convert.FromBase64String(args[1])))){
+            using(var player=new Player(args[0],Encoding.UTF8.GetString(Convert.FromBase64String(args[1])),args.Length==3?args[2]:null)){
                 Dispatcher.Run();
             }
             return 0;

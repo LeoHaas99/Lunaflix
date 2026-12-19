@@ -16,6 +16,8 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid Background="Transparent">
+              <Border x:Name="Selection" Width="26" Height="3" CornerRadius="1.5" Background="{DynamicResource Accent}"
+                      VerticalAlignment="Bottom" Margin="0,0,0,2" Visibility="Hidden"/>
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                 <ContentPresenter.RenderTransform><ScaleTransform x:Name="Zoom"/></ContentPresenter.RenderTransform>
               </ContentPresenter>
@@ -24,8 +26,8 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Trigger.EnterActions>
                   <BeginStoryboard><Storyboard>
-                    <DoubleAnimation Storyboard.TargetName="Zoom" Storyboard.TargetProperty="ScaleX" To="1.15" Duration="0:0:0.12"/>
-                    <DoubleAnimation Storyboard.TargetName="Zoom" Storyboard.TargetProperty="ScaleY" To="1.15" Duration="0:0:0.12"/>
+                    <DoubleAnimation Storyboard.TargetName="Zoom" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"/>
+                    <DoubleAnimation Storyboard.TargetName="Zoom" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"/>
                   </Storyboard></BeginStoryboard>
                 </Trigger.EnterActions>
                 <Trigger.ExitActions>
@@ -34,6 +36,9 @@
                     <DoubleAnimation Storyboard.TargetName="Zoom" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
                   </Storyboard></BeginStoryboard>
                 </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="Selector.IsSelected" Value="True">
+                <Setter TargetName="Selection" Property="Visibility" Value="Visible"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".6"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".4"/></Trigger>
@@ -50,11 +55,11 @@
       <Setter Property="StrokeEndLineCap" Value="Round"/>
     </Style>
     <Style x:Key="Hint" TargetType="Border">
-      <Setter Property="Background" Value="#F51A1A1E"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
       <Setter Property="Padding" Value="13,7"/>
-      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="CornerRadius" Value="8"/>
       <Setter Property="TextElement.FontWeight" Value="SemiBold"/>
-      <Setter Property="TextElement.FontSize" Value="16"/>
+      <Setter Property="TextElement.FontSize" Value="{DynamicResource LabelSize}"/>
       <Setter Property="HorizontalAlignment" Value="Left"/>
       <Setter Property="Visibility" Value="Hidden"/>
     </Style>
@@ -62,16 +67,20 @@
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Foreground" Value="#FFD4D4D8"/>
-      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="FontSize" Value="{DynamicResource TrackSize}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Row" Background="Transparent" CornerRadius="6" Padding="12,10">
+            <Border x:Name="Row" Background="Transparent" CornerRadius="8" Padding="12,10">
               <ContentPresenter/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Row" Property="Background" Value="#FF39393F"/>
+                <Setter TargetName="Row" Property="Background" Value="#18FFFFFF"/>
+                <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+              <Trigger Property="Selector.IsSelected" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Highlight}"/>
                 <Setter Property="Foreground" Value="White"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -82,30 +91,32 @@
   </Grid.Resources>
 
   <!-- The clear center of the layered window passes video clicks through to MPC. -->
-  <Grid Height="156" VerticalAlignment="Top">
+  <Grid x:Name="TopFade" Height="156" VerticalAlignment="Top">
     <Grid.Background>
       <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#CE000000" Offset="0"/>
-        <GradientStop Color="#77000000" Offset=".40"/>
+        <GradientStop Color="#D6000000" Offset="0"/>
+        <GradientStop Color="#99000000" Offset=".40"/>
         <GradientStop Color="#00000000" Offset="1"/>
       </LinearGradientBrush>
     </Grid.Background>
-    <TextBlock x:Name="Title" FontWeight="SemiBold" FontSize="25" Margin="136,32,136,0"
-               TextTrimming="CharacterEllipsis" TextAlignment="Center" VerticalAlignment="Top"/>
+    <Grid Height="100" VerticalAlignment="Top" Margin="252,0">
+      <TextBlock x:Name="Title" FontWeight="SemiBold" FontSize="{DynamicResource TitleSize}"
+                 TextTrimming="CharacterEllipsis" TextAlignment="Center" VerticalAlignment="Center"/>
+    </Grid>
     <Button x:Name="Back" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18,21,0,0" Tag="Back to Lunaflix">
       <Canvas Width="36" Height="36"><Path StrokeThickness="3.1" Data="M32,18 H4 M17,5 L4,18 17,31"/></Canvas>
     </Button>
-    <Border x:Name="BackHint" Style="{StaticResource Hint}" Margin="27,82,0,0" VerticalAlignment="Top">
-      <TextBlock Text="Back to Lunaflix"/>
+    <Border x:Name="BackHint" Style="{StaticResource Hint}" Background="Transparent" Padding="0" Height="58" Margin="82,21,0,0" VerticalAlignment="Top">
+      <TextBlock Text="Back to Lunaflix" VerticalAlignment="Center"/>
     </Border>
   </Grid>
 
-  <Grid Height="224" VerticalAlignment="Bottom">
+  <Grid x:Name="BottomFade" Height="224" VerticalAlignment="Bottom">
     <Grid.Background>
       <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#00000000" Offset="0"/>
-        <GradientStop Color="#49000000" Offset=".32"/>
-        <GradientStop Color="#AC000000" Offset=".68"/>
+        <GradientStop Color="#42000000" Offset=".25"/>
+        <GradientStop Color="#B8000000" Offset=".55"/>
         <GradientStop Color="#EC000000" Offset="1"/>
       </LinearGradientBrush>
     </Grid.Background>
@@ -113,10 +124,12 @@
       <TextBlock x:Name="HintText"/>
     </Border>
     <Grid x:Name="Seek" Margin="36,0,36,87" Background="Transparent" VerticalAlignment="Bottom" Height="36" Cursor="Hand">
-      <Border x:Name="Rail" Height="5" CornerRadius="3" Background="#73FFFFFF"/>
+      <Border x:Name="Rail" Height="5" CornerRadius="3" Background="#50FFFFFF"/>
       <Border x:Name="Preview" Height="7" CornerRadius="4" Background="#60FFFFFF" HorizontalAlignment="Left" Width="0"/>
-      <Border x:Name="Played" Height="5" CornerRadius="4" Background="#FFFF1634" HorizontalAlignment="Left" Width="0"/>
-      <Ellipse x:Name="Head" Width="15" Height="15" Fill="#FFFF1634" HorizontalAlignment="Left"><Ellipse.RenderTransform><TranslateTransform X="-7.5"/></Ellipse.RenderTransform></Ellipse>
+      <Border x:Name="Played" Height="5" CornerRadius="4" Background="{DynamicResource Accent}" HorizontalAlignment="Left" Width="0"/>
+      <Ellipse x:Name="Head" Width="13" Height="13" Fill="{DynamicResource Accent}" HorizontalAlignment="Left"><Ellipse.RenderTransform><TranslateTransform X="-6.5"/></Ellipse.RenderTransform></Ellipse>
+      <Ellipse x:Name="SeekFocus" Visibility="Hidden" Width="18" Height="18" Fill="{DynamicResource Accent}"
+               Stroke="White" StrokeThickness="2" HorizontalAlignment="Left" IsHitTestVisible="False"/>
     </Grid>
     <Grid Height="58" Margin="20,0,20,21" VerticalAlignment="Bottom">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
@@ -138,27 +151,19 @@
             <Path Data="{StaticResource Ten}" StrokeThickness="2.1"/>
           </Canvas>
         </Button>
-        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center" TextElement.FontSize="18" TextElement.FontWeight="SemiBold">
+        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center" TextElement.FontSize="{DynamicResource TimeSize}" TextElement.FontWeight="SemiBold">
           <TextBlock x:Name="Elapsed"/>
           <TextBlock Margin="9,0" Foreground="#A3FFFFFF" Text="/"/>
           <TextBlock x:Name="Total" Foreground="#D9FFFFFF"/>
         </StackPanel>
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="Tracks" Tag="Audio &amp; subtitles">
-          <Canvas Width="36" Height="36">
-            <Path Data="M6,5 H30 Q34,5 34,9 V23 Q34,27 30,27 H17 L10,33 V27 H6 Q2,27 2,23 V9 Q2,5 6,5 Z M9,13 H15 M21,13 H27 M9,20 H19 M25,20 H27"/>
-          </Canvas>
-        </Button>
-        <Button x:Name="Settings" Tag="MPC-BE settings">
+        <TextBlock x:Name="SettingsHint" Text="Audio, subtitles &amp; settings" FontSize="{DynamicResource LabelSize}"
+                   VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" Visibility="Collapsed"/>
+        <Button x:Name="Settings" Tag="Audio, subtitles &amp; settings">
           <Canvas Width="36" Height="36">
             <Path Data="M14.7,2 H21.3 L22.4,6.6 26.2,8.7 30.6,7.5 33.9,13.2 30.5,16.5 V19.5 L33.9,22.8 30.6,28.5 26.2,27.3 22.4,29.4 21.3,34 H14.7 L13.6,29.4 9.8,27.3 5.4,28.5 2.1,22.8 5.5,19.5 V16.5 L2.1,13.2 5.4,7.5 9.8,8.7 13.6,6.6 Z"/>
             <Ellipse Canvas.Left="12.5" Canvas.Top="12.5" Width="11" Height="11" Stroke="White" StrokeThickness="2.6"/>
-          </Canvas>
-        </Button>
-        <Button x:Name="Exit" Tag="Exit fullscreen">
-          <Canvas Width="36" Height="36">
-            <Path StrokeThickness="3" Data="M3,12 H12 V3 M24,3 V12 H33 M33,24 H24 V33 M12,33 V24 H3"/>
           </Canvas>
         </Button>
       </StackPanel>
@@ -166,17 +171,27 @@
   </Grid>
 
   <Border x:Name="Panel" Visibility="Collapsed" Margin="0,0,36,132" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-          Width="706" CornerRadius="12" Background="#FA151518" BorderBrush="#28FFFFFF" BorderThickness="1" Padding="16,20,16,16">
+          Width="706" CornerRadius="14" Background="{DynamicResource Surface}" BorderBrush="#24FFFFFF" BorderThickness="1" Padding="16,20,16,16">
     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="27"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <StackPanel>
-        <TextBlock Text="Audio" FontWeight="SemiBold" FontSize="22" Margin="12,0,0,12"/>
+        <TextBlock Text="Audio" FontWeight="SemiBold" FontSize="{DynamicResource HeadingSize}" Margin="12,0,0,12"/>
         <ScrollViewer x:Name="AudioScroll" MaxHeight="360" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="AudioList"/></ScrollViewer>
       </StackPanel>
       <Border Grid.Column="1" Background="#28FFFFFF" Width="1"/>
       <StackPanel Grid.Column="2">
-        <TextBlock Text="Subtitles" FontWeight="SemiBold" FontSize="22" Margin="12,0,0,12"/>
+        <TextBlock Text="Subtitles" FontWeight="SemiBold" FontSize="{DynamicResource HeadingSize}" Margin="12,0,0,12"/>
         <ScrollViewer x:Name="SubtitleScroll" MaxHeight="360" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="SubtitleList"/></ScrollViewer>
+      </StackPanel>
+      <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,14,0,0">
+        <Border Background="#28FFFFFF" Height="1" Margin="0,0,0,10"/>
+        <Button x:Name="Advanced" Style="{StaticResource Track}" AutomationProperties.Name="MPC-BE settings">
+          <DockPanel>
+            <Path DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0" Data="M2,1 L8,7 2,13"/>
+            <TextBlock Text="MPC-BE settings"/>
+          </DockPanel>
+        </Button>
       </StackPanel>
     </Grid>
   </Border>

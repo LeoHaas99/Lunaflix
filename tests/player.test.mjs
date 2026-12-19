@@ -6,19 +6,39 @@ import os from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {playbackTitle,playerCommand} from '../app/player.mjs';
+import {playbackColors,presets} from '../app/public/theme.js';
 
 test('overlay titles preserve punctuation across the PowerShell boundary',()=>{
  const item={kind:'series',title:'Été & Winter',season:3,episode:11,episodeTitle:'"Encore" | Part 2'};
  const title=playbackTitle(item);
  assert.equal(title,'Été & Winter  ·  S03 E11  ·  "Encore" | Part 2');
  assert.equal(playbackTitle({title:'Arrival',kind:'movie'}),'Arrival');
- const {args}=playerCommand('mpc-be64.exe','episode.mkv',true,0,'tv',title);
+ const {args}=playerCommand('mpc-be64.exe','episode.mkv',true,0,'tv',{title,appearance:presets.abyss,tvText:'extra'});
+ assert.equal(args[args.indexOf('-OverlayStyle')+1],'03060c-080f1c-7fa5d8-extra');
  const encoded=args[args.indexOf('-OverlayTitle')+1];
  assert.match(encoded,/^[A-Za-z0-9+/]+={0,2}$/);
  assert.equal(Buffer.from(encoded,'base64').toString(),title);
  assert.equal(args[args.indexOf('-StartMilliseconds')+1],'0');
  assert.equal(args[args.indexOf('-OriginRole')+1],'tv');
- assert.ok(!playerCommand('mpc-be64.exe','movie.mkv',true).args.includes('-OverlayTitle'));
+ assert.ok(!playerCommand('mpc-be64.exe','movie.mkv',true).args.some(a=>a.startsWith('-Overlay')));
+});
+
+test('video controls retain theme tints with dark surfaces and readable accents',()=>{
+ const channels=hex=>hex.slice(1).match(/../g).map(c=>parseInt(c,16));
+ const custom={bg:'#ffffff',panel:'#ffff00',accent:'#000000'};
+ for(const theme of [...Object.values(presets),custom]){
+  const {bg,panel,accent}=playbackColors(theme);
+  assert.ok(Math.max(...channels(bg))<=32);
+  assert.ok(Math.max(...channels(panel))<=56);
+  const [r,g,b]=channels(accent).map(c=>c<=10?c/3294.6:((c/255+.055)/1.055)**2.4);
+  assert.ok(r*.2126+g*.7152+b*.0722>=.36,theme.name);
+ }
+ assert.equal(playbackColors(presets.forest).accent,presets.forest.accent);
+ const [red,,blue]=channels(playbackColors(presets.paper).accent);
+ assert.ok(red>blue,'Paper retains a warm accent');
+ assert.deepEqual(playbackColors({bg:'invalid'}),playbackColors(presets.forest));
+ const {args}=playerCommand('mpc-be64.exe','movie.mkv',true,0,null,{title:'Film',appearance:custom,tvText:'invalid'});
+ assert.match(args.at(-1),/^[a-f0-9]{6}-[a-f0-9]{6}-[a-f0-9]{6}-desktop$/);
 });
 
 test('Windows player builds and lays out playback notifications without opening MPC-BE',{skip:process.platform!=='win32'},t=>{
@@ -32,6 +52,6 @@ test('Windows player builds and lays out playback notifications without opening 
  const options={cwd:base,windowsHide:true,timeout:20000};
  execFileSync(path.join(framework,'csc.exe'),['/nologo','/codepage:65001','/main:PlayerChecks','/out:'+exe,
   '/r:System.Xaml.dll',...refs,'/resource:native\\Player.xaml,Player.xaml','native\\Player.cs','native\\MpcSession.cs',
-  'native\\PlayerView.cs','tests\\PlayerChecks.cs'],options);
+  'native\\PlayerView.cs','native\\PlayerRemote.cs','tests\\PlayerChecks.cs'],options);
  execFileSync(exe,[],options);
 });

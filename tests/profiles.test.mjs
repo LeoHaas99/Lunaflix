@@ -53,11 +53,12 @@ test('two profiles launch the same movie at different offsets and resume after a
 test('a fullscreen library launches fullscreen playback without changing the viewer position or the windowed preference',async()=>{
  const x=fixture();x.point('f',1800);await x.service.ready();const calls=[];let prefer=false;
  x.service.settings=()=>({player:'MPC',fullscreen:prefer});x.service.launch=async(...args)=>calls.push(args);
- await x.service.start(x.first,items[0],{fullscreen:true});await x.close();
+ const appearance={bg:'#03060c',panel:'#080f1c',accent:'#5379ac'};
+ await x.service.start(x.first,items[0],{fullscreen:true,appearance,tvText:'extra'});await x.close();
  await x.service.start(x.other,items[0],{fullscreen:false});await x.close();
  prefer=true;await x.service.start(x.other,items[0]);
  assert.deepEqual(calls.map(([,p,full,seek])=>[p,full,seek]),[[items[0].path,true,1800],[items[0].path,false,0],[items[0].path,true,0]]);
- assert.equal(calls[0][5],'F');
+ assert.deepEqual(calls[0][5],{title:'F',appearance,tvText:'extra'});
 });
 test('opting out of the overlay keeps native fullscreen playback and resume',async()=>{
  const x=fixture();x.point('f',370);await x.service.ready();

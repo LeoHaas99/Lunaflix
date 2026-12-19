@@ -1,9 +1,16 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    static void Move(PlayerView view,RemoteKey key,string name){
+        view.Navigate(key);
+        Check(view.Selected==view.Root.FindName(name),"expected "+name+" after "+key);
+        if(view.Selected is Button)Check(Selector.GetIsSelected(view.Selected),"focus indicator for "+name);
+    }
 
     [STAThread] static int Main() {
         try {
@@ -19,7 +26,7 @@ internal static class PlayerChecks {
                 Check(session.Sound.Selected==1 && session.Captions.Selected==-1,"active tracks");
                 Check(session.Captions.Names[0]=="English | SDH","track escaping");
 
-                var view=new PlayerView(session,"A | B");
+                var view=new PlayerView(session,"A | B","03060c-080f1c-7fa5d8-extra");
                 var root=view.Root;
                 Check(root.FindName("Volume")==null && root.FindName("Mute")==null,"soundbar controls volume");
                 var digits=((System.Windows.Media.Geometry)root.Resources["Ten"]).Bounds;
@@ -31,15 +38,70 @@ internal static class PlayerChecks {
                 view.Update();
                 var size=new Size(root.Width,root.Height);
                 root.Measure(size);root.Arrange(new Rect(size));
+                var progress=(SolidColorBrush)((Border)root.FindName("Played")).Background;
+                Check(progress.Color==Color.FromRgb(127,165,216),"themed timeline");
+                var panel=(SolidColorBrush)((Border)root.FindName("Panel")).Background;
+                Check(panel.Color==Color.FromRgb(8,15,28) && panel.Opacity<1,"translucent themed surface");
+                Check(((TextBlock)root.FindName("Title")).FontSize>30,"extra large TV text");
                 Check(((TextBlock)root.FindName("Elapsed")).Text=="1:01:01","seek display");
                 Check(((TextBlock)root.FindName("Total")).Text=="2:01:40","duration display");
                 Check((string)((Button)root.FindName("Toggle")).Tag=="Play","paused action");
-                var tracks=(Button)root.FindName("Tracks");
-                tracks.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(root.FindName("Exit")==null,"no exit fullscreen button");
+                Check(PlayerRemote.Keyboard(13)==RemoteKey.OK && PlayerRemote.Gamepad(0x1000)==RemoteKey.OK,"both OK paths");
+                Check(PlayerRemote.Keyboard(166)==RemoteKey.Back && PlayerRemote.Gamepad(0x2000)==RemoteKey.Back,"back");
+                Check(Player.IdleDelay(false,true)<500 && Player.IdleDelay(true,false)>3000,"quick resume fade, longer pause");
+                int toggles=0,returns=0;
+                ((Button)root.FindName("Toggle")).Click+=delegate{toggles++;};
+                ((Button)root.FindName("Back")).Click+=delegate{returns++;};
+                view.Navigate(RemoteKey.OK);
+                Check(toggles==1,"direct OK toggles playback");
+                Move(view,PlayerRemote.Keyboard(38),"Back");
+                view.Navigate(PlayerRemote.Gamepad(0x1000));
+                Check(returns==1 && toggles==1,"OK returns to the library on Back");
+                Move(view,PlayerRemote.Gamepad(2),"Toggle");
+                var button=(Button)view.Selected;
+                var mark=(Border)button.Template.FindName("Selection",button);
+                Check(mark.Visibility==Visibility.Visible && mark.Height<=3 && mark.Background==progress,"subtle accent underline");
+                Check(((Border)root.FindName("Hint")).Visibility!=Visibility.Visible,"no tooltip on focused Play");
+                Move(view,RemoteKey.Up,"Seek");
+                Move(view,PlayerRemote.Gamepad(8),"Seek");
+                Check(view.SeekTarget==3671.5 && session.Seconds==3661.5,"preview before committing seek");
+                Move(view,RemoteKey.Left,"Seek");
+                Move(view,RemoteKey.OK,"Toggle");
+                Check(view.SeekTarget==null && toggles==1,"seek confirmation does not toggle playback");
+                Move(view,RemoteKey.Up,"Seek");
+                Move(view,RemoteKey.Up,"Back");
+                Move(view,RemoteKey.Down,"Toggle");
+                Move(view,RemoteKey.Right,"Rewind");
+                Move(view,RemoteKey.Right,"Forward");
+                Move(view,RemoteKey.Right,"Settings");
+                view.Navigate(RemoteKey.OK);
                 Check(view.Interacting && ((StackPanel)root.FindName("SubtitleList")).Children.Count==3,"include Off");
                 Check(((StackPanel)root.FindName("AudioList")).Children.Count==2,"audio choices");
+                Check(view.Selected==((StackPanel)root.FindName("AudioList")).Children[1],"start on active audio");
+                view.Navigate(RemoteKey.Right);
+                Check(view.Selected==((StackPanel)root.FindName("SubtitleList")).Children[0],"active subtitle Off");
+                view.Navigate(RemoteKey.Down);
+                view.Navigate(RemoteKey.Down);
+                Move(view,RemoteKey.Down,"Advanced");
+                view.Navigate(RemoteKey.Up);
+                Move(view,RemoteKey.OK,"Settings");
+                Check(!view.Interacting,"close after choosing subtitles");
+                view.Navigate(RemoteKey.OK);
+                Move(view,RemoteKey.Back,"Settings");
+                Move(view,RemoteKey.Left,"Forward");
                 view.Reset();
-                Check(!view.Interacting,"dismiss picker");
+                Check(!view.Interacting && view.Selected==null,"hidden controls forget focus");
+                session.Apply(0x50000007,"7299");
+                Move(view,RemoteKey.Right,"Seek");
+                Check(view.SeekTarget==7300,"stay within the end of the file");
+                Move(view,RemoteKey.Back,"Toggle");
+                Check(view.SeekTarget==null && session.Seconds==7299,"Back cancels a preview");
+                session.Apply(0x50000003,"|||stream|0");
+                view.Update();
+                Move(view,RemoteKey.Right,"Settings");
+                Move(view,RemoteKey.Left,"Toggle");
+                Move(view,RemoteKey.Up,"Back");
                 session.Apply(0x50000001,"3");
                 Check(!session.Loaded && session.Duration==0 && session.Sound.Names.Length==0,"discard stale state");
                 Check(MpcSession.Tracks.Parse("-1").Names.Length==0 && MpcSession.Tracks.Parse("-2").Names.Length==0,"empty tracks");

@@ -130,8 +130,14 @@ internal sealed class TvReturn : NativeWindow, IDisposable {
         bool down=(keyboard[header+2]&1)==0;
         bool press=down&&!okDown;
         okDown=down;
-        if(press&&!requested&&Control.ModifierKeys==Keys.None&&TargetAlive()&&ActivePlayer())
-            PostMessage(target,WM_COMMAND,new IntPtr(PlayPause),IntPtr.Zero);
+        if(!press||requested||Control.ModifierKeys!=Keys.None||!TargetAlive()||!ActivePlayer())return;
+        // The fullscreen overlay owns Enter while its navigation hotkey is
+        // registered. Keep the old device-specific fallback outside it.
+        EventWaitHandle owner;
+        if(EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.Player.Enter."+player.Id,out owner)){
+            owner.Dispose();return;
+        }
+        PostMessage(target,WM_COMMAND,new IntPtr(PlayPause),IntPtr.Zero);
     }
     protected override void WndProc(ref Message m){
         if(m.Msg==WM_INPUT&&listening)RemoteKey(m.LParam);

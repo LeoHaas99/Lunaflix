@@ -9,7 +9,7 @@ using System.Windows.Interop;
 // Local MPC-BE /slave protocol (mpcapi.h). The renderer, filters, playback
 // engine, input focus and history all stay in the normal MPC-BE process.
 internal sealed class MpcSession : IDisposable {
-    internal const int PlayPause=889, Options=815, Fullscreen=830, PlayerMenu=949, SubtitleMenu=1001, AudioMenu=1000;
+    internal const int PlayPause=889, Options=815, PlayerMenu=949, SubtitleMenu=1001, AudioMenu=1000;
     const int CopyData=0x4a, Command=0x111;
     const uint Connect=0x50000000, LoadState=0x50000001, PlayMode=0x50000002,
         NowPlaying=0x50000003, Subtitles=0x50000004, Audio=0x50000005,
@@ -172,6 +172,9 @@ internal sealed class MpcSession : IDisposable {
     // A fast pointer can reach the very bottom before the overlay appears.
     // Tell MPC's fullscreen auto-hide handler the pointer left the toolbar,
     // without moving the actual cursor or changing the user's toolbar settings.
+    public bool IsToolbar(IntPtr h) {
+        return h!=IntPtr.Zero && h==FindWindowEx(Target,IntPtr.Zero,"ToolbarWindow32",null);
+    }
     public void DismissToolbar(int width,int height) {
         var toolbar=FindWindowEx(Target,IntPtr.Zero,"ToolbarWindow32",null);
         if(toolbar!=IntPtr.Zero && IsWindowVisible(toolbar) && Alive)

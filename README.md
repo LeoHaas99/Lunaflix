@@ -4,9 +4,22 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Install.** Install [Node.js 24 or later](https://nodejs.org/en/download) and [MPC-BE](https://github.com/Aleksoid1978/MPC-BE/releases). Download this repo, extract it and run `Install.cmd`. Open Lunaflix from Start. In Settings, choose your media folders and connect TMDB if you want cover art.
 
-**Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the red timeline to seek, use the curved arrows to jump 10 seconds, or open the speech bubble for audio tracks and subtitles. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
+**Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the timeline to seek, use the curved arrows to jump 10 seconds, or open the gear for audio tracks, subtitles and MPC-BE settings. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
 
-MPC-BE still plays the file with your existing renderer, filters and keyboard shortcuts. The overlay uses MPC-BE's local window messages and hides during playback. Windowed playback uses the original player controls. To use those controls in fullscreen too, turn off **Settings → Playback → Use Lunaflix controls in fullscreen** before starting the next video. Exclusive fullscreen renderers may prevent Windows overlays from appearing.
+**Appearance.** Each video picks up your saved library theme, including custom colors. The timeline, focus underline and track selection use your accent. Dark accents brighten for visibility, and light backgrounds become tinted shadows behind the controls. TV layout uses the TV text size from Settings.
+
+**Playback remote.** Use the AIR-300 with its cursor off, or an LG remote through Moonlight with directional input. Keyboard arrows and Enter work too, as do a gamepad's D-pad and A button.
+
+| Button | During fullscreen playback |
+| --- | --- |
+| OK | Pause or resume. When a control is highlighted, use that control instead. |
+| Up | Select Back to Lunaflix. Press OK to close the video. |
+| Down | Select Play/Pause. Press Right to move through Back 10 seconds, Forward 10 seconds and Settings. |
+| Up from the bottom row | Select the timeline. Use Left or Right to preview 10-second steps, then OK to seek. Down cancels the preview. Up again selects Back to Lunaflix. |
+| Settings | Left and Right switch between Audio and Subtitles. Up and Down select a track, and OK applies it. Below the lists, select MPC-BE settings for advanced options. |
+| Back | Dismiss settings or cancel a seek. Otherwise close playback and return to Lunaflix. |
+
+MPC-BE still plays the file with your existing renderer and filters. Lunaflix handles navigation keys and suppresses MPC-BE's toolbar only during fullscreen playback launched from the library. Windowed playback and standalone MPC-BE keep their original controls. To use those controls in fullscreen too, turn off **Settings → Playback → Use Lunaflix controls in fullscreen** before starting the next video. Exclusive fullscreen renderers may prevent Windows overlays from appearing.
 
 **Recover on another PC.** Let OneDrive sync your `Lunaflix Backups` folder, then run `Install.cmd -Restore` before opening the app. This restores the latest database and cached artwork into an empty data folder. Reconnect your media drive and enter your TMDB token again. For a different backup location, pass `-BackupFolder "D:\Lunaflix Backups"`.
 
@@ -18,7 +31,7 @@ MPC-BE still plays the file with your existing renderer, filters and keyboard sh
 
 **Fantec AIR-300.** Before using the red button, set the Windows power button action to **Do nothing** in your power plan. This also affects the PC's case button. The installer leaves Windows power settings alone. The remote can independently switch a TV off over infrared.
 
-With the air mouse cursor off, press **OK** to pause or resume a video launched from Lunaflix. This shortcut only applies to the AIR-300 while MPC-BE is in front. Menus and dialogs keep their usual OK action.
+With the air mouse cursor off, **OK** also pauses or resumes a video launched from Lunaflix when the fullscreen overlay is disabled. This fallback only applies to the AIR-300 while MPC-BE is in front. Menus and dialogs keep their usual OK action.
 
 With the AIR-300 receiver (USB 1915:1025) and a Lunaflix desktop or TV launcher window open, tap red during playback to close the active Lunaflix player and return to the library. When no MPC-BE is running, tap red with the library in front to close that window. Leave at least 1.5 seconds between taps.
 

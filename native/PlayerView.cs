@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -15,35 +16,48 @@ internal sealed class PlayerView {
     readonly Grid seek;
     readonly Border hint,panel,played,preview;
     readonly TextBlock hintText,elapsed;
-    readonly Ellipse head;
-    readonly Button toggle;
+    readonly Ellipse head,seekFocus;
+    readonly Button toggle,settings,back,advanced;
+    readonly Button[] row;
+    readonly StackPanel[] columns;
+    FrameworkElement selected;
+    int column;
+    double? seekTarget;
+    internal FrameworkElement Selected {get{return selected;}}
+    internal double? SeekTarget {get{return seekTarget;}}
     readonly string title;
+    double textScale;
     string initialFile;
     public bool Interacting { get { return panel.Visibility==Visibility.Visible || seek.IsMouseCaptured; } }
     public event Action Activity;
     T Part<T>(string name) where T:FrameworkElement { return (T)Root.FindName(name); }
 
-    public PlayerView(MpcSession session,string label) {
+    public PlayerView(MpcSession session,string label,string style=null) {
         player=session;
         title=label;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Player.xaml"))
             Root=(Grid)XamlReader.Load(stream);
+        ApplyStyle(style);
         seek=Part<Grid>("Seek");
         panel=Part<Border>("Panel"); hint=Part<Border>("Hint");
         hintText=Part<TextBlock>("HintText"); elapsed=Part<TextBlock>("Elapsed");
         played=Part<Border>("Played");preview=Part<Border>("Preview");head=Part<Ellipse>("Head");
+        seekFocus=Part<Ellipse>("SeekFocus");
 
-        ButtonFor("Back",player.Back);
+        back=ButtonFor("Back",player.Back);
         toggle=ButtonFor("Toggle",delegate{player.Post(MpcSession.PlayPause);});
-        ButtonFor("Rewind",delegate{Skip(-10);});
-        ButtonFor("Forward",delegate{Skip(10);});
-        ButtonFor("Tracks",ToggleTracks);
-        ButtonFor("Settings",delegate{player.Post(MpcSession.Options);});
-        ButtonFor("Exit",delegate{player.Post(MpcSession.Fullscreen);});
+        var rewind=ButtonFor("Rewind",delegate{Skip(-10);});
+        var forward=ButtonFor("Forward",delegate{Skip(10);});
+        settings=ButtonFor("Settings",ToggleTracks);
+        row=new[]{toggle,rewind,forward,settings};
+        columns=new[]{Part<StackPanel>("AudioList"),Part<StackPanel>("SubtitleList")};
+        advanced=Part<Button>("Advanced");
+        advanced.Click+=delegate{CloseTracks();player.Post(MpcSession.Options);};
         BindTimeline();
         Root.PreviewMouseDown+=delegate(object sender,MouseButtonEventArgs e){
+            Pointer();
             Wake();
-            if(panel.Visibility==Visibility.Visible && !panel.IsMouseOver && !Part<Button>("Tracks").IsMouseOver){
+            if(panel.Visibility==Visibility.Visible && !panel.IsMouseOver && !settings.IsMouseOver){
                 CloseTracks();e.Handled=true;
             }
         };
@@ -51,6 +65,31 @@ internal sealed class PlayerView {
             if(!panel.IsMouseOver)player.Post(MpcSession.PlayPause);
         };
         Root.MouseRightButtonDown+=delegate{CloseTracks();player.Post(MpcSession.PlayerMenu);};
+    }
+    void ApplyStyle(string style) {
+        // Only the launcher's three video-safe RGB colors and text size cross
+        // the process boundary. Older launchers use the default Forest colors.
+        if(style==null || !Regex.IsMatch(style,@"\A([0-9a-fA-F]{6}-){3}(desktop|large|extra)\z"))
+            style="101310-191e18-d9ecac-desktop";
+        var parts=style.Split('-');
+        Color tint=(Color)ColorConverter.ConvertFromString("#"+parts[0]);
+        Color surface=(Color)ColorConverter.ConvertFromString("#"+parts[1]);
+        Color accent=(Color)ColorConverter.ConvertFromString("#"+parts[2]);
+        foreach(string area in new[]{"TopFade","BottomFade"}){
+            var grid=Part<Grid>(area);
+            var brush=((LinearGradientBrush)grid.Background).Clone();
+            foreach(var stop in brush.GradientStops)stop.Color=Color.FromArgb(stop.Color.A,tint.R,tint.G,tint.B);
+            grid.Background=brush;
+        }
+        Root.Resources["Accent"]=new SolidColorBrush(accent);
+        Root.Resources["Surface"]=new SolidColorBrush(surface){Opacity=.96};
+        Root.Resources["Highlight"]=new SolidColorBrush(accent){Opacity=.19};
+        textScale=parts[3]=="extra"?1.25:parts[3]=="large"?1.1:1;
+        Root.Resources["TitleSize"]=Math.Round(25*textScale);
+        Root.Resources["LabelSize"]=Math.Round(16*textScale);
+        Root.Resources["TimeSize"]=Math.Round(18*textScale);
+        Root.Resources["TrackSize"]=Math.Round(17*textScale);
+        Root.Resources["HeadingSize"]=Math.Round(22*textScale);
     }
     void Wake(){if(Activity!=null)Activity();}
     static Visibility Show(bool visible){return visible?Visibility.Visible:Visibility.Collapsed;}
@@ -63,10 +102,12 @@ internal sealed class PlayerView {
         Label(b,(string)b.Tag);
         b.Click+=delegate{action();Wake();};
         b.MouseEnter+=delegate{
+            if(selected!=null)return;
             if(name=="Back")Part<Border>("BackHint").Visibility=Visibility.Visible;
             else ShowHint((string)b.Tag,b.TranslatePoint(new Point(b.ActualWidth/2,0),Root).X);
         };
         b.MouseLeave+=delegate{
+            if(selected!=null)return;
             Part<Border>("BackHint").Visibility=Visibility.Hidden;
             hint.Visibility=Visibility.Hidden;
         };
@@ -99,10 +140,11 @@ internal sealed class PlayerView {
         Part<Path>("Play").Visibility=Show(player.Paused);
         Part<Path>("Pause").Visibility=Show(!player.Paused);
         Label(toggle,player.Paused?"Play":"Pause");
-        seek.IsEnabled=Part<Button>("Rewind").IsEnabled=Part<Button>("Forward").IsEnabled=player.Duration>0;
+        seek.IsEnabled=row[1].IsEnabled=row[2].IsEnabled=player.Duration>0;
         Part<TextBlock>("Total").Text=player.Duration>0?Time(player.Duration):"--:--";
         if(!seek.IsMouseCaptured)SetProgress(player.Seconds);
-        if(toggle.IsMouseOver)hintText.Text=(string)toggle.Tag;
+        if(selected==seek)ShowSeekFocus();
+        if(selected==null && toggle.IsMouseOver)hintText.Text=(string)toggle.Tag;
     }
     void SetProgress(double seconds) {
         elapsed.Text=Time(seconds);
@@ -116,7 +158,7 @@ internal sealed class PlayerView {
             seek.CaptureMouse();
             PreviewSeek(e);
         };
-        seek.MouseMove+=delegate(object sender,MouseEventArgs e){PreviewSeek(e);};
+        seek.MouseMove+=delegate(object sender,MouseEventArgs e){if(selected==null)PreviewSeek(e);};
         seek.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){
             if(!seek.IsMouseCaptured)return;
             player.Seek(Fraction(e)*player.Duration);
@@ -124,7 +166,7 @@ internal sealed class PlayerView {
             Wake();
         };
         seek.LostMouseCapture+=delegate{if(!seek.IsMouseOver)ClearHint();};
-        seek.MouseLeave+=delegate{if(!seek.IsMouseCaptured)ClearHint();};
+        seek.MouseLeave+=delegate{if(selected==null && !seek.IsMouseCaptured)ClearHint();};
     }
     double Fraction(MouseEventArgs e) {
         return Math.Max(0,Math.Min(1,e.GetPosition(seek).X/seek.ActualWidth));
@@ -144,13 +186,13 @@ internal sealed class PlayerView {
     }
     public void Reset() {
         if(seek.IsMouseCaptured)seek.ReleaseMouseCapture();
+        Select(null);
         CloseTracks();
-        ClearHint();
-        Part<Border>("BackHint").Visibility=Visibility.Hidden;
     }
     void CloseTracks() {
         panel.Visibility=Visibility.Collapsed;
         Root.Background=null;
+        if(selected!=null)Select(settings);
     }
     void ToggleTracks() {
         if(panel.Visibility==Visibility.Visible){CloseTracks();return;}
@@ -161,6 +203,7 @@ internal sealed class PlayerView {
         panel.Visibility=Visibility.Visible;
         // While the menu is open a click on the picture should only dismiss it.
         Root.Background=new SolidColorBrush(Color.FromArgb(1,0,0,0));
+        if(selected!=null)SelectColumn(0);
     }
     void FillTracks(bool audio,MpcSession.Tracks tracks) {
         string kind=audio?"Audio":"Subtitle";
@@ -187,10 +230,10 @@ internal sealed class PlayerView {
         var name=new TextBlock {Text=parts.Success?parts.Groups[1].Value:text,TextWrapping=TextWrapping.Wrap};
         lines.Children.Add(name);
         if(parts.Success)lines.Children.Add(new TextBlock{Text=parts.Groups[2].Value,TextWrapping=TextWrapping.Wrap,
-            FontSize=14,Opacity=.72,Margin=new Thickness(0,3,0,0)});
+            FontSize=Math.Round(14*textScale),Opacity=.72,Margin=new Thickness(0,3,0,0)});
         if(selected) {
             name.FontWeight=FontWeights.SemiBold;name.Foreground=Brushes.White;
-            row.Children.Add(new Path{Data=Geometry.Parse("M1,8 L7,14 18,2"),Stroke=Brushes.White,
+            row.Children.Add(new Path{Data=Geometry.Parse("M1,8 L7,14 18,2"),Stroke=(Brush)Root.Resources["Accent"],
                 StrokeThickness=2.5,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Left});
         }
         row.Children.Add(lines);
@@ -198,5 +241,91 @@ internal sealed class PlayerView {
         AutomationProperties.SetName(button,text);
         button.Click+=delegate{action();CloseTracks();Wake();};
         list.Children.Add(button);
+    }
+
+    // Remote focus is drawn by the overlay. Windows focus stays in MPC so
+    // media keys, the red button and native dialogs continue to work.
+    public void Pointer() {if(selected!=null)Select(null);}
+    void Select(FrameworkElement next) {
+        if(selected!=null)Selector.SetIsSelected(selected,false);
+        selected=next;
+        seekTarget=null;
+        ClearHint();
+        seekFocus.Visibility=Visibility.Hidden;
+        Part<Border>("BackHint").Visibility=Show(next==back);
+        Part<TextBlock>("SettingsHint").Visibility=Show(next==settings);
+        if(next==null)return;
+        if(next==seek){ShowSeekFocus();return;}
+        Selector.SetIsSelected(next,true);
+        if(panel.Visibility==Visibility.Visible){
+            Root.UpdateLayout();
+            next.BringIntoView();
+        }
+    }
+    void ShowSeekFocus() {
+        double seconds=seekTarget??player.Seconds;
+        double x=(Root.Width-72)*Math.Min(1,seconds/Math.Max(1,player.Duration));
+        played.Height=Part<Border>("Rail").Height=6;
+        seekFocus.Visibility=Visibility.Visible;
+        seekFocus.RenderTransform=new TranslateTransform(x-seekFocus.Width/2,0);
+        ShowHint(Time(seconds)+(seekTarget.HasValue?"   ·   OK to seek":""),36+x);
+    }
+    void SelectColumn(int index) {
+        column=index;
+        var items=columns[column].Children;
+        int current=column==0?player.Sound.Selected:player.Captions.Selected+1;
+        Select((Button)items[Math.Max(0,Math.Min(current,items.Count-1))]);
+    }
+    static void Activate(Button button) {
+        if(button.IsEnabled)button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+    void NavigateTracks(RemoteKey key) {
+        if(key==RemoteKey.Back){CloseTracks();return;}
+        if(selected==null){SelectColumn(key==RemoteKey.Right?1:0);return;}
+        if(key==RemoteKey.OK){Activate((Button)selected);return;}
+        if(key==RemoteKey.Left || key==RemoteKey.Right){
+            int next=key==RemoteKey.Left?0:1;
+            if(next!=column || selected==advanced)SelectColumn(next);
+            return;
+        }
+        var items=columns[column].Children;
+        if(selected==advanced){
+            if(key==RemoteKey.Down)CloseTracks();
+            else Select((Button)items[items.Count-1]);
+            return;
+        }
+        int i=items.IndexOf(selected)+(key==RemoteKey.Up?-1:1);
+        Select(i>=items.Count?advanced:(Button)items[Math.Max(0,i)]);
+    }
+    public void Navigate(RemoteKey key) {
+        if(key==RemoteKey.None || seek.IsMouseCaptured)return;
+        if(panel.Visibility==Visibility.Visible){NavigateTracks(key);return;}
+        if(key==RemoteKey.Back){
+            if(selected==seek)Select(toggle);
+            else player.Back();
+            return;
+        }
+        if(key==RemoteKey.OK){
+            if(selected==seek){
+                if(seekTarget.HasValue)player.Seek(seekTarget.Value);
+                Select(toggle);
+            }else Activate((Button)selected??toggle);
+            return;
+        }
+        if(key==RemoteKey.Down){Select(toggle);return;}
+        if(key==RemoteKey.Up){
+            Select(selected==null || selected==back || selected==seek || !seek.IsEnabled?(FrameworkElement)back:seek);
+            return;
+        }
+        int direction=key==RemoteKey.Right?1:-1;
+        if(selected==null && seek.IsEnabled)Select(seek);
+        if(selected==seek){
+            seekTarget=Math.Max(0,Math.Min(player.Duration,(seekTarget??player.Seconds)+10*direction));
+            ShowSeekFocus();
+            return;
+        }
+        int index=Array.IndexOf(row,selected as Button);
+        do {index+=direction;} while(index>=0 && index<row.Length && !row[index].IsEnabled);
+        if(index>=0 && index<row.Length)Select(row[index]);
     }
 }

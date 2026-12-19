@@ -1,4 +1,4 @@
-const presets={
+export const presets={
  navy:{name:'Deep navy · dark blue',bg:'#060b16',panel:'#0d1729',accent:'#648ed1'},
  abyss:{name:'Abyss · almost-black blue',bg:'#03060c',panel:'#080f1c',accent:'#5379ac'},
  cobalt:{name:'Cobalt night · rich blue',bg:'#070c20',panel:'#101a38',accent:'#6486ed'},
@@ -17,8 +17,29 @@ const presets={
  paper:{name:'Paper · light',bg:'#f3f0e9',panel:'#fffdf8',accent:'#81502a'}
 };
 const $=s=>document.querySelector(s);
-const valid=c=>/^#[0-9a-f]{6}$/i.test(c);
-function ink(hex){const rgb=hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?'#171717':'#f4f4f4';}
+const valid=c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c);
+const rgb=hex=>hex.slice(1).match(/../g).map(c=>parseInt(c,16));
+function luminance(color){
+ const [r,g,b]=color.map(c=>c/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+ return r*.2126+g*.7152+b*.0722;
+}
+function ink(hex){return luminance(rgb(hex))>.179?'#171717':'#f4f4f4';}
+// The movie can be bright or dark regardless of the library's color scheme.
+// Keep the tint of light surfaces and lift dark accents above the video fades.
+export function playbackColors(theme){
+ const {bg,panel,accent}=['bg','panel','accent'].every(k=>valid(theme?.[k]))?theme:presets.forest;
+ function shade(color,limit){
+  const offset=Math.max(0,Math.min(...color)-limit/2);
+  const scale=Math.min(1,limit/(Math.max(...color)-offset||1));
+  return color.map(c=>(c-offset)*scale);
+ }
+ const highlight=rgb(accent);
+ while(luminance(highlight)<.36){
+  for(let i=0;i<3;i++)highlight[i]=Math.min(255,highlight[i]+1);
+ }
+ const hex=color=>'#'+color.map(c=>Math.round(c).toString(16).padStart(2,'0')).join('');
+ return {bg:hex(shade(rgb(bg),32)),panel:hex(shade(rgb(panel),56)),accent:hex(highlight)};
+}
 function apply(theme){
  const text=ink(theme.bg),panelText=ink(theme.panel),root=document.documentElement;
  for(const [key,value]of Object.entries({bg:theme.bg,panel:theme.panel,accent:theme.accent,text,'panel-text':panelText,'on-accent':ink(theme.accent)}))root.style.setProperty('--'+key,value);
