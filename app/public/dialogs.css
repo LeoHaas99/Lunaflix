@@ -345,6 +345,11 @@ html[data-look=cinema] {
     .eyebrow {letter-spacing:0;font-size:1em;color:var(--mark);margin:0 0 .6em}
     .close {top:var(--ui);right:var(--ui)}
   }
+  :is(#profilesDialog,#chipAvatar) {
+    .avatar-tile[data-face=luna] {background:linear-gradient(145deg,#c9adff,#7951b2)}
+    .avatar-tile[data-face=jaydy] {background:linear-gradient(145deg,#93e5dc,#218c9e)}
+    .avatar-portrait {width:100%;height:100%}
+  }
   /* Keep the portraits centered independently of the brand and exit button. */
   #profilesDialog {
     --key:var(--base-text);--surface:var(--bg);--text:var(--base-text);
@@ -396,9 +401,6 @@ html[data-look=cinema] {
     .viewer-caption {white-space:normal;text-wrap:balance}
     #addViewer .viewer-caption {font-size:min(1em,calc(var(--portrait) * .19))}
     .avatar-tile {border-radius:var(--round)}
-    .avatar-tile[data-face=luna] {background:linear-gradient(145deg,#c9adff,#7951b2)}
-    .avatar-tile[data-face=jaydy] {background:linear-gradient(145deg,#93e5dc,#218c9e)}
-    .avatar-portrait {width:100%;height:100%}
     .avatar-add {border:0;background:none;color:var(--bg)}
     .avatar-add .icon {
       width:54%;height:54%;padding:3%;border-radius:50%;background:var(--quiet);
@@ -418,6 +420,15 @@ html[data-look=cinema] {
       background:transparent;color:var(--quiet);
     }
     #manageViewers .icon,.editor-title .eyebrow {display:none}
+    #viewerSwitchError {margin:1em 0 0;color:var(--key)}
+    .profile-transition {
+      position:fixed;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none;
+      --size:clamp(84px,min(7.6vw,14.3dvh),300px);
+    }
+    .profile-transition>div {position:absolute;inset:0;background:var(--bg)}
+    .profile-transition .avatar-tile {width:var(--size)}
+    &.revealing-home,&.revealing-home::backdrop {background:transparent;backdrop-filter:none}
+    &.revealing-home :is(.profiles-top,.profile-stage) {visibility:hidden}
     #manageViewers:is(:hover,:focus-visible) {color:var(--key)}
     &[data-mode=manage] #manageViewers {background:var(--key);color:var(--bg);border-color:var(--key);font-weight:650}
     &[data-mode=manage] #manageViewers:hover {background:var(--accent);color:var(--on-accent);border-color:transparent}
@@ -435,6 +446,7 @@ html[data-look=cinema] {
     --question:clamp(36px,min(4vw,8.1dvh),158px);
     --name:calc(var(--cinema-type) * 1.1);
   }
+  &:has(#profilesDialog.revealing-home) #chipAvatar {visibility:hidden}
   /* Only the portrait gets the focus frame, never a second ring around the name. */
   &[data-remote=on] #profilesDialog .viewer-tile:focus,
   &:not([data-remote]) #profilesDialog .viewer-tile:hover,
@@ -466,6 +478,11 @@ html[data-look=cinema] {
 }
 @media(prefers-reduced-motion:no-preference) {
   html[data-look=cinema] {
+    #profilesDialog:not(.revealing-home) .profile-transition::after {
+      content:"";position:absolute;top:calc(50% + var(--size) * .65);width:var(--size);height:max(2px,.14vw);
+      background:linear-gradient(90deg,transparent,var(--focus-color),transparent) -150% 0 / 60% 100% no-repeat;
+      animation:loading-profile 1.1s ease-in-out .55s infinite;
+    }
     #profilesDialog[open] :is(.profile-stage,.profile-editor) {animation:show-profiles .28s cubic-bezier(.2,.8,.3,1)}
     #profilesDialog .viewer-tile {transition:color .16s}
     #profilesDialog .viewer-tile .avatar-tile {transition:box-shadow .16s,transform .18s ease-out,background-color .16s}
@@ -477,6 +494,7 @@ html[data-look=cinema] {
   }
   @keyframes show-editor {from {translate:2.2em 0;opacity:0}}
   @keyframes show-profiles {from {transform:scale(.965);opacity:0}}
+  @keyframes loading-profile {to {background-position:250% 0}}
   @keyframes show-page {from {translate:0 .38em;opacity:0}}
 }
 @media(max-width:1240px) {

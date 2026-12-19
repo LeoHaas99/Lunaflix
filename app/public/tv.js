@@ -383,6 +383,11 @@ export function connectTV(redraw){
   new MutationObserver(()=>{if((tv()||root.dataset.remote)&&d.open&&topDialog()===d)focus(destination(d),false);}).observe(d,{attributes:true,attributeFilter:['open']});
   d.addEventListener('close',()=>{
    stack=stack.filter(x=>x!==d);const prev=opener.get(d);opener.delete(d);
+   if(d.id==='profilesDialog'&&d.returnValue==='home'){
+    d.returnValue='';
+    if(!topDialog()&&(tv()||root.dataset.remote))focus(mainFirst(),false);
+    return;
+   }
    if(!prev||(!tv()&&!root.dataset.remote))return;
    const scope=topDialog()||document;
    // A close event is queued. The user may already have moved on or opened another panel.

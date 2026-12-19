@@ -40,7 +40,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/settings.js','/dialogs.css','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/episodes.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/settings.js','/dialogs.css','/profile-transition.js','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/episodes.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const pointers=await fetch(base+'/pointers.svg');
     assert.equal(pointers.status,200);assert.equal(pointers.headers.get('content-type'),'image/svg+xml');
     const portrait=await fetch(base+'/jaydy-avatar.png');

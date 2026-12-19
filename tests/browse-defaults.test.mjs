@@ -83,7 +83,17 @@ test('each browsing view has its own draft, temporary filters and reset target',
  kinds[2].onclick();assert.deepEqual(home(),['series','remaining']);
  kinds[1].onclick();control.load('p',initial);assert.deepEqual(home(),['movie','remaining']);
  control.enter('series');control.enter(null);assert.deepEqual(home(),['series','remaining']);
+ const artwork=[get('#featureImage'),get('#featurePoster')];
+ for(const img of artwork)Object.assign(img,{
+  src:'previous-viewer.jpg',removeAttribute(key){delete this[key];},
+  parentElement:{querySelector:selector=>selector==='.previous-still'?{remove(){img.stillRemoved=true;}}:null}
+ });
+ get('#missingCovers').checked=true;
+ control.load('p',initial);
+ assert.ok(artwork.every(img=>img.src&&!img.hidden));
  control.load('different profile',readBrowseDefaults());assert.deepEqual(live(),['unwatched','oldest']);assert.deepEqual(control.collectionTV,{enabled:false,scope:'scripted'});
+ assert.ok(artwork.every(img=>img.stillRemoved&&img.hidden&&!img.src));
+ assert.equal(get('#missingCovers').checked,false);
  assert.deepEqual(home(),['all','recent']);
  assert.equal(get('#missingDirectorMovies').checked,false);assert.equal(get('#splitCollectionSeasons').checked,false);
  assert.equal(get('#directorDiscoveryScope').value,'features');assert.equal(get('#hideUnreleasedDirectorMovies').checked,true);

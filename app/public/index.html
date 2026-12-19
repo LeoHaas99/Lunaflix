@@ -137,6 +137,7 @@
 <dialog id="profilesDialog" class="profiles-screen" aria-labelledby="profilesHeading"><div class="profiles-top"><div class="profiles-brand"><img src="/lunaflix-logo.png?v=1" alt=""><span>Lunaflix</span></div><button type="button" id="exitProfiles" aria-label="Close profiles">×</button></div>
  <div id="viewerChooser" class="profile-stage"><h2 id="profilesHeading">Who’s watching?</h2>
   <div id="viewerList" class="viewer-list" role="group" aria-label="Profiles"></div><button id="manageViewers" type="button" class="profile-manage"><svg class="icon" aria-hidden="true"><use href="/icons.svg#edit"></use></svg><span>Manage profiles</span></button>
+  <p id="viewerSwitchError" role="alert" hidden></p>
  </div>
  <form id="viewerForm" class="profile-editor" hidden><div class="editor-title"><p class="eyebrow">Lunaflix profiles</p><h2 id="editorHeading">Add profile</h2></div>
   <div class="editor-main"><div class="preview-column"><div id="viewerPreview" class="editor-avatar"></div><button type="button" class="photo-btn" id="uploadAvatar"><svg class="icon" aria-hidden="true"><use href="/icons.svg#photo"></use></svg><span>Upload photo</span></button><input id="avatarFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></div>

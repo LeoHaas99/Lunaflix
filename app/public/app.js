@@ -1,5 +1,5 @@
 import {watchUpdates} from './updates.js';
-import {viewerHeaders,resolveViewer,showViewer,connectViewers} from './viewers.js';
+import {viewerHeaders,viewerLibrary,resolveViewer,showViewer,connectViewers} from './viewers.js';
 import {paintCollections,connectCollectionsEditor,folderCard,savedCard,bindShelfArtwork,enterShelf} from './collections.js';
 import {connectDirectorChoices,groupLibrary,directorCounts} from './director-links.js';
 import {connectSeriesDetailSeasons} from './series-detail-seasons.js';
@@ -105,11 +105,41 @@ function detailDate(g){
  return (g.kind==='series'?'First aired ':'Released ')+`<time datetime="${date}">${esc(dateLabel(g,art))}</time> · `;
 }
 async function load(){
- const revision=favoriteRevision,hiddenAtStart=hiddenRevision,lookAtStart=cinema.revision,next=await(await fetch('/api/library',{headers:viewerHeaders()})).json();
+ const revision=favoriteRevision,hiddenAtStart=hiddenRevision,lookAtStart=cinema.revision,next=await viewerLibrary();
+ if(next.profile.id!==viewerHeaders()['X-Lunaflix-Profile'])return;
  // A scan or focus refresh that started before a star click may still be in flight.
  if(revision!==favoriteRevision&&library?.profile.id===next.profile.id)next.favorites=library.favorites;
  if(hiddenAtStart!==hiddenRevision&&library?.profile.id===next.profile.id)next.hiddenCollectionTitles=library.hiddenCollectionTitles;
- library=next;for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){lb.hidden=!library.letterboxdProfile;if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';else lb.removeAttribute('href');}showViewer(library);browse.load(library.profile.id,library.browseDefaults);showStartup(library.windowStartup);if(!playerOverlay.disabled)playerOverlay.checked=library.playerOverlay;appearance.load(library.appearance);cinema.load(library.libraryLook,lookAtStart);groups=groupLibrary(library.items,library.directorLinks,library.movieDirectors);ownedSeasons=ownedSeasonIndex(groups,library.artwork||{});localSeriesIds=new Set(groups.filter(g=>g.kind==='series').map(g=>g.id));shelfCounts=directorCounts(groups,library.artwork);favoriteTargets=favoriteCatalog(shelfCounts.keys(),library.movieDirectors,library.customCollections,groups);$('#collectionCount').textContent=(library.customCollections||[]).length;$('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;$('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;$('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';$('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;$('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';collections();render();showArtworkStatus();if(library.scanning)setTimeout(load,1000);}
+ applyLibrary(next,lookAtStart);
+ collections();render();
+}
+function applyLibrary(next,lookAtStart){
+ library=next;
+ for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){
+  lb.hidden=!library.letterboxdProfile;
+  if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';
+  else lb.removeAttribute('href');
+ }
+ showViewer(library);
+ browse.load(library.profile.id,library.browseDefaults);
+ showStartup(library.windowStartup);
+ if(!playerOverlay.disabled)playerOverlay.checked=library.playerOverlay;
+ appearance.load(library.appearance);
+ cinema.load(library.libraryLook,lookAtStart);
+ groups=groupLibrary(library.items,library.directorLinks,library.movieDirectors);
+ ownedSeasons=ownedSeasonIndex(groups,library.artwork||{});
+ localSeriesIds=new Set(groups.filter(g=>g.kind==='series').map(g=>g.id));
+ shelfCounts=directorCounts(groups,library.artwork);
+ favoriteTargets=favoriteCatalog(shelfCounts.keys(),library.movieDirectors,library.customCollections,groups);
+ $('#collectionCount').textContent=(library.customCollections||[]).length;
+ $('#movieCount').textContent=groups.filter(g=>g.kind==='movie').length;
+ $('#seriesCount').textContent=groups.filter(g=>g.kind==='series').length;
+ $('#drive').textContent=Object.values(library.online).every(Boolean)?'● HDD connected':'○ Library available offline';
+ $('#footerStatus').textContent=`${library.items.length} FILES · MPC-BE ${library.playerFound?'READY':'NOT FOUND'}`;
+ $('#notice').textContent=library.scanning?'Scanning your library…':library.scanInfo.errors?.join(' · ')||'';
+ showArtworkStatus();
+ if(library.scanning)setTimeout(load,1000);
+}
 function collections(preferred){
  const field=$('#collection'), saved=preferred??field.value;
  const names=(view==='movie'?[...shelfCounts.keys()].filter(name=>visibleDirector(name)||(movieLayout==='folders'&&name===saved)):[...new Set(groups.filter(g=>g.kind===view).flatMap(g=>g.collections))]).sort((a,b)=>a.localeCompare(b));
@@ -1145,8 +1175,9 @@ async function refreshPlayback(fresh=false){
  try{
   const headers=viewerHeaders();
   const r=await fetch('/api/progress'+(fresh?'?fresh=1':''),{headers});
-  if(!r.ok||headers['X-Lunaflix-Profile']!==viewerHeaders()['X-Lunaflix-Profile'])return;
+  if(!r.ok)return;
   const {states,...next}=await r.json();
+  if(headers['X-Lunaflix-Profile']!==viewerHeaders()['X-Lunaflix-Profile'])return;
   if(library?.profile.id===headers['X-Lunaflix-Profile']&&
      (JSON.stringify(next)!==JSON.stringify(library.playback)||JSON.stringify(states)!==JSON.stringify(library.states))){
    library.playback=next;library.states=states;render();if($('#details').open)detail(current);
@@ -1172,7 +1203,9 @@ async function resetProgress(g){
  await resetFileProgress(g,p.file.id);
 }
 async function resetFileProgress(g,id){
+ const profile=library.profile.id;
  const response=await post('progress/reset',{id});
+ if(profile!==library.profile.id)return;
  library.playback=response.playback;render();
  if($('#details').open&&current===g.id)detail(g.id);
  toast('Playback position reset for '+library.profile.name+'.');
@@ -1373,4 +1406,10 @@ $('#watchedPromptYes').onclick=()=>answerWatchedPrompt(true);
 $('#watchedPromptNo').onclick=()=>answerWatchedPrompt(false);
 $('#watchedPrompt').addEventListener('cancel',e=>{e.preventDefault();answerWatchedPrompt(false);});
 connectTV(()=>{if(library){render();if($('#details').open)detail(current);}});
-if(library)connectViewers(post);
+if(library)connectViewers(post,next=>{
+ if(next)applyLibrary(next,cinema.revision);
+ cinema.resetHome();
+ continueKey='';
+ resetCataloguePosition();
+ navigateTo('home');
+});

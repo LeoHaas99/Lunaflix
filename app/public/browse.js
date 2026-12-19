@@ -234,6 +234,13 @@ export function connectBrowse(redraw,post){
   load(profileId,defaults){
    // A scan or playback refresh must preserve temporary filters and unsaved form edits.
    if(profileId===loadedProfile||!defaults)return;
+   if(loadedProfile){
+    picked.clear();
+    $('#missingCovers').checked=false;
+    // Never crossfade a previous viewer's featured title into the next Home.
+    featureImage($('#featureImage'),null);
+    featureImage($('#featurePoster'),null);
+   }
    loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();applyContinue();
    draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';
   },

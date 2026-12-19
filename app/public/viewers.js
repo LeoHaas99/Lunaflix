@@ -1,9 +1,17 @@
 import {presets,defaultPresets,face,glyph} from './avatar-presets.js';
+import {startProfileTransition} from './profile-transition.js';
 const $=s=>document.querySelector(s);
 const context=new URL(location.href).searchParams.get('layout')==='tv'?'tv':'desk';
 const key='lunaflix.viewer.'+context;
 let selected='main',people=[],askOnStartup=false;
-export const viewerHeaders=()=>({'X-Lunaflix-Profile':selected});
+export const viewerHeaders=(id=selected)=>({'X-Lunaflix-Profile':id});
+export async function viewerLibrary(id=selected,signal){
+ const response=await fetch('/api/library',{headers:viewerHeaders(id),signal});
+ if(!response.ok)throw Error('Could not load the library.');
+ const data=await response.json();
+ if(data.profile?.id!==id)throw Error('The selected profile is unavailable.');
+ return data;
+}
 function remember(id){selected=id;try{sessionStorage.setItem(key,id);localStorage.setItem(key,id);}catch{}}
 export async function resolveViewer(){
  const r=await fetch('/api/profiles');if(!r.ok)throw Error('Could not load profiles.');
@@ -40,8 +48,10 @@ export async function thumbnail(file){
   return {type:'photo',data};
  }finally{img.close();}
 }
-export function connectViewers(post){
+export function connectViewers(post,enterHome){
  const dialog=$('#profilesDialog'),chooser=$('#viewerChooser'),form=$('#viewerForm'),input=$('#viewerName'),fileInput=$('#avatarFile');
+ const switchError=$('#viewerSwitchError');
+ let switching=null;
  let mode='choose',returnMode='choose',editing=null,draft,original,saving=false,generation=0,loadingPhoto=false;
  function focus(el){
   if(!el)return;
@@ -54,6 +64,7 @@ export function connectViewers(post){
   b.append(art,cap);return b;
  }
  function grid(which='choose',highlight=selected,moveFocus=true){
+  switchError.hidden=true;
   generation++;loadingPhoto=false;mode=which;editing=null;form.hidden=true;chooser.hidden=false;dialog.dataset.mode=mode;
   dialog.setAttribute('aria-labelledby','profilesHeading');$('#profilesHeading').textContent=mode==='manage'?'Manage profiles':'Who’s watching?';
   const buttons=people.map(p=>{
@@ -67,10 +78,44 @@ export function connectViewers(post){
   $('#manageViewers').replaceChildren(...(mode==='manage'?[document.createTextNode('Done')]:[glyph('edit'),document.createTextNode('Manage profiles')]));
   if(moveFocus&&dialog.open)focus(buttons.find(b=>b.dataset.viewer===highlight)||buttons[0]);
  }
- function choose(id){const same=selected===id;remember(id);dialog.close();if(!same)location.reload();}
+ async function choose(id,button){
+  if(switching)return;
+  const same=selected===id;
+  // Classic and the fallback after deleting the active viewer retain their normal navigation.
+  if(!button||document.documentElement.dataset.look!=='cinema'){
+   remember(id);dialog.close();if(!same)location.reload();return;
+  }
+  switchError.hidden=true;
+  const transition=startProfileTransition(dialog,button);
+  const controller=new AbortController();
+  switching=controller;
+  dialog.setAttribute('aria-busy','true');
+  chooser.inert=$('.profiles-top').inert=true;
+  let next;
+  try{
+   // Until the new library is ready, all other requests still belong to the old viewer.
+   if(!same)next=await viewerLibrary(id,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
+   if(controller.signal.aborted||!dialog.open)return;
+   remember(id);
+   enterHome(next);
+   await transition?.reveal();
+   dialog.close('home');
+  }catch{
+   if(controller.signal.aborted)return;
+   if(selected===id){location.reload();return;}
+   switchError.textContent='Could not open this profile. Please try again.';
+   switchError.hidden=false;
+  }finally{
+   transition?.remove();
+   chooser.inert=$('.profiles-top').inert=false;
+   dialog.removeAttribute('aria-busy');
+   switching=null;
+   if(dialog.open)focus(button);
+  }
+ }
  async function open(){
-  if(saving)return;grid('choose',selected,false);if(!dialog.open)dialog.showModal();focus($('#viewerList [aria-pressed=true]'));
-  try{const r=await fetch('/api/profiles');if(r.ok){const next=(await r.json()).profiles;if(dialog.open&&mode==='choose'&&JSON.stringify(next)!==JSON.stringify(people)){const id=document.activeElement?.dataset.viewer;people=next;grid('choose',id||selected);}}}catch{}
+  if(saving||switching)return;grid('choose',selected,false);if(!dialog.open)dialog.showModal();focus($('#viewerList [aria-pressed=true]'));
+  try{const r=await fetch('/api/profiles');if(r.ok){const next=(await r.json()).profiles;if(dialog.open&&!switching&&mode==='choose'&&JSON.stringify(next)!==JSON.stringify(people)){const id=document.activeElement?.dataset.viewer;people=next;grid('choose',id||selected);}}}catch{}
  }
  function paint(){
   $('#viewerPreview').replaceChildren(face(draft));for(const b of $('#avatarPalette').children)b.setAttribute('aria-pressed',String(draft?.type==='preset'&&draft.id===b.dataset.avatar));
@@ -89,7 +134,12 @@ export function connectViewers(post){
  }
  $('#chooseProfile').onclick=open;
  $('#manageViewers').onclick=()=>grid(mode==='manage'?'choose':'manage');
- $('#viewerList').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='addViewer')startEdit();else if(b.dataset.viewer){const p=people.find(p=>p.id===b.dataset.viewer);if(p){if(mode==='manage')startEdit(p);else choose(p.id);}}};
+ $('#viewerList').onclick=e=>{
+  const b=e.target.closest('button');if(!b||switching)return;
+  if(b.id==='addViewer')return startEdit();
+  const person=people.find(p=>p.id===b.dataset.viewer);
+  if(person)return mode==='manage'?startEdit(person):choose(person.id,b);
+ };
  $('#avatarPalette').onclick=e=>{const b=e.target.closest('[data-avatar]');if(!b||saving)return;generation++;loadingPhoto=false;draft={type:'preset',id:b.dataset.avatar};$('#viewerMessage').textContent='';paint();};
  $('#uploadAvatar').onclick=()=>{if(!saving)fileInput.click();};
  fileInput.onchange=async()=>{
@@ -120,6 +170,7 @@ export function connectViewers(post){
  $('#viewerCancel').onclick=()=>{if(!saving)cancelEdit();};
  $('#exitProfiles').onclick=()=>{if(!saving)dialog.close();};
  function back(e){
+  if(switching){e.preventDefault();switching.abort();return;}
   if(!saving&&mode==='choose')return;
   e.preventDefault();
   if(saving)return;
@@ -131,7 +182,7 @@ export function connectViewers(post){
  dialog.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing)back(e);
  });
- dialog.addEventListener('close',()=>{generation++;loadingPhoto=false;});
+ dialog.addEventListener('close',()=>{switching?.abort();generation++;loadingPhoto=false;});
  form.onsubmit=async e=>{
   e.preventDefault();if(saving||loadingPhoto||!$('#viewerWarning').hidden)return;
   const isEdit=!!editing,request=generation;saving=true;form.querySelectorAll('button,input').forEach(b=>b.disabled=true);

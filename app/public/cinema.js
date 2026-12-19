@@ -299,6 +299,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
   next.onclick = () => page(1);
   return {
     get revision() { return revision; },
+    resetHome() { row='watch';recentPage=0; },
     load(value, requestRevision) {
       if (!saving && requestRevision === revision) look = value === 'classic' ? 'classic' : 'cinema';
     },

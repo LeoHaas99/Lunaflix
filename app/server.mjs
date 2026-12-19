@@ -554,6 +554,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/cinema.js']='cinema.js';
   assets['/cinema.css']='cinema.css';
   assets['/dialogs.css']='dialogs.css';
+  assets['/profile-transition.js']='profile-transition.js';
   assets['/settings.js']='settings.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
