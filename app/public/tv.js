@@ -58,7 +58,7 @@ function apply(mode,size){
  root.dataset.tvText=size==='extra'?'extra':'large';
  document.querySelectorAll('[data-display]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.display===root.dataset.screen)));
  document.querySelectorAll('[data-text-size]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.textSize===root.dataset.tvText)));
- $('#displaySwitch').textContent=tv()?'Desktop layout':'TV layout';
+ $('#displaySwitch span').textContent=tv()?'Desktop layout':'TV layout';
  document.title=tv()?'Lunaflix TV — Your private cinema':'Lunaflix — Your private cinema';
  onChange?.();window.dispatchEvent(new Event('lunaflix-display'));
 }
@@ -80,6 +80,7 @@ export const pageSize=()=>{
 export const isTV=tv;
 function topDialog(){return stack.filter(d=>d.open).at(-1)||document.activeElement?.closest('dialog[open]')||$('dialog[open]');}
 function destination(d){
+ if(cinema()&&d.id==='settingsDialog')return d.querySelector('[role=tab][aria-selected=true]');
  if(d.id==='details')return d.querySelector('.actions .play,.file-row .play')||d.querySelector('.close');
  if(d.id==='collectionsDialog')return visible($('#editCollection'))?$('#editCollection'):$('#collectionName');
  if(cinema()&&d.id==='filterDialog')return d.querySelector('[data-status][aria-pressed=true]');
@@ -292,10 +293,26 @@ function filterArrows(dialog,el,key){
   actions.includes(el)?el:$('#doneFilters')];
  focus(rows[rows.indexOf(el)+(key==='ArrowUp'?-1:1)]);
 }
+// Keep the active settings section in place while moving across its fields.
+function settingsArrows(dialog,el,key){
+ const selected=destination(dialog),tabs=selected.parentElement,close=dialog.querySelector('.close');
+ const horizontal=tabs.getAttribute('aria-orientation')==='horizontal';
+ const controls=all(dialog.querySelector('.settings-page.current'));
+ if(el===close){if(key==='ArrowDown'||key==='ArrowRight')focus(selected);return;}
+ if(tabs.contains(el)){
+  if(key===(horizontal?'ArrowDown':'ArrowRight'))focus(controls[0]);
+  else if(key===(horizontal?'ArrowLeft':'ArrowUp'))focus(el.previousElementSibling||close);
+  else if(key===(horizontal?'ArrowRight':'ArrowDown'))focus(el.nextElementSibling);
+  else focus(close);
+  return;
+ }
+ if(!focus(nearest(el,controls,key))&&(key==='ArrowLeft'||key==='ArrowUp'))focus(selected);
+}
 function arrows(key){
  const el=document.activeElement, dialog=topDialog(), menu=$('#cardMenu');
  if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
  if(cinema()&&dialog?.id==='filterDialog'&&dialog.contains(el)){filterArrows(dialog,el,key);return true;}
+ if(cinema()&&dialog?.id==='settingsDialog'&&dialog.contains(el)){settingsArrows(dialog,el,key);return true;}
  if(dialog){if(!dialog.contains(el))focus(destination(dialog));else if(dialog.id!=='details'||!seasonArrows(el,key))focus(nearest(el,all(dialog),key));return true;}
  if(el.closest('aside')){
   const row=el.closest('.favorite-row');
@@ -349,7 +366,7 @@ export function connectTV(redraw){
  const sizeObserver=new ResizeObserver(updateTopButton);for(const el of [$('#gridViewport'),$('#catalogueScroll'),$('.content-stage')])sizeObserver.observe(el);
  window.addEventListener('resize',updateTopButton);updateTopButton();
  const full=$('#fullscreenSwitch');
- function fullLabel(){full.hidden=!document.fullscreenEnabled||(!document.fullscreenElement&&Math.abs(innerWidth-screen.width)<=2&&Math.abs(innerHeight-screen.height)<=2);full.textContent=document.fullscreenElement?'Leave fullscreen':'Enter fullscreen';}
+ function fullLabel(){full.hidden=!document.fullscreenEnabled||(!document.fullscreenElement&&Math.abs(innerWidth-screen.width)<=2&&Math.abs(innerHeight-screen.height)<=2);full.querySelector('span').textContent=document.fullscreenElement?'Leave fullscreen':'Enter fullscreen';}
  full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen({navigationUI:'hide'});}catch{const t=$('#toast');t.textContent='Use F11 to toggle fullscreen in this window.';t.style.display='block';setTimeout(()=>t.style.display='none',3500);}};
  fullLabel();window.addEventListener('resize',fullLabel);document.addEventListener('fullscreenchange',fullLabel);
  const sizes=()=>['--shelf-page','--resume-page','--posters'].map(name=>getComputedStyle(root).getPropertyValue(name)).join('|');

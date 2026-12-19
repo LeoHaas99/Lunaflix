@@ -553,6 +553,8 @@ const server=http.createServer(async(req,res)=>{
   assets['/favorites.js']='favorites.js';
   assets['/cinema.js']='cinema.js';
   assets['/cinema.css']='cinema.css';
+  assets['/dialogs.css']='dialogs.css';
+  assets['/settings.js']='settings.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
   assets['/collection-picks.js']='collection-picks.js';

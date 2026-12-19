@@ -18,10 +18,12 @@ import {continueFor,continueList} from './continue.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
+import {connectSettings} from './settings.js';
 import {buildPages,showPage,cinematic,connectCinema,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
 
 watchUpdates();
 const appearance=createAppearance(post);
+const openSettings=connectSettings();
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
@@ -730,7 +732,15 @@ $('#closeApp').onclick=()=>{
  window.close();
  setTimeout(()=>{toast('Your browser blocked closing this window. Close this tab manually.');},500);
 };
-$('#settings').onclick=()=>{refreshStorage();browse.open();appearance.open();showBackupStatus();for(const [k,v]of Object.entries(library.settings)){const input=$('#settingsForm').elements[k];if(input.type==='checkbox')input.checked=v;else input.value=v;}showArtworkStatus();$('#tmdbToken').value='';$('#settingsDialog').showModal();};
+$('#settings').onclick=()=>{
+ refreshStorage();browse.open();appearance.open();showBackupStatus();
+ for(const [key,value] of Object.entries(library.settings)){
+  const input=$('#settingsForm').elements[key];
+  if(input.type==='checkbox')input.checked=value;else input.value=value;
+ }
+ showArtworkStatus();$('#tmdbToken').value='';
+ openSettings();
+};
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await post('settings',{movies:f.movies.value,series:f.series.value,player:f.player.value,fullscreen:f.fullscreen.checked});$('#settingsDialog').close();await post('scan');await load();toast('Settings saved');}catch(e){toast(e.message);}};
 $('#phoneAccess').onclick=async()=>{
  const status=$('#phoneAccessStatus');
@@ -1074,7 +1084,15 @@ cardMenu.addEventListener('click',async e=>{
  }catch(err){toast(err.message);}
 });
 
-async function showBackupStatus(){try{const b=await(await fetch('/api/backups')).json();$('#backupStatus').textContent=!b.enabled?'Automatic backups are not configured.':b.running?'Saving backup...':b.error||('Last successful backup check: '+(b.lastSuccess?new Date(b.lastSuccess).toLocaleString():'Not yet')+' ? '+b.destination);$('#backupNow').disabled=!b.enabled||b.running;if(b.running&&$('#settingsDialog').open)setTimeout(showBackupStatus,1500);}catch{$('#backupStatus').textContent='Backup status unavailable.';}}
+async function showBackupStatus(){
+ try{
+  const b=await(await fetch('/api/backups')).json();
+  const last=b.lastSuccess?'Last successful backup check · '+new Date(b.lastSuccess).toLocaleString():'No successful backup check yet';
+  $('#backupStatus').textContent=!b.enabled?'Automatic backups are not configured.':b.running?'Saving backup…':b.error||[last,b.destination].filter(Boolean).join(' · ');
+  $('#backupNow').disabled=!b.enabled||b.running;
+  if(b.running&&$('#settingsDialog').open)setTimeout(showBackupStatus,1500);
+ }catch{$('#backupStatus').textContent='Backup status unavailable.';}
+}
 $('#backupNow').onclick=async()=>{try{await post('backups/run');await showBackupStatus();}catch(e){toast(e.message);}};
 
 // Close only a backdrop click that starts and ends outside the dialog.

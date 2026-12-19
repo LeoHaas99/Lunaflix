@@ -183,6 +183,8 @@ function arrangeControls() {
   move('#sort', '#sortControl');
   move('#navDirectors', '#libraryNav', '#libraryNav [data-view=collections]');
   move('#favoriteShelf', '#catalogueToolbar', '#favoriteScope');
+  move('#appearanceForm', '#prefAppearance');
+  move('.app-status', '#prefLibrary', '#settingsForm');
   if (tv()) {
     for (const selector of ['#chooseProfile', '#libraryTools']) move(selector, '.rail-bottom', '#blackScreen');
   } else {
@@ -259,6 +261,8 @@ export function connectCinema({post, redraw, toast, favorite}) {
       look = (await post('library-look', {look:button.dataset.look})).look;
       revision++;
       redraw();
+      // Classic puts this switch halfway down a single scrolling dialog.
+      if (button.closest('dialog[open]')) button.scrollIntoView({block:'center',behavior:'instant'});
     } catch (error) { toast(error.message); }
     finally { saving = false; }
   };

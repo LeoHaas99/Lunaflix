@@ -102,8 +102,20 @@ export function episodeScrollTop(before, inset, saved) {
 // The dialog owns the only scrollbar. Until the opening episode reaches the
 // top of the list, shift the banner down by the same amount the rows move up.
 // Below that point the whole page scrolls as usual.
-function anchorEpisodes(dialog, start, choices) {
-  if (!start?.previousElementSibling) return () => {};
+function anchorEpisodes(dialog, browser, start, choices) {
+  if (!start?.previousElementSibling) {
+    // When starting at the beginning, wait for the sticky heading to cover
+    // the first row. Scrolling past the show banner alone isn't enough.
+    const tools = browser.querySelector('.episode-tools');
+    const first = browser.querySelector('.season-block:not([hidden],.season-missing) ' +
+      (browser.classList.contains('one-season') ? '.episode-row' : '.season-bar'));
+    function fade() {
+      browser.classList.toggle('earlier-rows', first.getBoundingClientRect().top < tools.getBoundingClientRect().bottom - 1);
+    }
+    fade();
+    dialog.addEventListener('scroll', fade);
+    return () => dialog.removeEventListener('scroll', fade);
+  }
   const list = start.parentElement, first = list.firstElementChild;
   let distance = 0, inset = 0;
   const top = el => el.getBoundingClientRect().top;
@@ -111,6 +123,7 @@ function anchorEpisodes(dialog, start, choices) {
     const position = Math.round(dialog.scrollTop) - inset;
     choices.set('episodeScroll', position < distance ? {earlier:position} : {later:position - distance});
     const shift = Math.min(distance, Math.max(0, position));
+    browser.classList.toggle('earlier-rows', shift > 0);
     dialog.style.setProperty('--episode-shift', shift + 'px');
   }
   function measure() {
@@ -173,7 +186,10 @@ export function connectEpisodes(dialog, post) {
     const browser = dialog.querySelector('.episode-browser');
     if (!browser) return;
     const picker = browser.querySelector('select');
-    const showSeason = () => anchorEpisodes(dialog, selectSeason(browser, choices, library.states), choices);
+    function showSeason() {
+      const start = selectSeason(browser, choices, library.states);
+      return anchorEpisodes(dialog, browser, start, choices);
+    }
     let release = showSeason();
     if (picker) picker.onchange = () => {
       const scrolled = browser.getBoundingClientRect().top < dialog.getBoundingClientRect().top;

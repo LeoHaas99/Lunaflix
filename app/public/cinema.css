@@ -559,7 +559,13 @@ html[data-look=cinema] #details .episode-browser {
   .episode-tools,&.one-season .season-block:not(.season-missing)>.season-bar {
     position:sticky;top:0;z-index:2;align-self:stretch;min-height:3.3em;
     padding-block:.45em;background:var(--bg);
+    &::after {
+      content:"";position:absolute;inset:100% 0 auto;height:2.45em;pointer-events:none;
+      background:linear-gradient(var(--bg) 2%,color-mix(in srgb,var(--bg) 75%,transparent) 36%,transparent);
+      opacity:var(--episode-fade,0);transition:opacity .16s ease;
+    }
   }
+  &.earlier-rows {--episode-fade:1}
   :is(.episode-play,.episode-actions button,.season-toggle,.season-search) {scroll-margin-top:4em}
   .episode-tools {grid-column:1/-1;display:flex;align-items:center;gap:1.1em;min-width:0}
   h2 {margin:0;font:680 var(--cinema-heading)/1.2 "Segoe UI",sans-serif;letter-spacing:-.025em}
@@ -902,18 +908,11 @@ html[data-look=cinema] {
 }
 /* Secondary options sit at the edge of the library; the main grid stays visible. */
 html[data-look=cinema] {
-  #toolsDialog {
-    font-size:var(--ui);width:min(26em,92vw);min-width:0;max-width:none;max-height:88dvh;
-    padding:1.5em 1.6em;border:1px solid var(--line);border-radius:var(--action-corner);
-    background:var(--panel);color:var(--panel-text);box-shadow:0 1em 5em #0006;
-  }
-  #toolsDialog::backdrop {background:#01040a66;backdrop-filter:none}
-  #toolsDialog h2 {font:650 1.35em/1.25 "Segoe UI",sans-serif;margin:0 2em 1em 0}
-  :is(#filterDialog,#toolsDialog) .close {
+  #filterDialog .close {
     inset:.68em .75em auto auto;display:grid;place-items:center;width:1.6em;height:1.6em;
     line-height:1;font-size:1.4em;border-radius:var(--action-corner);padding:0;z-index:1;
   }
-  :is(#filterDialog,#toolsDialog) .close:hover {background:color-mix(in srgb,currentColor 13%,transparent)}
+  #filterDialog .close:hover {background:color-mix(in srgb,currentColor 13%,transparent)}
   #filterDialog {
     --pad:1.8em;
     --text:var(--panel-text);
@@ -991,9 +990,6 @@ html[data-look=cinema] {
   #filterDialog .secondary {color:var(--muted);background:transparent}
   #filterDialog .primary:hover {background:var(--accent);color:var(--on-accent)}
   #filterDialog .secondary:hover {color:var(--panel-text)}
-  #toolsDialog .tool-label {margin:.9em .7em .3em}
-  #toolsDialog #settings {display:flex;gap:.75em;align-items:center;background:color-mix(in srgb,var(--text) 7%,transparent)}
-  #toolsDialog .tool-list :is(button,a) {padding:.52em .7em}
   .topbar :is(button,a):focus,.rail :is(button,a):focus,.topbar :is(button,a):focus-visible {outline:none;box-shadow:none}
   .topbar .brand {position:relative}
   .topbar :is(button,a):focus-visible::after,&[data-remote=on] .topbar :is(button,a):focus::after,
@@ -1005,12 +1001,7 @@ html[data-look=cinema] {
   .rail .brand:focus-visible::after {left:calc(var(--rail)/2)}
   .topbar #libraryNav button:focus-visible,&[data-remote=on] .topbar #libraryNav button:focus {opacity:1;color:var(--focus-color)}
 }
-html[data-look=cinema][data-screen=desktop] {
-  #toolsDialog {margin:0;inset:var(--nav-height) var(--gut) auto auto;max-height:calc(100dvh - var(--nav-height) - 1em);width:min(23em,92vw)}
-}
 html[data-look=cinema][data-screen=tv] {
-  #toolsDialog {width:min(27em,92vw)}
-  #toolsDialog #settings {display:none}
   #catalogueToolbar {padding-block:1.4em 1em}
 }
 @media(prefers-reduced-motion:no-preference) {
