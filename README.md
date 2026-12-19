@@ -4,6 +4,8 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Install.** Install [Node.js 24 or later](https://nodejs.org/en/download) and [MPC-BE](https://github.com/Aleksoid1978/MPC-BE/releases). Download this repo, extract it and run `Install.cmd`. Open Lunaflix from Start. In Settings, choose your media folders and connect TMDB if you want cover art.
 
+**Continue watching.** Click a poster or press OK on Home to resume that movie version or episode, or to start the episode marked **Up next**. Right-click a poster and choose **Open details** to pick a different version or episode. In Movies, TV shows and Collections, selecting a title still opens its details. Once playback starts, the details close so you return straight to the library.
+
 **Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the timeline to seek, use the curved arrows to jump 10 seconds, or open the gear for audio tracks, subtitles and MPC-BE settings. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
 
 Hover over the timeline to see a frame and timestamp without interrupting playback. Click or release a drag to seek. Double-clicking the picture keeps Lunaflix playback fullscreen. Previews use the configured FFmpeg or ffmpeg.exe on PATH and keep up to 32 images in memory for the current video. If a preview is unavailable, the timestamp still works.

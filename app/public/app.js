@@ -300,7 +300,12 @@ function render(){
    const seconds=lengthOrder&&movieSeconds(g,lengthOrder);
    const runtime=lengthOrder?(seconds?Math.ceil(seconds/60)+' min':'Runtime unknown'):'';
    const meta=g.seriesId?['TV show',year,countLabel(g.files.length,'episode')].filter(Boolean).join(' · '):mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[runtime,year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
-   return `<button class="card" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}${g.seriesId?', '+seasonName(g.season):''}${(g.seriesId||g.kind==='movie')&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${home?progressMarkup(g):''}</button>`;
+   // Keep the title ID for the banner, focus and context menu. On Home the
+   // progress shown on this card also identifies the exact file to launch.
+   const progress=home?progressFor(g):null;
+   const playAttr=progress?` data-play-file="${esc(progress.file.id)}"`:'';
+   const action=progress?(progress.nextUp?'Play next episode of':'Resume'):'Open';
+   return `<button class="card" data-id="${esc(g.id)}"${playAttr} aria-label="${action} ${esc(g.title)}${g.seriesId?', '+seasonName(g.season):''}${(g.seriesId||g.kind==='movie')&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${progress?progressMarkup(progress):''}</button>`;
   }).join('');
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
   if(home)renderContinuePages(list);
@@ -564,7 +569,53 @@ function detail(id,wholeShow=false){
  }
  restore();
 }
-document.addEventListener('click',async e=>{try{const card=e.target.closest('.card');if(card)detail(card.dataset.id);const nav=e.target.closest('[data-view]');if(nav)navigateTo(nav.dataset.view);if(e.target.closest('.close'))e.target.closest('dialog').close();const play=e.target.closest('.play');if(play){play.disabled=true;try{const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);const res=await post('play',{id:play.dataset.id,fullscreen:full,tvText:document.documentElement.dataset.screen==='tv'?document.documentElement.dataset.tvText:null,launcher:new URL(location.href).searchParams.get('launcher')});toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');await load();}finally{play.disabled=false;}}const ep=e.target.closest('.episode-watched');if(ep){const group=current;await post('state',{id:ep.dataset.id,watched:!library.states[ep.dataset.id]?.watched});await load();if($('#details').open&&current===group)detail(group);}if(e.target.id==='toggleWatched'){const g=groups.find(g=>g.id===current);await post('state',{id:g.id,watched:!watched(g)});await load();if($('#details').open&&current===g.id)detail(g.id);}}catch(err){toast(err.message);}});
+let openingPlayer=false;
+async function playFile(button){
+ if(openingPlayer)return;
+ const dialog=button.closest('#details'),group=current;
+ openingPlayer=true;
+ button.setAttribute('aria-busy','true');
+ try{
+  const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);
+  const res=await post('play',{
+   id:button.dataset.playFile??button.dataset.id,fullscreen:full,
+   tvText:document.documentElement.dataset.screen==='tv'?document.documentElement.dataset.tvText:null,
+   launcher:new URL(location.href).searchParams.get('launcher')
+  });
+  // The player is visible now. Close only the dialog that launched it,
+  // before the library refresh replaces the card that should regain focus.
+  if(dialog?.open&&current===group)dialog.close();
+  toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
+  await load();
+ }finally{
+  openingPlayer=false;
+  button.removeAttribute('aria-busy');
+ }
+}
+document.addEventListener('click',async e=>{
+ try{
+  const play=e.target.closest('.play,[data-play-file]');
+  if(play){await playFile(play);return;}
+  const card=e.target.closest('.card');
+  if(card)detail(card.dataset.id);
+  const nav=e.target.closest('[data-view]');
+  if(nav)navigateTo(nav.dataset.view);
+  if(e.target.closest('.close'))e.target.closest('dialog').close();
+  const ep=e.target.closest('.episode-watched');
+  if(ep){
+   const group=current;
+   await post('state',{id:ep.dataset.id,watched:!library.states[ep.dataset.id]?.watched});
+   await load();
+   if($('#details').open&&current===group)detail(group);
+  }
+  if(e.target.id==='toggleWatched'){
+   const g=groups.find(g=>g.id===current);
+   await post('state',{id:g.id,watched:!watched(g)});
+   await load();
+   if($('#details').open&&current===g.id)detail(g.id);
+  }
+ }catch(err){toast(err.message);}
+});
 for(const id of ['search','collection','missingCovers','missingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','missingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showCollectionTV','collectionTVScope','showHiddenTitles','splitCollectionSeasons','sort'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
 $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='movie'):filtered();const list=pool.filter(g=>!watched(g));const choices=list.length?list:pool;if(choices.length)detail(choices[Math.floor(Math.random()*choices.length)].id);else toast('No titles match your filters.');};
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
@@ -921,8 +972,7 @@ setInterval(()=>{if($('#settingsDialog').open)refreshStorage();},30000);
 
 function progressFor(g){return continueFor(g,library.playback?.positions);}
 function progressLabel(p){return (p.file.kind==='series'?'S'+String(p.file.season??0).padStart(2,'0')+' E'+String(p.file.episode??0).padStart(2,'0')+' · ':'')+(p.nextUp?'Up next':Math.floor(p.position/60)+' min in');}
-function progressMarkup(g){
- const p=progressFor(g);if(!p)return '';
+function progressMarkup(p){
  const timed=!p.nextUp&&p.duration>0;
  const bar=timed?`<progress max="${p.duration}" value="${p.position}" aria-label="Playback progress"></progress>`:'';
  const extra=timed?Math.ceil((p.duration-p.position)/60)+' min left':p.nextUp?p.file.episodeTitle:'';
