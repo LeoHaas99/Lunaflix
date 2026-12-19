@@ -94,6 +94,56 @@ test('episode completion, next up, prompts and whole-show watched flags belong o
  x.profiles.acknowledge(x.other,other.confirmations[0].key,true,items);assert.equal(x.other.states.ep.watched,true);assert.equal(x.first.states.ep,undefined);
  x.profiles.setWatched(x.first,'show',true,items);assert.equal(x.first.states.next.watched,true);assert.equal(x.other.states.next,undefined);
 });
+test('automatic episode marking uses the normal completion threshold and keeps movie prompts',async()=>{
+ const x=fixture(),p=x.other;
+ await x.service.ready();
+ x.profiles.setWatched(p,'show',false,items);
+ x.profiles.setAutoMarkEpisodes(p,true);
+ await x.service.start(p,items[1]);x.point('ep',700);await x.close();
+ assert.equal(p.states.ep.watched,false);
+ assert.equal(p.prompts.length,0);
+ await x.service.start(p,items[0]);x.point('f',5900);await x.close();
+ assert.deepEqual(p.prompts.map(e=>e.id),['f']);
+ assert.equal(p.states.f.watched,undefined);
+ await x.service.start(p,items[1]);x.point('ep',1720);await x.close();
+ const restored=new Profiles(x.get,x.put).get(p.id);
+ assert.equal(restored.autoMarkEpisodes,true);
+ assert.equal(restored.states.ep.watched,true);
+ assert.ok(restored.states.ep.lastPlayed);
+ assert.equal(restored.states.next.watched,false);
+ assert.equal(restored.states.show.watched,undefined);
+ assert.deepEqual(restored.prompts.map(e=>e.id),['f']);
+ assert.equal(x.first.states.ep,undefined);
+ assert.equal(continueFor({kind:'series',files:items.slice(1,3)},restored.positions).file.id,'next');
+ x.profiles.setAutoMarkEpisodes(p,false);
+ x.reader.cache.next={duration:1800};
+ await x.service.start(p,items[2]);x.point('next',1799);await x.close();
+ assert.equal(p.states.next.watched,false);
+ assert.deepEqual(p.prompts.map(e=>e.id),['f','next']);
+});
+test('the same profile setting applies to phone endings and stops, never to heartbeats or movies',()=>{
+ const {profiles,first,other}=fixture();
+ profiles.setAutoMarkEpisodes(other,true);
+ profiles.recordBrowserPlayback(other,items[1],1740,1800,false,false);
+ assert.equal(other.states.ep.watched,undefined);
+ profiles.recordBrowserPlayback(other,items[1],1740,1800,false,true);
+ assert.equal(other.states.ep.watched,true);
+ profiles.recordBrowserPlayback(other,items[2],90,90,true,true);
+ assert.equal(other.states.next.watched,true);
+ assert.deepEqual(other.prompts,[]);
+ profiles.recordBrowserPlayback(other,items[0],6000,6000,true,true);
+ assert.equal(other.prompts[0].id,'f');
+ assert.equal(other.states.f.watched,undefined);
+ profiles.recordBrowserPlayback(first,items[1],1800,1800,true,true);
+ assert.equal(first.prompts[0].id,'ep');
+ assert.equal(first.states.ep.watched,undefined);
+});
+test('a failed preference write leaves automatic marking off',()=>{
+ const {profiles,other}=fixture();
+ profiles.put=()=>{throw Error('Storage full');};
+ assert.throws(()=>profiles.setAutoMarkEpisodes(other,true),/Storage full/);
+ assert.ok(!other.autoMarkEpisodes);
+});
 test('moving or replacing a file transfers saved progress and flags for every viewer',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',700);await x.close();
  x.profiles.move('f','new','E:/New/F.mkv');assert.equal(x.first.positions.new.position,2700);assert.equal(x.other.positions.new.position,700);assert.equal(x.other.positions.f,undefined);assert.equal(x.profiles.data.owners.new,x.other.id);

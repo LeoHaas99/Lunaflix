@@ -221,7 +221,13 @@
    <div class="setting-row"><h3>Display layout</h3><div class="actions" role="group" aria-label="Layout"><button data-display="desktop" class="secondary">Desktop</button><button data-display="tv" class="secondary">TV</button></div></div>
    <div class="setting-row"><p>TV text size</p><div class="actions" role="group" aria-label="TV text size"><button data-text-size="large" class="secondary">Large</button><button data-text-size="extra" class="secondary">Extra large</button></div></div>
    <div class="startup-settings"><h3>Open Lunaflix fullscreen</h3><label><input type="checkbox" id="startDesktopFullscreen" data-startup="desktop"> Desktop launcher</label><label><input type="checkbox" id="startTVFullscreen" data-startup="tv"> TV / Moonlight launcher</label><small>Applies the next time you open Lunaflix.</small></div>
-   <div class="startup-settings"><h3>Playback</h3><label><input type="checkbox" id="playerOverlay"> Use Lunaflix controls in fullscreen</label><small>Uses your saved theme and TV text size from the next video. Press OK to pause or play, Up to select Back to Lunaflix, or Down for playback controls. Move the pointer to show controls. Right-click for the MPC-BE menu.</small></div>
+   <div class="startup-settings">
+    <h3>Playback</h3>
+    <label><input type="checkbox" id="autoMarkEpisodes" aria-describedby="autoMarkEpisodesHint"> Automatically mark finished episodes as watched</label>
+    <small id="autoMarkEpisodesHint">Applies to this profile on all devices. Movies still ask for confirmation.</small>
+    <small id="autoMarkEpisodesError" role="alert" hidden></small>
+    <label><input type="checkbox" id="playerOverlay"> Use Lunaflix controls in fullscreen</label><small>Uses your saved theme and TV text size from the next video. Press OK to pause or play, Up to select Back to Lunaflix, or Down for playback controls. Move the pointer to show controls. Right-click for the MPC-BE menu.</small>
+   </div>
    <p class="muted">On Movies, Series and Collections, Down from your profile or Up from the first poster row takes you to the view controls. Back takes you there from any poster. Use Left and Right to highlight a control, OK to choose it, and Down to return to the posters. Channel Up or Page Up returns to the top. During playback, Channel Down or Page Down closes MPC-BE and returns to Lunaflix.</p>
   </section>
  </div>

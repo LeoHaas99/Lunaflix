@@ -309,6 +309,19 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal((await api('favorites',friend,director)).status,404);
       await api('favorites','main',{...director,starred:false});assert.deepEqual(await read('main'),[]);
     });
+    await t.test('automatic episode marking is opt-in, per profile and persistent',async()=>{
+      const headers=id=>({Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'});
+      const read=async id=>(await (await fetch(base+'/api/library',{headers:headers(id)})).json()).autoMarkEpisodes;
+      const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:headers(id),body:JSON.stringify(body)});
+      const friend=(await(await post('profiles/create','main',{name:'Episode viewer'})).json()).profile.id;
+      const save=enabled=>post('progress/auto-mark-episodes',friend,{enabled});
+      assert.equal(await read('main'),false);assert.equal(await read(friend),false);
+      for(const bad of [null,'true',1,undefined])assert.equal((await save(bad)).status,400);
+      assert.deepEqual(await (await save(true)).json(),{enabled:true});
+      child.kill();await done;await start();({token}=await(await fetch(base+'/api/session')).json());
+      assert.equal(await read('main'),false);assert.equal(await read(friend),true);
+      assert.equal((await save(false)).status,200);assert.equal(await read(friend),false);
+    });
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
       const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({continueWatching:{kind:'all',sort:'recent'},directorSort:'name',collectionSort:'name',status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});

@@ -143,6 +143,8 @@ In **Collections**, sort by **Oldest first**, then choose **Filters → Show TV 
 
 **Release dates.** With TMDB connected, Lunaflix saves release dates for films and first air dates for series, including existing matches. Movie cards and browsing previews show the year. Open a title to see its full date when available. **Oldest first** and **Newest first** use the full date. A title with only a year follows dated titles in that year. Titles with no year or date come last.
 
+**Watched episodes.** To skip the confirmation after finishing a TV episode, turn on **Settings → Display & playback → Automatically mark finished episodes as watched**. In Classic, look under **Playback** in Settings. This option is off by default and applies to the current profile on desktop, TV and phone. Movies still ask for confirmation.
+
 **Watched films.** A small eye in your theme accent marks the lower-right corner of each watched movie cover. The title and preview keep their usual layout.
 
 **Movie version names.** Lunaflix checks existing movies in the background and reads new ones during import. It uses ffprobe beside the configured FFmpeg or on PATH to identify resolution, HDR format and the default audio track. Original download names, folders and embedded titles can supply details like WEB-DL or Blu-ray. Your custom names take priority. Clear a name and save to return to automatic naming. Files on disk keep their names.

@@ -35,6 +35,22 @@ playerOverlay.onchange=async()=>{
  catch(e){toast(e.message);}
  finally{playerOverlay.checked=library.playerOverlay;playerOverlay.disabled=false;}
 };
+const autoMarkEpisodes=$('#autoMarkEpisodes'),episodeSaveError=$('#autoMarkEpisodesError');
+// Keep focus on the checkbox while saving so the TV remote can keep navigating.
+autoMarkEpisodes.onclick=e=>{if(autoMarkEpisodes.ariaBusy==='true')e.preventDefault();};
+autoMarkEpisodes.onchange=async()=>{
+ const profile=library.profile.id;
+ autoMarkEpisodes.ariaBusy='true';episodeSaveError.hidden=true;
+ try{
+  const result=await post('progress/auto-mark-episodes',{enabled:autoMarkEpisodes.checked});
+  if(library.profile.id===profile)library.autoMarkEpisodes=result.enabled;
+ }catch(error){
+  if(library.profile.id===profile){episodeSaveError.textContent=error.message;episodeSaveError.hidden=false;}
+ }finally{
+  autoMarkEpisodes.checked=library.autoMarkEpisodes;
+  autoMarkEpisodes.ariaBusy='false';
+ }
+};
 function showStartup(p){if(!p||startupBusy)return;document.querySelectorAll('[data-startup]').forEach(b=>b.checked=p[b.dataset.startup]);}
 document.querySelectorAll('[data-startup]').forEach(b=>b.addEventListener('change',async()=>{if(startupBusy)return;startupBusy=true;const fields=[...document.querySelectorAll('[data-startup]')];fields.forEach(x=>x.disabled=true);try{library.windowStartup=await post('window-startup',{launcher:b.dataset.startup,fullscreen:b.checked});}catch(e){toast(e.message);}finally{startupBusy=false;fields.forEach(x=>x.disabled=false);showStartup(library.windowStartup);}}));
 let ownedSeasons=new Map(),localSeriesIds=new Set();
@@ -114,6 +130,7 @@ async function load(){
  collections();render();
 }
 function applyLibrary(next,lookAtStart){
+ if(library?.profile.id!==next.profile.id)episodeSaveError.hidden=true;
  library=next;
  for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){
   lb.hidden=!library.letterboxdProfile;
@@ -124,6 +141,7 @@ function applyLibrary(next,lookAtStart){
  browse.load(library.profile.id,library.browseDefaults);
  showStartup(library.windowStartup);
  if(!playerOverlay.disabled)playerOverlay.checked=library.playerOverlay;
+ if(autoMarkEpisodes.ariaBusy!=='true')autoMarkEpisodes.checked=library.autoMarkEpisodes;
  appearance.load(library.appearance);
  cinema.load(library.libraryLook,lookAtStart);
  groups=groupLibrary(library.items,library.directorLinks,library.movieDirectors);

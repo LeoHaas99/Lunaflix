@@ -65,14 +65,31 @@ export class Profiles {
   }
   return {positions,message:'Saved for '+p.name+' · Updates when MPC-BE closes.',confirmations:p.prompts};
  }
- setWatched(p,id,watched,items){
+ setAutoMarkEpisodes(p,enabled){
+  const previous=p.autoMarkEpisodes;
+  p.autoMarkEpisodes=enabled;
+  try{this.save();}catch(error){p.autoMarkEpisodes=previous;throw error;}
+ }
+ #applyWatched(p,id,watched,items){
   if(typeof watched!=='boolean')throw Error('Choose watched or unwatched.');
   p.states[id]={...p.states[id],watched};
   for(const f of items.filter(x=>x.groupId===id))p.states[f.id]={...p.states[f.id],watched};
   const single=items.find(x=>x.id===id);
   if(single&&p.states[single.groupId])delete p.states[single.groupId].watched;
   if(watched)p.prompts=p.prompts.filter(e=>e.id!==id&&!items.some(f=>f.id===e.id&&f.groupId===id));
+ }
+ setWatched(p,id,watched,items){
+  this.#applyWatched(p,id,watched,items);
   this.save();
+ }
+ // Both players save the watched change together with the final position.
+ #recordCompletion(p,item){
+  if(p.states[item.id]?.watched??p.states[item.groupId]?.watched)return;
+  if(item.kind==='series'&&p.autoMarkEpisodes===true){
+   this.#applyWatched(p,item.id,true,[item]);
+  }else if(!p.prompts.some(entry=>entry.id===item.id)){
+   p.prompts.push({id:item.id,key:randomUUID()});
+  }
  }
  setSeasonWatched(p,groupId,season,watched,items){
   if(typeof groupId!=='string'||!groupId||!(season===null||Number.isSafeInteger(season)&&season>=0)||typeof watched!=='boolean')
@@ -93,10 +110,7 @@ export class Profiles {
   const completed=ended||((stopped||previous?.completed)&&finished({position,duration}));
   p.positions[item.id]={position,duration,rank:this.rank(),completed:!!completed};
   p.states[item.id]={...p.states[item.id],lastPlayed:new Date().toISOString()};
-  if(completed&&!previous?.completed&&!(p.states[item.id]?.watched??p.states[item.groupId]?.watched)
-      &&!p.prompts.some(entry=>entry.id===item.id)){
-   p.prompts.push({id:item.id,key:randomUUID()});
-  }
+  if(completed&&!previous?.completed)this.#recordCompletion(p,item);
   this.save();
  }
  started(p,item,start,before){
@@ -120,9 +134,7 @@ export class Profiles {
    // A player exit at 0:00 is distinct from the zero saved by an explicit reset.
    if(item.kind==='series'&&raw.position===0)p.positions[s.id].exitedAtStart=true;
    this.data.owners[s.id]=p.id;
-   if(raw.position!==s.start&&finished({position:raw.position,duration})&&!(p.states[item.id]?.watched??p.states[item.groupId]?.watched)){
-    p.prompts.push({id:item.id,key:randomUUID()});
-   }
+   if(raw.position!==s.start&&finished({position:raw.position,duration}))this.#recordCompletion(p,item);
   }
   this.data.sessions=[];this.save();return true;
  }
