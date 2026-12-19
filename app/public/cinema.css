@@ -539,6 +539,127 @@ html[data-look=cinema][data-scheme=light] {
   .rail:has(+ main[data-section=home]:not([data-row=search])):not(:hover,:focus-within) {background:var(--shadow)}
   .resume-time progress::-webkit-progress-value {background:var(--focus-color)}
 }
+/* Episodes share the title page's typography and the library's season picker.
+   One season uses a single toolbar. All seasons keeps each disclosure and menu. */
+html[data-look=cinema] #details .episode-browser {
+  --thumb:clamp(122px,10.2vw,405px);
+  --row-tint:color-mix(in srgb,var(--base-text) 7%,transparent);
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  margin-top:.65vw;min-width:0;
+  .episode-tools,&.one-season .season-block:not(.season-missing)>.season-bar {
+    position:sticky;top:0;z-index:2;align-self:stretch;min-height:3.3em;
+    padding-block:.45em;background:var(--bg);
+  }
+  :is(.episode-play,.episode-actions button,.season-toggle,.season-search) {scroll-margin-top:4em}
+  .episode-tools {grid-column:1/-1;display:flex;align-items:center;gap:1.1em;min-width:0}
+  h2 {margin:0;font:680 var(--cinema-heading)/1.2 "Segoe UI",sans-serif;letter-spacing:-.025em}
+  .episode-count {display:flex;align-items:center;gap:.85em;color:var(--muted-text);font-size:var(--ui)}
+  .episode-count progress,.episode-still progress {appearance:none;border:none;background:var(--line);height:max(3px,.22vw)}
+  progress::-webkit-progress-bar {background:transparent}
+  progress::-webkit-progress-value {background:var(--focus-color)}
+  .episode-count progress {width:clamp(60px,5.1vw,210px)}
+  .single-season,.select-control {margin-left:auto;font-size:var(--ui);font-weight:600}
+  .select-control {background:var(--row-tint);box-shadow:inset 0 0 0 1px var(--line)}
+  .select-control:hover {background:color-mix(in srgb,var(--base-text) 11%,transparent)}
+  .select-control select {height:2.52em;padding-inline:1em 2.75em;min-width:9em;font:inherit}
+  .season-list {grid-column:1/-1;margin-top:.25em;gap:0}
+  .season-bar {align-items:center;gap:.55em}
+  .season-heading {min-width:0}
+  .season-toggle,.season-more,.season-search {
+    background:transparent;color:inherit;min-height:2.52em;font-size:var(--ui);
+    border:0;border-radius:var(--action-corner);
+  }
+  .season-more {width:2.52em}
+  .season-toggle {padding-inline:.7em;font-size:var(--cinema-type);min-height:3.15em}
+  .season-toggle:hover,.season-search:hover,.season-more:is(:hover,[aria-expanded=true]) {background:var(--row-tint)}
+  .season-toggle .season-chevron {color:inherit;transition:transform .18s ease}
+  .season-count,.season-availability,.season-summary small {color:var(--muted-text);font-size:var(--ui)}
+  .season-block {border-top:1px solid var(--line)}
+  .season-missing .season-bar {border:0;background:transparent;padding:.65em .72em;flex-wrap:wrap}
+  .season-missing h3 {font:600 var(--cinema-type)/1.25 "Segoe UI",sans-serif}
+  .season-search {background:var(--row-tint);padding:.5em .8em}
+  .season-menu,.season-mark {border-radius:var(--action-corner)}
+  .season-menu {max-height:45dvh;overflow:auto}
+  &.one-season {
+    .episode-tools {grid-column:1;grid-row:1;padding-right:.55em}
+    .season-list,.season-block:not([hidden],.season-missing) {display:contents}
+    .season-block:not(.season-missing)>.season-bar {grid-row:1;grid-column:2}
+    .season-heading {display:none}
+    .season-files {grid-column:1/-1;grid-row:2;margin-top:.25em}
+    .season-missing {grid-column:1/-1}
+  }
+  .episode-row {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 .6em;align-items:center;
+    padding:0 .6em 0 0;border:0;border-top:1px solid var(--line);position:relative;
+    transition:background-color .18s ease;
+  }
+  .episode-row:is(:hover,:focus-within) {background:var(--row-tint)}
+  .episode-row:has(:focus-visible) {box-shadow:inset max(3px,.2vw) 0 var(--focus-color)}
+  .episode-play {
+    display:grid;grid-template-columns:2.8em var(--thumb) minmax(0,1fr) auto;align-items:center;
+    padding:.85em 0;background:none;border:0;border-radius:0;color:inherit;white-space:normal;
+    font:inherit;text-align:left;width:100%;min-width:0;outline:none;
+  }
+  .episode-number {font-size:1.15em;color:var(--muted-text);text-align:center;font-variant-numeric:tabular-nums}
+  .episode-still {
+    display:grid;place-items:center;position:relative;aspect-ratio:16/9;overflow:hidden;
+    border-radius:var(--action-corner);background:linear-gradient(125deg,color-mix(in srgb,var(--focus-color) 32%,var(--bg)),var(--row-tint));
+  }
+  .episode-still img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:filter .18s ease}
+  .episode-still .icon {position:relative;width:1.6em;height:1.6em;opacity:.75;transition:opacity .18s ease,transform .18s ease}
+  .episode-still:has(img) .icon {opacity:0;transform:scale(.86);color:white}
+  .episode-play:is(:hover,:focus,[aria-busy=true]) .episode-still {
+    img {filter:brightness(.52)}
+    .icon {opacity:1;transform:none}
+  }
+  .episode-still progress {position:absolute;bottom:0;left:0;width:100%;background:#ffffff4d}
+  .episode-copy {display:flex;flex-direction:column;align-items:start;gap:.34em;margin-inline:1.35em;min-width:0;overflow-wrap:anywhere}
+  .episode-copy strong {font:650 var(--cinema-type)/1.25 "Segoe UI",sans-serif;letter-spacing:-.012em}
+  .episode-summary,.episode-file {font-size:var(--ui);color:var(--muted-text);line-height:1.43}
+  .episode-summary {max-width:94ch;font-size:max(var(--ui),.9em);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .episode-row:has(.episode-info[aria-expanded=true]) .episode-summary {-webkit-line-clamp:unset}
+  .episode-copy span:empty {display:none}
+  .episode-state {font-size:var(--meta);font-weight:600;color:var(--focus-color)}
+  .episode-runtime {font-size:var(--ui);color:var(--muted-text);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .episode-actions {display:flex;align-items:center;gap:.1em}
+  .episode-actions button {
+    display:grid;place-items:center;width:2.32em;min-width:32px;aspect-ratio:1;padding:0;border:0;
+    font-size:var(--cinema-type);background:transparent;color:var(--muted-text);border-radius:var(--action-corner);
+  }
+  .episode-actions button:hover,.episode-actions button:focus,.episode-info[aria-expanded=true] {color:inherit;background:var(--row-tint)}
+  .episode-actions .icon {width:1.17em;height:1.17em}
+  .episode-watched[aria-pressed=true] {color:var(--focus-color)}
+  .episode-file {grid-column:1/-1;padding:0 1em 1em 2em;overflow-wrap:anywhere}
+}
+html[data-look=cinema][data-screen=tv] #details .episode-browser {--thumb:clamp(126px,11.7vw,465px)}
+html[data-look=cinema][data-remote=on] #details .episode-browser {
+  .episode-play:focus {outline:0}
+  .episode-row:focus-within {box-shadow:inset max(3px,.2vw) 0 var(--focus-color)}
+}
+@media(max-width:860px) {
+  html[data-look=cinema] #details .episode-browser {
+    .episode-count progress {display:none}
+    .episode-copy {margin-inline:.8em}
+    .episode-play {grid-template-columns:2.1em var(--thumb) minmax(0,1fr) auto}
+    .episode-actions {gap:0}
+  }
+}
+@media(max-width:680px) {
+  html[data-look=cinema][data-screen] #details .episode-browser {
+    --thumb:clamp(74px,21vw,120px);
+    .episode-tools {gap:.4em;flex-wrap:wrap}
+    .episode-count {order:2;width:100%;font-size:13px}
+    .episode-row {padding:0;column-gap:.2em}
+    .episode-play {grid-template-columns:1.8em var(--thumb) minmax(0,1fr);font-size:14px}
+    .episode-copy,.episode-runtime {grid-column:3;margin-inline:.65em}
+    .episode-copy strong {font-size:15px}
+    .episode-runtime {font-size:13px;margin-top:.32em}
+    .episode-actions {flex-direction:column}
+    .episode-actions button {font-size:14px}
+    .episode-summary {font-size:13px}
+    .select-control select {min-width:0;font-size:14px}
+  }
+}
 @media(prefers-reduced-motion:reduce) {
   html[data-look=cinema] { *,*::before,*::after {transition:none!important} }
 }

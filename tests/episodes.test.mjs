@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {episodeGuide} from '../app/episode-guide.mjs';
+import {episodeHeading,episodeRow,episodeTitle,initialSeason} from '../app/public/episodes.js';
+
+const file = {kind:'series',id:'ep',groupId:'show',season:2,episode:1,episodeTitle:'Pilot (',relative:'Show/Pilot.mkv',size:640000000};
+const seasons = new Map([['0',[{id:'special'}]],['1',[{id:'old'}]],['2',[file]],['other',[{id:'extra'}]]]);
+const watched = {old:{watched:true}};
+
+test('the season picker follows playback and retains an explicit season across redraws',()=>{
+  assert.equal(initialSeason(seasons, null, watched), '2');
+  assert.equal(initialSeason(seasons, file, {}), '2');
+  assert.equal(initialSeason(seasons, {season:0}, watched), '0');
+  assert.equal(initialSeason(seasons, {season:null}, watched), 'other');
+  assert.equal(initialSeason(seasons, file, watched, '1'), '1');
+  assert.equal(initialSeason(seasons, file, watched, 'all'), 'all');
+  assert.equal(initialSeason(seasons, file, watched, '9'), '2');
+  const html = episodeHeading(seasons, file, watched, new Map());
+  assert.match(html, /value="2" selected/);
+  assert.match(html, /Specials/);
+  assert.match(html, /Other episodes/);
+  assert.match(html, /All seasons/);
+  assert.doesNotMatch(episodeHeading(new Map([['2',[file]]]),file,{},new Map()), /<select/);
+});
+
+test('episode rows keep local file controls, progress, unknown runtimes and next-up distinct',()=>{
+  assert.equal(episodeTitle(file),'Pilot');
+  assert.equal(episodeTitle({...file,episodeTitle:'Pilot (Part 1)'}),'Pilot (Part 1)');
+  assert.equal(episodeTitle({...file,episodeTitle:''}),'Episode 1');
+  const resume=episodeRow(file,false,{inProgress:true,position:300,duration:1320},String);
+  assert.match(resume,/id="file-play-ep" data-id="ep"/);
+  assert.match(resume,/episode-reset-ep/);
+  assert.match(resume,/episode-watched-ep/);
+  assert.match(resume,/17m left/);
+  assert.match(resume,/value="300" max="1320"/);
+  assert.match(resume,/id="episode-file-ep" hidden>0.6 GB · Show\/Pilot.mkv/);
+  const next=episodeRow(file,false,{nextUp:true},String);
+  assert.match(next,/Up next/);
+  assert.doesNotMatch(next,/episode-reset|<progress|NaN/);
+  const started=episodeRow(file,false,{inProgress:true,position:300},String);
+  assert.match(started,/5m in/);
+});
+
+test('episode metadata is keyed by matched show and season, coalesces reads and falls back to cache',async()=>{
+  let now=1,online=true,configured=true;
+  const db=new Map(),requests=[];
+  const art={
+    metadata:{show:{media:'tv',tmdbId:123}},status:()=>({configured}),
+    async api(route){
+      requests.push(route);
+      if(!online)throw Error('offline');
+      return {season_number:2,episodes:[
+        {episode_number:1,season_number:2,show_id:123,name:' Pilot ',overview:' Short recap ',runtime:22,still_path:'/frame.jpg'},
+        {episode_number:2,season_number:2,show_id:123,still_path:'https://other.test/image.jpg'},
+        {episode_number:3,season_number:5,show_id:123},
+        {episode_number:4,season_number:2,show_id:456}
+      ]};
+    }
+  };
+  const load=episodeGuide(art,key=>db.get(key),(key,value)=>db.set(key,value),()=>now);
+  for(const f of [{...file,season:null},{...file,groupId:'unknown'}])assert.deepEqual(await load(f),{});
+  const [entries,second]=await Promise.all([load(file),load({...file,episode:2})]);
+  assert.deepEqual(requests,['tv/123/season/2']);
+  assert.deepEqual(entries,second);
+  assert.deepEqual(Object.keys(entries),['1','2']);
+  assert.deepEqual(entries[1],{title:'Pilot',summary:'Short recap',duration:1320,still:'https://image.tmdb.org/t/p/w300/frame.jpg'});
+  assert.equal(entries[2].still,null);
+  assert.deepEqual(await load(file),entries);
+  assert.equal(requests.length,1);
+  now+=8*86400000;
+  online=false;
+  assert.deepEqual(await load(file),entries);
+  assert.deepEqual(await load(file),entries);
+  assert.equal(requests.length,2);
+  art.metadata.show.tmdbId=456;
+  assert.deepEqual(await load(file),{});
+  assert.equal(requests.at(-1),'tv/456/season/2');
+  configured=false;
+  assert.deepEqual(await load({...file,season:0}),{});
+  assert.equal(requests.length,3);
+});

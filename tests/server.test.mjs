@@ -40,7 +40,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/episodes.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const pointers=await fetch(base+'/pointers.svg');
     assert.equal(pointers.status,200);assert.equal(pointers.headers.get('content-type'),'image/svg+xml');
     const portrait=await fetch(base+'/jaydy-avatar.png');
@@ -132,6 +132,14 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       }
       await fs.unlink(imported.path);
       await post('scan');
+    });
+    await t.test('episode details and frames require a session and an indexed episode',async()=>{
+      for(const endpoint of ['series/episodes','series/frame']){
+        const url=base+'/api/'+endpoint,body=JSON.stringify({id:'absent',path:'untrusted'});
+        assert.equal((await fetch(url,{method:'POST',body})).status,403);
+        const headers={Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'};
+        assert.equal((await fetch(url,{method:'POST',headers,body})).status,404);
+      }
     });
     await t.test('TV Shows can request season dates only for shows in its own library',async()=>{
       const url=base+'/api/series/seasons',headers={Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'};

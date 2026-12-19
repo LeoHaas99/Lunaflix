@@ -3,6 +3,7 @@ import {viewerHeaders,resolveViewer,showViewer,connectViewers} from './viewers.j
 import {paintCollections,connectCollectionsEditor,folderCard,savedCard,bindShelfArtwork,enterShelf} from './collections.js';
 import {connectDirectorChoices,groupLibrary,directorCounts} from './director-links.js';
 import {connectSeriesDetailSeasons} from './series-detail-seasons.js';
+import {connectEpisodes,episodeHeading,episodeRow} from './episodes.js';
 import {localAirDate,seasonName,seasonBadge,seasonShows,seasonPlayback,ownedSeasonIndex,seasonTypeAllowed,collectionSeasonCards,createSeasonLoader} from './collection-seasons.js';
 import {connectBrowse,renderBanners,bannerPage,refreshPreviewDirectors} from './browse.js';
 import {browseView} from './browse-defaults.js';
@@ -410,6 +411,7 @@ function letterboxdLink(g){
  return `<a class="secondary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${direct?'View on Letterboxd':'Search Letterboxd'} &#8599;</a>`;
 }
 const seasonChoices=new Map(),pendingSeasonMarks=new Set();
+const updateEpisodes=connectEpisodes($('#details'),post);
 const seasonRequestKey=(profile,group,key)=>JSON.stringify([profile,group,key]);
 function movieVersionHeading(id, label) {
   return `<form class="version-name" data-file="${id}">
@@ -515,20 +517,27 @@ $('#detailContent').addEventListener('keydown',e=>{
   (e.key==='Home'?items[0]:items[items.length-1]).focus({preventScroll:true});
  }
 });
-function seasonList(g,ordered,resumeId){
+function seasonList(g,ordered,current){
  const seasons=new Map();
  for(const f of ordered){
   const key=f.season==null?'other':String(f.season);
   if(!seasons.has(key))seasons.set(key,[]);
   seasons.get(key).push(f);
  }
- return '<div class="season-list">'+[...seasons].map(([key,files])=>{
+ const cinema=cinematic();
+ const renderFile=f=>{
+  if(!cinema)return fileRow(g,f,current?.inProgress?current.file.id:null);
+  const position=current?.file.id===f.id?current:library.playback?.positions?.[f.id];
+  return episodeRow(f,library.states[f.id]?.watched===true,position,esc);
+ };
+ const list='<div class="season-list">'+[...seasons].map(([key,files])=>{
   const total=files.length,seen=files.filter(f=>library.states[f.id]?.watched===true).length;
   const complete=seen===total,open=seasonChoices.get(key)??!complete;
   const name=key==='other'?'Other episodes':key==='0'?'Season 0 · Specials':'Season '+key;
   const suffix=esc(key);
-  return `<section class="season-block" data-season="${suffix}"><div class="season-bar"><h3 class="season-heading"><button type="button" class="season-toggle" id="season-toggle-${suffix}" aria-expanded="${open}" aria-controls="season-files-${suffix}"><svg class="icon season-chevron" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg><span class="season-name">${esc(name)}</span><span class="season-count">${complete?'<svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>':''}${seen} of ${total} watched</span></button></h3>${seasonActions(g.id,key,seen,total,name)}</div><div class="season-files" id="season-files-${suffix}"${open?'':' hidden'}>${files.map(f=>fileRow(g,f,resumeId)).join('')}</div></section>`;
+  return `<section class="season-block" data-season="${suffix}"><div class="season-bar"><h3 class="season-heading"><button type="button" class="season-toggle" id="season-toggle-${suffix}" aria-expanded="${open}" aria-controls="season-files-${suffix}"><svg class="icon season-chevron" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg><span class="season-name">${esc(name)}</span><span class="season-count">${complete?'<svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>':''}${seen} of ${total} watched</span></button></h3>${seasonActions(g.id,key,seen,total,name)}</div><div class="season-files" id="season-files-${suffix}"${open?'':' hidden'}>${files.map(renderFile).join('')}</div></section>`;
  }).join('')+'</div>';
+ return cinema?'<div class="episode-browser">'+episodeHeading(seasons,current?.file,library.states,seasonChoices)+list+'</div>':list;
 }
 async function markSeason(button){
  const block=button.closest('.season-block'),content=$('#detailContent'),profile=content.dataset.viewer,group=content.dataset.group;
@@ -633,7 +642,7 @@ function detail(id,wholeShow=false){
  content.dataset.group=id;content.dataset.viewer=library.profile.id;
  const fullSeries=view==='series'&&g.kind==='series'&&!selection;
  const seasonNote=fullSeries?'<p class="muted season-lookup-note" role="status" hidden></p>':'';
- const rows=g.kind==='series'?seasonNote+seasonList(g,ordered,p?.inProgress?p.file.id:null):ordered.map(f=>fileRow(g,f)).join('');
+ const rows=g.kind==='series'?seasonNote+seasonList(g,ordered,p):ordered.map(f=>fileRow(g,f)).join('');
  if(selection){
   const season={...selection,files},date=dateLabel(season,season.art),play=p?.file||firstFile,next=seasonQueue.next;
   const nextButton=next?`<button class="secondary play" data-id="${esc(next.id)}">Up next · S${esc(next.season)} E${esc(next.episode)}</button>`:'';
@@ -642,6 +651,7 @@ function detail(id,wholeShow=false){
  content.dataset.kind=g.kind;
  if(cinematic()&&!selection)decorateDetails(content,g,library,p,groups,cinemaCard,watched(g));
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
+ updateEpisodes(files,library,seasonChoices);
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
  addDirectorActions(content.querySelector('.detail-copy .eyebrow'),g);
  updateShowSeasons(fullSeries?g:null,library.artwork||{},ownedSeasons);

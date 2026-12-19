@@ -14,6 +14,8 @@ import {hasCollectionTMDB} from './public/collection-links.js';
 import {HiddenCollectionTitles} from './hidden-titles.mjs';
 import http from 'node:http';
 import {startPhoneServer} from './phone.mjs';
+import {episodePreviews} from './phone-media.mjs';
+import {episodeGuide} from './episode-guide.mjs';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
@@ -66,6 +68,8 @@ const favoritesKey=p=>'shelfFavorites.'+p.id;
 const favoritesFor=p=>get(favoritesKey(p),[]);
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
+const readEpisodes=episodeGuide(art,get,put);
+const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
 const directorReview=new DirectorReview(get,put,art);
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
@@ -165,7 +169,7 @@ const server=http.createServer(async(req,res)=>{
    await sessions.ready();const profile=viewer();
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -215,6 +219,17 @@ const server=http.createServer(async(req,res)=>{
     try{next=updateFavorites(saved,arg,catalog);}catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
     if(next.length!==saved.length)put(favoritesKey(p),next);
     return json(res,200,{favorites:next});
+   }
+   if(url.pathname==='/api/series/episodes'||url.pathname==='/api/series/frame'){
+    const file=items.find(f=>f.kind==='series'&&f.id===arg?.id);
+    if(!file)return json(res,404,{error:'Episode unavailable.'});
+    if(url.pathname==='/api/series/episodes')return json(res,200,await readEpisodes(file));
+    if(!preview)return json(res,200,{});
+    const controller=new AbortController();
+    res.once('close',()=>controller.abort());
+    const frame=await preview(file,controller.signal).catch(()=>null);
+    if(res.destroyed)return;
+    return json(res,200,{duration:frame?.duration,image:frame?.image.length?'data:image/jpeg;base64,'+frame.image.toString('base64'):null});
    }
    if(url.pathname==='/api/movie-durations'){
     if(!Array.isArray(arg?.ids)||arg.ids.length>100||!arg.ids.every(id=>typeof id==='string'))return json(res,400,{error:'Choose up to 100 movie files.'});
@@ -543,6 +558,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/collection-picks.js']='collection-picks.js';
   assets['/collection-seasons.js']='collection-seasons.js';
   assets['/series-detail-seasons.js']='series-detail-seasons.js';
+  assets['/episodes.js']='episodes.js';
   assets['/film-destination.js']='film-destination.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';
@@ -558,6 +574,7 @@ server.requestTimeout=0;
 server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
+ preview,
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,
  allowShortCode:install.phone?.allowShortCode,

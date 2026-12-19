@@ -112,7 +112,7 @@ async function streamVideo(req,res,file,type){
  }finally{await handle.close();}
 }
 
-export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls}){
+export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
  if(direct&&!tls)throw Error('Direct home access requires HTTPS.');
  const secret=direct?null:digest(password);
@@ -120,7 +120,6 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
  const failedLogins=!direct&&password.length<defaultCodeLength?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const probe=mediaProbe(ffmpeg);
- const preview=episodePreviews(ffmpeg);
  const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
