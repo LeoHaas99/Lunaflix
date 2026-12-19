@@ -49,11 +49,13 @@ function createPointers(){
   if(!sheet||!accent)return;
   const image=sheet.cloneNode(false);
   image.setAttribute('color',accent);
+  const scale=sheet.width.baseVal.value/sheet.viewBox.baseVal.width;
   for(const symbol of sheet.querySelectorAll('symbol')){
    if(!fallback[symbol.id])continue;
    image.replaceChildren(...symbol.cloneNode(true).childNodes);
    const url='url("data:image/svg+xml,'+encodeURIComponent(image.outerHTML)+'")';
-   document.documentElement.style.setProperty('--paw-'+symbol.id,url+' '+symbol.dataset.tip+', '+fallback[symbol.id]);
+   const tip=symbol.dataset.tip.split(' ').map(v=>Math.round(v*scale)).join(' ');
+   document.documentElement.style.setProperty('--paw-'+symbol.id,url+' '+tip+', '+fallback[symbol.id]);
   }
  }
  fetch('/pointers.svg').then(response=>response.text()).then(text=>{

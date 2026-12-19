@@ -14,7 +14,7 @@ using System.Xml;
 internal static class PlayerCursor {
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     const int CursorWidth=13;
-    const int Units=32;
+    const int DefaultCursorWidth=32;
 
     public static void Load(ResourceDictionary resources,Brush accent) {
         try { LoadArtwork(resources,accent); }
@@ -28,13 +28,16 @@ internal static class PlayerCursor {
         }
     }
     static void LoadArtwork(ResourceDictionary resources,Brush accent) {
-        // Rasterize at the actual cursor resolution so e.g. a 200% desktop
-        // gets all 64 pixels of detail instead of a stretched 32px bitmap.
-        int pixels=Math.Max(Units,Math.Min(256,GetSystemMetrics(CursorWidth)));
         var sheet=new XmlDocument{XmlResolver=null};
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("pointers.svg"))
             sheet.Load(stream);
         var root=sheet.DocumentElement;
+        // Windows scales the whole cursor to the system size. Keep that canvas
+        // and scale the artwork and its hotspot together inside it.
+        int pixels=Math.Max(DefaultCursorWidth,Math.Min(256,GetSystemMetrics(CursorWidth)));
+        int size=int.Parse(root.GetAttribute("width"));
+        int units=int.Parse(root.GetAttribute("viewBox").Split(' ')[2]);
+        double scale=pixels/(double)DefaultCursorWidth*size/units;
         var outline=(Brush)new BrushConverter().ConvertFromString(root.GetAttribute("stroke"));
         foreach(XmlElement symbol in root.GetElementsByTagName("symbol")){
             string id=symbol.GetAttribute("id");
@@ -51,12 +54,11 @@ internal static class PlayerCursor {
                     drawing.DrawGeometry(fill,pen,Geometry.Parse(path.GetAttribute("d")));
                 }
             }
-            resources["paw-"+id]=Create(visual,pixels,int.Parse(tip[0]),int.Parse(tip[1]));
+            resources["paw-"+id]=Create(visual,pixels,scale,int.Parse(tip[0]),int.Parse(tip[1]));
         }
     }
 
-    static Cursor Create(Visual visual,int pixels,int x,int y) {
-        double scale=pixels/(double)Units;
+    static Cursor Create(Visual visual,int pixels,double scale,int x,int y) {
         var bitmap=new RenderTargetBitmap(pixels,pixels,96*scale,96*scale,PixelFormats.Pbgra32);
         bitmap.Render(visual);
         var png=new PngBitmapEncoder();
