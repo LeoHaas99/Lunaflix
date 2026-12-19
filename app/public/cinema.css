@@ -430,7 +430,22 @@ html[data-look=cinema] {
   #detailContent[data-kind=movie]:not(:has(.related)) .detail-top {min-height:79dvh}
   #details .detail-top .poster {width:clamp(120px,15vw,590px)}
   #details .detail-top .poster-title {font-size:clamp(15px,1.55vw,58px)}
-  #detailContent:has(.detail-backdrop:not([hidden])) .detail-top .poster {display:none}
+  #detailContent[data-kind=series]:has(.detail-backdrop:not([hidden])) .detail-top .poster,
+  #detailContent[data-kind=movie] .detail-top .poster:not(.has-art) {display:none}
+  @media (width > 700px) {
+    #detailContent[data-kind=movie]:has(.detail-top .poster.has-art) {
+      .detail-top {gap:2vw}
+      .detail-top .poster {
+        align-self:center;border:0;border-radius:var(--action-corner);
+        box-shadow:0 .55vw 1.5vw #0006;
+      }
+      .detail-top:has(.title-options[open]) .poster {align-self:flex-start}
+      .detail-top .watched-eye {display:none}
+      .detail-copy {max-width:max(44vw,32em)}
+      .detail-backdrop {width:49vw;object-position:46% 42%}
+      @media (max-width:1070px) { .detail-backdrop {opacity:.4} }
+    }
+  }
   #details .detail-copy {width:48vw;display:flex;flex-direction:column;align-items:start}
   #details .detail-copy h2 {
     font:750 var(--cinema-title)/1.05 "Segoe UI",sans-serif;text-wrap:balance;
