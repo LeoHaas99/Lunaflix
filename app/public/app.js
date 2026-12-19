@@ -17,7 +17,7 @@ import {continueFor,continueList} from './continue.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
-import {buildPages,showPage,cinematic,connectCinema,decorateDetails,decorateTiles,directorSummary,homeTitles,remaining} from './cinema.js';
+import {buildPages,showPage,cinematic,connectCinema,decorateDetails,decorateTiles,homeTitles,posterInfo,remaining} from './cinema.js';
 
 watchUpdates();
 const appearance=createAppearance(post);
@@ -82,7 +82,8 @@ function cinemaCard(g,direct=false,related=false){
  const play=direct&&p&&library.online?.[g.kind]?` data-play-file="${esc(p.file.id)}"`:'';
  const action=play?(p.nextUp?'Play next episode of':'Resume'):'Open';
  const label=[action+' '+g.title,episode,time,watched(g)&&'watched'].filter(Boolean).join(', ');
- return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}" title="${esc(g.title)}">${poster(g,false,false,caption+bar,wide)}<h3>${esc(g.title)}</h3></button>`;
+ const name=`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
+ return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,caption+bar+name,wide)}</button>`;
 }
 const posterCard=g=>cinemaCard(g);
 document.addEventListener('error',e=>{
@@ -356,14 +357,10 @@ function render(){
    const seconds=lengthOrder&&movieSeconds(g,lengthOrder);
    const runtime=lengthOrder?(seconds?Math.ceil(seconds/60)+' min':'Runtime unknown'):'';
    if(!home&&cinematic()){
-    const show=g.kind==='series',p=progressFor(g);
-    const seasons=show?new Set(g.files.map(f=>f.season).filter(s=>s!=null)).size:0;
-    const description=show?[year,g.seriesId?seasonName(g.season):seasons?countLabel(seasons,'season'):'TV show',countLabel(g.files.length,'episode')]
-     :[runtime,year,directorSummary(g.directors)];
-    const sub=description.filter(Boolean).join(' · ');
+    const p=progressFor(g),info=posterInfo(g,year,runtime);
     const meter=p?.duration&&!p.nextUp?`<progress class="film-progress" value="${p.position}" max="${p.duration}" aria-label="Playback progress"></progress>`:'';
-    const label=[g.title,show?sub:[runtime,year,...g.directors].filter(Boolean).join(', '),watched(g)&&'watched'].filter(Boolean).join(', ');
-    return `<button class="card catalogue-tile" data-id="${esc(g.id)}" aria-label="Open ${esc(label)}">${poster(g,false,false,meter)}<span class="tile-caption"><strong>${esc(g.title)}</strong><small>${esc(sub)}</small></span></button>`;
+    const label=[g.title,info,watched(g)&&'watched'].filter(Boolean).join(', ');
+    return `<button class="card catalogue-tile" data-id="${esc(g.id)}" aria-label="Open ${esc(label)}">${poster(g,false,false,meter)}</button>`;
    }
    const meta=g.seriesId?['TV show',year,countLabel(g.files.length,'episode')].filter(Boolean).join(' · '):mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[runtime,year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
    // Keep the title ID for the banner, focus and context menu. On Home the

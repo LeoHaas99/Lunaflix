@@ -21,12 +21,11 @@ export const enterShelf=next=>sampler.enter(next);
 export function cardPictures(titles,artwork,collection,key,visit=sampler,cinema=false){
  const candidates=titles.map(t=>{
   const a=t.art||artwork?.[t.id],poster=a?.poster,still=(collection||cinema)&&a?.backdrop;
-  if(cinema)return {id:t.id,kind:t.kind,src:poster||still,backdrop:still,poster,pick:!!t.pick};
-  return {id:t.id,kind:t.kind,src:still||poster,still:!!still,poster};
+  return {id:t.id,kind:t.kind,src:still||poster,still:!!still,poster,pick:!!t.pick};
  }).filter(p=>p.src);
  visit.order(key,candidates);
  // Fill gaps with TMDB picks after the available library covers, even offline.
- if(cinema&&collection)candidates.sort((a,b)=>a.pick-b.pick);
+ if(cinema)candidates.sort((a,b)=>a.pick-b.pick||b.still-a.still);
  const picked=[],used=new Set();
  const add=p=>{if(p&&!used.has(p.src)&&picked.length<3){picked.push(p);used.add(p.src);}};
  add(candidates[0]);
@@ -35,32 +34,32 @@ export function cardPictures(titles,artwork,collection,key,visit=sampler,cinema=
  return picked;
 }
 
+function directorName(name,esc){
+ const split=name.lastIndexOf(' ');
+ return split>0?`<span class="name-prefix">${esc(name.slice(0,split))}</span> ${esc(name.slice(split+1))}`:esc(name);
+}
+
 function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=false,saved}){
- if(cinema){
-  const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id,sampler,true);
-  const images=pictures.map(p=>{
-   const src=pictures.length===1&&p.backdrop||p.src;
-   const fallback=src===p.poster?p.backdrop:p.poster;
-   return `<span class="shelf-frame"><img data-shelf-image src="${esc(src)}"${fallback&&fallback!==src?` data-fallback="${esc(fallback)}"`:''} loading="lazy" decoding="async" alt=""></span>`;
-  }).join('');
-  const kind=saved?.type||(collection?'collection':'director');
-  const key=saved?'data-saved':collection?'data-collection-id':'data-folder';
-  const missing=saved?.unavailable;
-  return `<button type="button" class="folder-card scene-card${collection?' collection-card':''}" data-kind="${kind}" ${key}="${esc(id)}" ${missing?'aria-disabled="true"':''} aria-label="${esc(name)}, ${esc(summary)}">
-    <span class="shelf-art" data-count="${pictures.length}" aria-hidden="true">${images}<span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span></span>
-    <span class="scene-caption"><strong>${esc(name)}</strong><span class="scene-count">${esc(summary)}</span></span>
-  </button>`;
- }
- const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id);
- const treatment=collection?(pictures.some(p=>p.still)?'stills':'posters'):'folder';
+ const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id,sampler,cinema);
+ const treatment=collection?(pictures.some(p=>p.still)?'stills':'posters'):cinema?'director':'folder';
  const tones=[212,156,34,262,192,14,326,223];
  const seed=[...name].reduce((n,ch)=>(Math.imul(n,31)+ch.codePointAt(0))>>>0,0);
  const images=pictures.map(p=>`<span class="shelf-frame" data-shape="${p.still?'wide':'tall'}"><img data-shelf-image src="${esc(p.src)}"${p.still&&p.poster&&p.poster!==p.src?` data-fallback="${esc(p.poster)}"`:''} loading="lazy" decoding="async" alt=""></span>`).join('');
+ const art=`<span class="shelf-art" data-art="${treatment}" data-count="${pictures.length}" style="--shelf-hue:${tones[seed%tones.length]}" aria-hidden="true">
+   <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span>
+  </span>`;
+ if(cinema){
+  const kind=saved?.type||(collection?'collection':'director');
+  const key=saved?'data-saved':collection?'data-collection-id':'data-folder';
+  const label=kind==='director'?directorName(name,esc):esc(name);
+  return `<button type="button" class="folder-card scene-card${collection?' collection-card':''}" data-kind="${kind}" ${key}="${esc(id)}" ${saved?.unavailable?'aria-disabled="true"':''} aria-label="${esc(name)}, ${esc(summary)}">
+    ${art}
+    <span class="scene-caption"><strong>${label}</strong><span class="scene-count">${esc(summary)}</span></span>
+  </button>`;
+ }
  const type=collection?'collection':'director',key=collection?'data-collection-id':'data-folder';
  return `<button type="button" class="folder-card${collection?' collection-card':''}" ${key}="${esc(id)}" aria-label="Open ${type?type+' ':''}${esc(name)}, ${esc(summary)}">
-  <span class="shelf-art" data-art="${treatment}" data-count="${pictures.length}" style="--shelf-hue:${tones[seed%tones.length]}" aria-hidden="true">
-   <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span>
-  </span><h3 class="shelf-name" title="${esc(name)}">${esc(name)}</h3><p class="shelf-count">${esc(summary)}</p>
+  ${art}<h3 class="shelf-name" title="${esc(name)}">${esc(name)}</h3><p class="shelf-count">${esc(summary)}</p>
  </button>`;
 }
 

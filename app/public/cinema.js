@@ -1,4 +1,5 @@
-import {sortCatalogue, yearLabel} from './release-dates.js';
+import {movieSeconds, sortCatalogue, yearLabel} from './release-dates.js';
+import {seasonName} from './collection-seasons.js';
 
 const $ = selector => document.querySelector(selector);
 export const cinematic = () => document.documentElement.dataset.look === 'cinema';
@@ -44,12 +45,18 @@ function addBadges(container, group, progress) {
   }
 }
 
-const recentLimit = 30;
-export function directorSummary(names = []) {
-  // Films with a long list of co-directors still show the full credit in the preview and details.
-  return names.length > 2 ? names[0] + ' +' + (names.length - 1) : names.join(' & ');
+export function posterInfo(group, year, runtime = '') {
+  if (group.kind === 'movie') {
+    const durations = [movieSeconds(group,'shortest'),movieSeconds(group,'longest')].filter(Boolean).map(timeLabel);
+    const range = [...new Set(durations)].join(' – ');
+    return [year, runtime || range, ...group.directors].filter(Boolean).join(' · ');
+  }
+  const seasons = new Set(group.files.map(f => f.season).filter(s => s != null)).size;
+  const count = seasons ? seasons + (seasons === 1 ? ' season' : ' seasons') : 'TV show';
+  return [year, group.seriesId ? seasonName(group.season) : count, group.files.length + (group.files.length === 1 ? ' episode' : ' episodes')].filter(Boolean).join(' · ');
 }
 
+const recentLimit = 30;
 export function homeTitles(groups, query = '') {
   const q = query.trim().toLocaleLowerCase();
   if (q) return groups.filter(g => [g.title, g.year, ...g.collections, ...(g.directors || [])].join(' ').toLocaleLowerCase().includes(q));

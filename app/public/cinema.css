@@ -22,7 +22,7 @@ html[data-look=cinema] {
   --shadow:color-mix(in srgb,var(--overlay-bg) 90%,#000);
   --space-top:var(--nav-height);
   --left:var(--gut);
-  --hero-size:clamp(265px,20.7vw,800px);
+  --hero-size:clamp(280px,23.7vw,930px);
   --ui:clamp(14px,.86vw,28px);
   --card-type:clamp(14px,.92vw,30px);
   --meta:clamp(12px,.76vw,25px);
@@ -39,7 +39,7 @@ html[data-look=cinema][data-screen=tv] {
   --scenes:4;
   --gap:1.15vw;
   --space-top:1.5vw;
-  --hero-size:clamp(245px,27.8vw,1170px);
+  --hero-size:clamp(245px,29.4vw,1170px);
   --cinema-type:clamp(17px,1.33vw,51px);
   --cinema-title:clamp(34px,3.58vw,132px);
   --cinema-heading:clamp(20px,1.62vw,64px);
@@ -151,7 +151,15 @@ html[data-look=cinema] {
   .continue-page {align-items:start}
   .continue-page .card,.poster-row .card {position:relative;line-height:1.3}
   .card .poster {border:0;border-radius:var(--round);box-shadow:inset 0 0 0 1px #8882}
-  .film-tile h3 {display:none}
+  /* Artwork fills the card. Reveal the title on stills and Home rows on demand. */
+  .poster .film-name {
+    position:absolute;inset:auto 0 0;padding:2.5em .68em .8em;z-index:3;
+    color:#fff;background:linear-gradient(transparent,#020408e6 75%);opacity:0;
+    font:600 var(--card-type)/1.2 "Segoe UI",sans-serif;overflow-wrap:anywhere;transition:opacity .18s;
+  }
+  .film-tile:is(:hover,:focus-visible) .has-art .film-name {opacity:1}
+  .film-tile:is(:hover,:focus-visible) .has-art .still-time {opacity:0}
+  &[data-screen=tv] #grid .film-tile.featured .film-name {display:none}
   .card .poster-title {font-size:max(14px,1.12vw)}
   .poster .year {font-size:max(10px,.7vw)}
   .poster .stamp {font-size:max(8px,.54vw)}
@@ -410,10 +418,7 @@ html[data-look=cinema] {
   #details .related h2 {font:650 var(--cinema-heading)/1.25 "Segoe UI",sans-serif;letter-spacing:-.025em;margin:0 0 .62em}
   #details .related .poster {aspect-ratio:16/9}
   #details .related .film-tile {align-self:start}
-  #details .related .film-tile h3,.continue-page .film-tile h3 {
-    display:block;line-height:1.28;font-size:var(--card-type);margin:.42em 0 0;
-    white-space:normal;overflow-wrap:anywhere;overflow:visible;
-  }
+  #details .related .film-name {font-size:var(--meta);padding-top:1.2em}
   .resume-time {display:flex;gap:1.15em;align-items:center;margin-top:.75em;font-size:.88em}
   .resume-time progress {appearance:none;height:max(3px,.33vw);width:17vw;background:var(--line);border:none;border-radius:8px;overflow:hidden}
 }
@@ -436,17 +441,13 @@ html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
   #details .title-options summary {padding-block:.2em}
   #details .detail-top {margin-bottom:0}
   #details .related {margin-top:.6vw}
-  #details .related .poster {aspect-ratio:2.35}
-  #details .related h2 {margin-bottom:.4em}
-  #details .related .film-tile h3 {line-height:1.22;margin-top:.32em}
   #detailContent {padding-bottom:.75vw}
+  #details .related h2 {margin-bottom:.4em}
 }
 html[data-look=cinema][data-remote=on] {
   :is(button,a,summary,input,select):focus {outline:2px solid var(--focus-color);outline-offset:2px}
   #grid .card:focus .poster {border:0;box-shadow:none;outline:2px solid var(--focus-color);outline-offset:-2px}
-  #grid .card:focus h3 {color:var(--focus-color)}
-  #grid.continue-track .featured:focus .poster {outline:0}
-  &[data-screen=desktop] #grid.continue-track .featured:focus h3 {text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.22em}
+  &[data-screen=tv] #grid.continue-track .featured:focus .poster {outline:0}
   .feature-actions button:focus {outline:none;position:relative}
   .feature-actions button:focus::after {
     content:"";position:absolute;bottom:-.43em;left:50%;transform:translateX(-50%);
@@ -522,7 +523,7 @@ html[data-look=cinema] {
   }
   #grid:not(.continue-track),.favorite-grid {
     display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));
-    align-items:start;gap:calc(var(--gap) * 1.3) var(--gap);
+    align-items:start;gap:var(--gap);
   }
   #grid.folder-grid,.favorite-grid.saved-shelves {grid-template-columns:repeat(var(--scenes),minmax(0,1fr))}
   main[data-section=favorites] #grid {display:block}
@@ -543,22 +544,13 @@ html[data-look=cinema] {
     font-size:var(--ui);width:2.15em;aspect-ratio:1;display:grid;place-items:center;
     padding:0;border:1px solid #ffffff3d;border-radius:50%;opacity:0;transition:opacity .14s;backdrop-filter:blur(6px);
   }
-  .media-cell:is(:hover,:focus-within) .tile-save,.media-cell .tile-save[aria-pressed=true] {opacity:1}
+  .media-cell:is(:hover,:focus-within) .tile-save,.scene-card + .tile-save[aria-pressed=true] {opacity:1}
   .tile-save[aria-pressed=true] .icon {fill:currentColor;color:var(--highlight)}
   .media-cell .tile-save:hover {background:#191c24;color:var(--highlight)}
   .media-cell .tile-save:focus-visible {outline:2px solid white}
   #grid .catalogue-tile,#grid .missing-title {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
   #grid .catalogue-tile .poster,#grid .missing-title .poster {border:none;border-radius:var(--round);box-shadow:none;aspect-ratio:2/3}
-  .catalogue-tile .tile-caption {min-width:0;display:block;font-size:var(--card-type);margin-top:.5em}
-  .catalogue-tile .tile-caption strong,#grid .missing-title h3 {
-    display:block;font-size:var(--card-type);font-weight:600;letter-spacing:-.012em;line-height:1.23;
-    white-space:normal;overflow:visible;overflow-wrap:anywhere;text-wrap:pretty;
-  }
-  #grid .missing-title h3 {margin:.5em 0 0}
-  .catalogue-tile .tile-caption small,#grid .missing-title p {
-    display:block;font-size:var(--meta);font-weight:400;line-height:1.3;margin-top:.28em;
-    color:var(--muted);white-space:normal;overflow:visible;overflow-wrap:anywhere;text-wrap:pretty;
-  }
+  #grid .missing-title :is(h3,p) {display:none}
   #grid .catalogue-tile .poster :is(.watched-eye,.tick),#grid .missing-title .availability {inset:.62em auto auto .62em;font-size:var(--meta)}
   .catalogue-tile .poster img,.scene-card .shelf-frame img {transition:transform .27s ease}
   :is(.catalogue-tile,.scene-card):is(:hover,:focus-visible) img {transform:scale(1.04)}
@@ -569,24 +561,44 @@ html[data-look=cinema] {
   #catalogueScroll .scene-card:focus-visible,&[data-remote=on] #catalogueScroll .scene-card:focus {
     outline:2px solid var(--focus-color);outline-offset:2px;box-shadow:none;border:none;
   }
-  /* Show several covers together with the shelf name on a single gradient. */
+  /* Collections share Classic's wide film still and stacked pair of smaller stills. */
   #catalogueScroll .scene-card {
     position:relative;border:none;padding:0;aspect-ratio:1.88;min-height:min-content;width:100%;border-radius:calc(1.2 * var(--round));
     background:linear-gradient(125deg,var(--overlay-panel),var(--shadow));color:#fff;text-align:left;isolation:isolate;
+    container-type:inline-size;
   }
   #catalogueScroll .scene-card::after {
     content:"";position:absolute;inset:0;pointer-events:none;border:0;
     background:linear-gradient(0deg,#020408fa,#020408bd 24%,#02040808 68%);z-index:0;
   }
-  #catalogueScroll .scene-card .shelf-art {position:absolute;inset:0;width:100%;height:100%;display:flex;background:none;gap:2px}
-  .scene-card .shelf-frame {flex:1;min-width:0;overflow:hidden}
-  .scene-card .shelf-frame img {width:100%;height:100%;object-fit:cover;object-position:center 38%}
+  #catalogueScroll .scene-card .shelf-art {position:absolute;inset:0;width:100%;height:100%;background:none}
   .scene-card .scene-caption {position:relative;z-index:1;display:flex;flex:none;flex-direction:column;gap:.2em;padding:2.7em 1.05em .94em;margin-top:auto;font-size:var(--card-type);width:100%;color:#fff}
   .scene-caption strong {font-weight:650;font-size:1.28em;letter-spacing:-.027em;line-height:1.3}
   .scene-caption :is(strong,.scene-count) {white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 5px #000c}
   .scene-count {font-size:var(--meta);color:#fff;opacity:.83}
   .scene-card .shelf-empty {justify-content:flex-end;align-items:start;padding:1em;font-size:var(--ui);opacity:.6}
   .scene-card .shelf-empty .icon {font-size:inherit;color:white}
+  /* The diagonal cuts and two lines of type distinguish filmmakers from collections. */
+  .shelf-art[data-art=director] .shelf-frames {
+    display:flex;inset:0 -6%;gap:2px;transform:skewX(-11deg);background:#06080c;
+  }
+  .shelf-art[data-art=director] .shelf-frame {flex:1;min-width:0;overflow:hidden;transition:flex .42s ease}
+  .shelf-art[data-art=director] .shelf-frame:first-child {flex:1.34}
+  .shelf-art[data-art=director] .shelf-frame img {
+    width:calc(100% + 12cqw);margin-left:-6cqw;transform:skewX(11deg);object-fit:cover;object-position:center 38%;
+  }
+  .scene-card:is(:hover,:focus-visible) [data-art=director] .shelf-frame:first-child {flex:1.94}
+  #catalogueScroll .scene-card[data-kind=director]::after {
+    background:linear-gradient(22deg,#040509fa 3%,#04060888 42%,transparent 73%),linear-gradient(0deg,#01030899,transparent 52%);
+  }
+  .scene-card[data-kind=director] .scene-caption {padding:2.4em 5.6% 4.8%;gap:.18em}
+  .scene-card[data-kind=director] strong {
+    font:850 max(18px,8.3cqw)/1.3 "Segoe UI Variable Display","Segoe UI",sans-serif;
+    text-transform:uppercase;letter-spacing:-.04em;text-wrap:balance;
+  }
+  .scene-card .name-prefix {
+    display:block;font-size:.49em;font-weight:650;letter-spacing:.15em;line-height:1.23;
+  }
   #browsePreview {display:none}
   #browsePreview.floating {
     position:fixed;inset:var(--preview-top) auto auto var(--preview-left);display:flex;flex-direction:column-reverse;

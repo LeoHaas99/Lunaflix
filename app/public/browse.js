@@ -1,38 +1,43 @@
 import {yearLabel} from './release-dates.js';
-import {cinematic,decorateFeature} from './cinema.js';
+import {cinematic,decorateFeature,posterInfo} from './cinema.js';
 import {movieView,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
 // Cinema previews float beside the selected poster. They never resize the grid.
 function connectPreview(preview){
- const grid=$('#grid'), enabled=$('#previewOnPause');
+ const grid=$('#grid'), viewport=$('#catalogueScroll'), enabled=$('#previewOnPause');
  const key='lunaflix.cinema.preview';
  try{enabled.checked=localStorage.getItem(key)!=='off';}catch{}
  let timer;
  function hide(){clearTimeout(timer);preview.classList.remove('floating');}
- function schedule(event){
-  if(!cinematic())return;
-  const tile=event.target.closest('.card');
-  if(tile?.contains(event.relatedTarget))return;
+ function schedule(tile,focused){
   hide();
-  if(!tile||preview.hidden||!enabled.checked)return;
+  if(!tile||!cinematic()||preview.hidden||!enabled.checked)return;
   timer=setTimeout(()=>{
    if(!tile.isConnected||preview.hidden||!cinematic()||document.querySelector('dialog[open]')||
       !$('#cardMenu')?.hidden||currentId!==tile.dataset.id)return;
-   const rect=tile.getBoundingClientRect(),gap=Math.max(10,innerWidth*.008);
+   const rect=tile.getBoundingClientRect(),bounds=viewport.getBoundingClientRect(),gap=Math.max(10,innerWidth*.008);
+   if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)return;
    preview.classList.add('floating');
    const space=innerWidth-rect.right,w=preview.offsetWidth,h=preview.offsetHeight;
    if(Math.max(space,rect.left)<w+gap*2){hide();return;}
    preview.style.setProperty('--preview-left',(space>w+gap*2?rect.right+gap:rect.left-w-gap)+'px');
    preview.style.setProperty('--preview-top',Math.max(gap,Math.min(innerHeight-h-gap,rect.top+(rect.height-h)/2))+'px');
-  },event.type==='focusin'?850:650);
+  },focused?850:650);
  }
  enabled.onchange=()=>{hide();try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}};
- grid.addEventListener('pointerover',e=>{if(e.pointerType!=='touch')schedule(e);});
+ grid.addEventListener('pointerover',e=>{
+  const tile=e.target.closest('.card');
+  if(e.pointerType!=='touch'&&!tile?.contains(e.relatedTarget))schedule(tile,false);
+ });
  grid.addEventListener('pointerout',e=>{if(!e.target.closest('.card')?.contains(e.relatedTarget))hide();});
- grid.addEventListener('focusin',schedule);
+ grid.addEventListener('focusin',e=>schedule(e.target.closest('.card'),true));
  grid.addEventListener('focusout',hide);
- $('#catalogueScroll').addEventListener('scroll',hide,{passive:true});
+ // Arrow navigation can scroll the grid just after focus moves to a new row.
+ viewport.addEventListener('scroll',()=>{
+  if(document.documentElement.dataset.remote==='on')schedule(grid.querySelector('.card:focus'),true);
+  else hide();
+ },{passive:true});
  for(const event of ['keydown','pointerdown','resize','blur'])window.addEventListener(event,hide,true);
 }
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -214,7 +219,7 @@ function drawPreview(g){
  const meta=g.kind==='movie'?(section==='collections'?['Movie',yearLabel(g,art),directorNames(g)]:[yearLabel(g,art),directorNames(g)||'Film']):(g.missing?['TV show',yearLabel(g,art)]:['Series',g.files.length+' episodes']);
  if(g.seriesId){meta.length=0;meta.push(g.season==='other'?'Other episodes':g.season===0?'Specials':'Season '+g.season,yearLabel(g,art));if(!g.missing)meta.push(g.files.length+' episode'+(g.files.length===1?'':'s'));}
  if(g.missing)meta.push('Missing from library');
- $('#previewMeta').textContent=meta.filter(Boolean).join(' · ');
+ $('#previewMeta').textContent=cinematic()&&!g.missing?posterInfo(g,yearLabel(g,art)):meta.filter(Boolean).join(' · ');
  $('#previewBlurb').textContent=art.overview||'';
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
 }

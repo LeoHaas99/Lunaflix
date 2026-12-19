@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {directorSummary,featureMetadata,formatBadges,homeTitles,relatedTitles,remaining,showPage} from '../app/public/cinema.js';
+import {featureMetadata,formatBadges,homeTitles,posterInfo,relatedTitles,remaining,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -32,22 +32,30 @@ test('Home rows clamp at both ends and offscreen pages cannot receive focus',()=
  assert.deepEqual(track.children.map(page=>page.inert),[true,false,true]);
  assert.equal(showPage(track,3,prev,next),2);assert.ok(next.disabled);assert.ok(!prev.disabled);
 });
-test('Cinema directors and saved collections show multiple distinct covers, with stills as fallbacks',()=>{
+test('Cinema director panels and collection mosaics use distinct film stills with poster fallbacks',()=>{
  const art={one:{poster:'one.jpg',backdrop:'still.jpg'},two:{poster:'two.jpg'},tv:{backdrop:'third.jpg'}};
- const folder=folderCard('Shared',titles,art,String,3,true);
+ const folder=folderCard('A. Director',titles,art,String,3,true);
  const collection=savedCard({entry:{id:'c',type:'collection',name:'Set'},titles:titles.slice(0,2),picks:[{tmdbId:3,poster:'third.jpg'}]},art,String);
  for(const card of [folder,collection]){
   assert.equal(card.match(/data-shelf-image/g).length,3);
-  for(const src of ['one','two','third'])assert.ok(card.includes('src="'+src+'.jpg"'));
+  for(const src of ['still','two','third'])assert.ok(card.includes('src="'+src+'.jpg"'));
+  assert.match(card,/data-fallback="one.jpg"/);
  }
- assert.match(folder,/data-fallback="still.jpg"/);
+ assert.match(folder,/data-art="director"/);
+ assert.match(folder,/class="name-prefix">A\.<\/span> Director/);
+ assert.match(collection,/data-art="stills"/);
  const picks=Array.from({length:8},(_,i)=>({tmdbId:i+10,poster:'pick'+i+'.jpg'}));
  const mixed=savedCard({entry:{id:'mixed',type:'collection',name:'Mixed'},titles:[movie,sequel],picks},art,String);
- assert.match(mixed,/src="one.jpg"/);
+ assert.match(mixed,/src="still.jpg"/);
  assert.match(mixed,/src="two.jpg"/);
  assert.equal(mixed.match(/src="pick/g).length,1);
- assert.equal(directorSummary(['One','Two']),'One & Two');
- assert.equal(directorSummary(['One','Two','Three']),'One +2');
+});
+test('Poster previews and screen readers keep the full movie and series metadata',()=>{
+ assert.equal(posterInfo({...movie,directors:['One','Two','Three']},2008,'85 min'),'2008 · 85 min · One · Two · Three');
+ assert.equal(posterInfo({...movie,files:movie.files.slice(0,1)},2008),'2008 · 1h 25m · A. Director');
+ assert.equal(posterInfo({...movie,files:[{duration:7200},{duration:6600}]},2008),'2008 · 1h 50m – 2h · A. Director');
+ assert.equal(posterInfo(show,2001),'2001 · 1 season · 1 episode');
+ assert.equal(posterInfo({...show,seriesId:'show',season:0},2001),'2001 · Specials · 1 episode');
 });
 test('Home searches across all sections by director, year and title',()=>{
  assert.deepEqual(homeTitles(titles,' DIRECTOR '),[movie]);
