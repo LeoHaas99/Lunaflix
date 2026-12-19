@@ -1,6 +1,7 @@
 import {creditMovies,localDateKey,matchFilmLibrary} from './director-filmography.mjs';
 import {matchedId} from './director-review.mjs';
 import {ownedFirst} from './recommendations.mjs';
+import {titleLogo} from './title-logos.mjs';
 
 const day=86400000;
 // Pick one per column. Different cycle lengths keep the same five rows from
@@ -88,18 +89,11 @@ export function fitsTheme(movie,{genres,keyword,decade,language,minRuntime,maxRu
   &&(!maxRuntime||movie.runtime>40&&movie.runtime<=maxRuntime);
 }
 
-export function movieLogo(logos=[]){
- const best=logos.filter(l=>l&&(l.iso_639_1==='en'||l.iso_639_1===null)&&/^\/[\w-]+\.(png|svg)$/i.test(l.file_path))
-  .sort((a,b)=>Number(!!b.iso_639_1)-Number(!!a.iso_639_1)||b.vote_average-a.vote_average||b.width-a.width)[0];
- if(!best)return null;
- return 'https://image.tmdb.org/t/p/'+(/\.svg$/i.test(best.file_path)?'original':'w500')+best.file_path;
-}
-
 async function movieInfo(art,id){
  const m=await art.api('movie/'+id,{language:'en-US',append_to_response:'keywords,images',include_image_language:'en,null'});
  const [title]=creditMovies([m]);
  if(title?.tmdbId!==id||!Array.isArray(m.genres)||!Array.isArray(m.keywords?.keywords))throw Error('Incomplete movie information.');
- return {title,logo:movieLogo(m.images?.logos),genres:m.genres.map(g=>g.id),keywords:m.keywords.keywords.map(k=>k.id),
+ return {title,logo:titleLogo(m.images?.logos),genres:m.genres.map(g=>g.id),keywords:m.keywords.keywords.map(k=>k.id),
   language:m.original_language,runtime:m.runtime,adult:!!m.adult};
 }
 
@@ -131,7 +125,7 @@ export function homeCategories(art,get,put,now=Date.now){
    }
    // Load logos for the first visible tiles first, then index the whole library.
    const lists=themes.map(t=>read(t.id)?.titles||[]);
-   const queue=new Set([...lists.flatMap(list=>list.slice(0,7).map(t=>t.tmdbId)),...owned,...lists.flat().map(t=>t.tmdbId)]);
+   const queue=new Set([...owned.slice(0,8),...lists.flatMap(list=>list.slice(0,7).map(t=>t.tmdbId)),...owned,...lists.flat().map(t=>t.tmdbId)]);
    let consecutive=0;
    for(const id of queue){
     if(!stale(id,60))continue;
@@ -151,7 +145,17 @@ export function homeCategories(art,get,put,now=Date.now){
  }
  return ()=>{
   const today=localDateKey(now()),themes=dailyThemes(today),files=art.items(),links=get('movieDirectorLinks',{});
-  const ids=[...new Set(files.filter(f=>f.kind==='movie').map(f=>matchedId(art.metadata[f.groupId],links[f.groupId])).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  const movies=new Map(),logos={};
+  for(const f of files){
+   if(f.kind!=='movie')continue;
+   const id=matchedId(art.metadata[f.groupId],links[f.groupId]);
+   if(!Number.isSafeInteger(id)||id<=0)continue;
+   const added=f.addedAt>0?f.addedAt:0;
+   if(!movies.has(id)||added&&(!movies.get(id)||added<movies.get(id)))movies.set(id,added);
+   const logo=read(id)?.logo;
+   if(logo)logos[f.groupId]=logo;
+  }
+  const ids=[...movies.keys()];
   const index=ids.map(read).filter(m=>m&&!m.adult);
   let needsRefresh=ids.some(id=>stale(id,60));
   const rows=[];
@@ -168,10 +172,11 @@ export function homeCategories(art,get,put,now=Date.now){
   }
   if(needsRefresh&&!loading&&now()>=retryAfter&&art.status().configured){
    loading=true;
-   void refresh(themes,today,ids);
+   // Prioritize recent additions when the library is being indexed for the first time.
+   void refresh(themes,today,ids.slice().sort((a,b)=>movies.get(b)-movies.get(a)));
   }
   const midnight=new Date(now()).setHours(24,0,0,0);
   const refreshIn=Math.max(1000,Math.min(midnight-now(),retryAfter>now()?retryAfter-now():30*60000));
-  return {day:today,rows,loading,refreshIn};
+  return {day:today,rows,logos,loading,refreshIn};
  };
 }

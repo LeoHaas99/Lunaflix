@@ -96,6 +96,9 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal(first.groupId,second.groupId);
       assert.equal((await post('tmdb/recommendations',{tmdbId:1})).status,404);
       assert.deepEqual(await (await post('tmdb/recommendations',{groupId:first.groupId})).json(),{results:[]});
+      assert.equal((await post('tmdb/recommendation-logos',{groupId:'absent',tmdbIds:[1]})).status,404);
+      assert.equal((await post('tmdb/recommendation-logos',{groupId:first.groupId,tmdbIds:Array(9).fill(1)})).status,400);
+      assert.deepEqual(await (await post('tmdb/recommendation-logos',{groupId:first.groupId,tmdbIds:[1]})).json(),{logos:{}});
       assert.deepEqual((await (await post('home/categories',{})).json()).rows,[]);
       for(const path of ['/home-categories.js','/home-categories.css'])assert.equal((await fetch(base+path)).status,200);
       const collection = await post('collections/save',{name:'Edition fixture',members:[first.groupId]});

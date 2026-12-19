@@ -1,6 +1,7 @@
 import {movieSeconds, sortCatalogue, yearLabel} from './release-dates.js';
 import {seasonName} from './collection-seasons.js';
 import {missingTitle} from './director-filmography.js';
+import {addMovieLogo} from './home-categories.js';
 
 const $ = selector => document.querySelector(selector);
 export const cinematic = () => document.documentElement.dataset.look === 'cinema';
@@ -130,7 +131,11 @@ export function recommendationTitles(group, groups, results) {
   });
 }
 
-export function renderMovieRow(section, titles, state, card, openMissing, size) {
+export function landscapePageSize() {
+  return Math.max(2, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10) - 1);
+}
+
+export function renderMovieRow(section, titles, state, card, openMissing, size, onPage) {
   section.innerHTML = `<div class="section-head"><h2></h2>
     <div class="page-arrows"><button aria-label="Previous recommendations">${icon('arrow')}</button><button aria-label="Next recommendations">${icon('arrow')}</button></div></div>
     <div class="continue-viewport"><div class="grid continue-track" aria-live="polite"></div></div>`;
@@ -139,10 +144,14 @@ export function renderMovieRow(section, titles, state, card, openMissing, size) 
   const track = section.querySelector('.continue-track'), arrows = section.querySelector('.page-arrows');
   const [prev, next] = arrows.children;
   track.innerHTML = titles.map(({title, art}) => card(title, art)).join('');
+  const frames = [...track.querySelectorAll('.poster')];
+  frames.forEach((frame,i) => addMovieLogo(frame,titles[i]));
   buildPages(track, size);
   arrows.hidden = titles.length <= size;
   function page(by) {
     state.page = showPage(track, state.page + by, prev, next);
+    const start = state.page * size;
+    onPage?.(titles.slice(start,start+size),frames.slice(start,start+size));
   }
   prev.onclick = () => page(-1);
   next.onclick = () => page(1);
@@ -158,7 +167,7 @@ export function renderMovieRow(section, titles, state, card, openMissing, size) 
 }
 
 // Only replace the row when TMDB responds. Play, episode focus and open file options stay put.
-export function connectRecommendations(dialog, load, card, openMissing) {
+export function connectRecommendations(dialog, load, card, openMissing, loadLogos) {
   let active;
   function clear() {
     active?.controller.abort();
@@ -171,16 +180,32 @@ export function connectRecommendations(dialog, load, card, openMissing) {
     const previous = active?.group.id === group.id && active.tmdbId === source?.tmdbId ? active : null;
     clear();
     const state = active = {group, tmdbId:source?.tmdbId, controller:new AbortController(), page:previous?.page || 0};
+    const logos = previous?.logos || new Map();
+    state.logos = logos;
     const section = document.createElement('section');
     section.className = 'related';
     section.setAttribute('aria-labelledby', 'recommendationHeading');
+    async function fillLogos(visible, frames) {
+      const ids = visible.filter(t => t.art.logo === undefined && !logos.has(t.art.tmdbId)).map(t => t.art.tmdbId);
+      if (ids.length) {
+        try {
+          const data = await loadLogos(group.id,ids,state.controller.signal);
+          if (active !== state) return;
+          for (const id of ids) logos.set(id,data.logos[id]);
+        } catch { return; }
+      }
+      visible.forEach(({title,art},i) => {
+        const logo = art.logo === undefined && logos.get(art.tmdbId);
+        if (logo) addMovieLogo(frames[i],{title,art:{logo}});
+      });
+    }
     function paint(results) {
       if (active !== state) return;
       state.results = results;
       const titles = recommendationTitles(group, groups, results);
       if (!titles.length) return section.remove();
       const size = Math.max(2, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10) - 2);
-      const heading = renderMovieRow(section, titles, state, card, openMissing, size);
+      const heading = renderMovieRow(section, titles, state, card, openMissing, size, fillLogos);
       heading.innerHTML = 'If you liked <em></em>, you might also like…';
       heading.querySelector('em').textContent = source?.title || group.title;
       if (!section.parentNode) content.append(section);
@@ -406,7 +431,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
     },
     recent(list, card) {
       if (tv() || !list.length) return;
-      const size = parseInt(getComputedStyle(root).getPropertyValue('--posters'), 10);
+      const size = landscapePageSize();
       $('#recentShelf').hidden = false;
       $('#recentShelf .page-arrows').hidden = list.length <= size;
       recent.innerHTML = list.map(card).join('');

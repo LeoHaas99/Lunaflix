@@ -1,3 +1,4 @@
+import {landscapePageSize} from './cinema.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const controls = 'button:not(:disabled),a[href],summary,select:not(:disabled),input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),[tabindex="0"]';
@@ -74,6 +75,7 @@ document.querySelectorAll('[data-text-size]').forEach(b=>b.onclick=()=>{
  save('lunaflix.tvText',b.dataset.textSize);apply(root.dataset.screen,b.dataset.textSize);
 });
 export const pageSize=()=>{
+ if(cinema()&&$('main').dataset.row==='recent')return landscapePageSize();
  const watch=cinema()&&$('main').dataset.row==='watch';
  return parseInt(getComputedStyle(root).getPropertyValue(watch?'--resume-page':'--shelf-page'),10)||8;
 };

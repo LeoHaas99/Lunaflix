@@ -39,8 +39,12 @@ function logoTone(logo){
 }
 
 export function addMovieLogo(frame,{title,art}){
+ const current=frame.querySelector('.movie-brand');
+ if(current&&current.dataset.logo===(art.logo||''))return;
+ current?.remove();
  const caption=document.createElement('span');
  caption.className='movie-brand';
+ caption.dataset.logo=art.logo||'';
  caption.setAttribute('aria-hidden','true');
  const text=document.createElement('strong');
  text.textContent=title.title;
@@ -71,9 +75,18 @@ export function addMovieLogo(frame,{title,art}){
  }
 }
 
+// Home can finish indexing after Recently Added was drawn. Fill in logos
+// without replacing any card, open preview, or focused button.
+export function recentLogos(root,byId,logos){
+ for(const card of root.querySelectorAll('.recent-tile')){
+  const title=byId.get(card.dataset.id);
+  if(title)addMovieLogo(card.querySelector('.poster,.frame'),{title,art:{logo:logos[title.id]}});
+ }
+}
+
 // Refresh only on Home. A sleeping client checks the PC's day again on return.
 export function connectCategories(load,paint){
- let active=false,key,timer,pending=false,rows=[];
+ let active=false,key,timer,pending=false,rows=[],logos={};
  async function refresh(){
   clearTimeout(timer);
   if(!active||pending||document.hidden)return;
@@ -84,6 +97,7 @@ export function connectCategories(load,paint){
    const data=await load();
    if(!active||requested!==key)return;
    rows=data.rows;
+   logos=data.logos||{};
    delay=data.loading?5000:data.refreshIn||60000;
   }catch{
    // A temporarily unreachable server should not empty the rows already on screen.
@@ -91,7 +105,7 @@ export function connectCategories(load,paint){
    pending=false;
    if(active)timer=setTimeout(refresh,requested!==key?0:delay);
   }
-  if(active&&requested===key)paint(rows);
+  if(active&&requested===key)paint(rows,logos);
  }
  document.addEventListener('visibilitychange',refresh);
  return (enabled,libraryKey)=>{
@@ -99,7 +113,7 @@ export function connectCategories(load,paint){
   active=enabled;
   key=libraryKey;
   if(!enabled){clearTimeout(timer);return;}
-  paint(rows);
+  paint(rows,logos);
   if(reload)refresh();
  };
 }

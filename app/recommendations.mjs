@@ -1,5 +1,6 @@
 import {creditMovies,creditSeries,matchFilmLibrary,matchSeriesLibrary} from './director-filmography.mjs';
 import {matchedId} from './director-review.mjs';
+import {cachedTitleLogo} from './title-logos.mjs';
 
 function titles(response,media,id){
  if(!Array.isArray(response?.results))throw Error('Incomplete TMDB recommendations.');
@@ -50,6 +51,9 @@ export function recommendations(art,get,put,now=Date.now){
   const list=await read(tv?'tv':'movie',id);
   if(!list.length)return [];
   const {byTmdbId}=tv?matchSeriesLibrary(list,art.items(),art.metadata):matchFilmLibrary(list,art.items(),art.metadata,records);
-  return ownedFirst(list,byTmdbId);
+  return ownedFirst(list,byTmdbId).map(title=>{
+   const logo=cachedTitleLogo(get,tv?'tv':'movie',title.tmdbId,now());
+   return logo===undefined?title:{...title,logo};
+  });
  };
 }

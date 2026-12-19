@@ -1,10 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recommendations} from '../app/recommendations.mjs';
+import {recommendationLogos} from '../app/title-logos.mjs';
 
 const film={groupId:'one',kind:'movie',title:'The Raid Redemption',year:'2011'};
 const sequel={groupId:'two',kind:'movie',title:'Second film',year:'2014'};
 const show={groupId:'show',kind:'series',title:'Show'};
+
+test('initial recommendations include cached logos, distinguish missing artwork and leave new titles to load on demand',async()=>{
+ const {db,read,calls}=setup(()=>({results:[2,3,4].map(id=>({id,title:'Title '+id}))}));
+ db.set('home.2',{saved:Date.now(),logo:'https://image.tmdb.org/t/p/w500/local.png'});
+ db.set('logo.movie.3',{saved:Date.now(),logo:null});
+ const [local,missing,unfetched]=await read(film);
+ assert.equal(local.logo,'https://image.tmdb.org/t/p/w500/local.png');
+ assert.equal(missing.logo,null);
+ assert.equal(Object.hasOwn(unfetched,'logo'),false);
+ assert.equal(calls.length,1);
+});
+
+test('recommendation logos share the Home cache and only look up the requested recommendations',async()=>{
+ const {art,db,calls}=setup(route=>({id:Number(route.split('/')[1]),logos:[{file_path:'/title.png',iso_639_1:'en'}]}));
+ const read=recommendationLogos(art,k=>db.get(k),(k,v)=>db.set(k,v));
+ const results=[{tmdbId:1},{tmdbId:2},{tmdbId:3}];
+ db.set('home.1',{saved:Date.now(),logo:'https://image.tmdb.org/t/p/w500/home.png'});
+ const [first,second]=await Promise.all([read(film,results,[1,2,2,99]),read(film,results,[2])]);
+ assert.deepEqual(first,{1:'https://image.tmdb.org/t/p/w500/home.png',2:'https://image.tmdb.org/t/p/w500/title.png'});
+ assert.equal(second[2],first[2]);
+ assert.deepEqual(await read(film,results,[1,2]),first);
+ assert.deepEqual(calls,[['movie/2/images',{include_image_language:'en,null'}]]);
+ assert.equal((await read(show,results,[1]))[1],first[2]);
+ assert.equal(calls[1][0],'tv/1/images');
+});
+
+test('unavailable logos do not block the remaining titles or cause repeated requests',async()=>{
+ const {art,db,calls}=setup(route=>{
+  if(route==='movie/2/images')throw Error('offline');
+  return {id:1,logos:[]};
+ });
+ const read=recommendationLogos(art,k=>db.get(k),(k,v)=>db.set(k,v));
+ const results=[{tmdbId:1},{tmdbId:2}];
+ assert.deepEqual(await read(film,results,[1,2]),{1:null,2:null});
+ assert.deepEqual(await read(film,results,[1,2]),{1:null,2:null});
+ assert.equal(calls.length,2);
+});
+
 function setup(response){
  const db=new Map(),calls=[],files=[film,sequel,show];
  const art={

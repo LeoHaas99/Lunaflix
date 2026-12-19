@@ -136,9 +136,10 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 .frame .badge { top:50%; left:50%; transform:translate(-50%,-50%); width:2.5rem; height:2.5rem; }
 .frame .icon { width:1.3rem; height:1.3rem; }
 .daily-categories h2 { font-size:clamp(1.13rem,4.8vw,1.38rem); letter-spacing:-.028em; padding-block:.55rem; }
-.daily-categories .frame { container-type:inline-size; margin:0; }
-.daily-categories .frame .badge { inset:.35rem .35rem auto auto; width:1.35rem; height:1.35rem; border:none; transform:none; }
-.daily-categories .badge .icon { width:.87rem; height:.87rem; }
+.landscape-tile .frame { container-type:inline-size; margin:0; }
+.landscape-tile .frame .badge { inset:.35rem .35rem auto auto; width:1.35rem; height:1.35rem; border:none; transform:none; }
+.landscape-tile .frame .badge:has([href$="#heart"]) { inset:.35rem auto auto .35rem; }
+.landscape-tile .badge .icon { width:.87rem; height:.87rem; }
 .daily-categories .missing-title:not(:focus,:active) .frame { filter:grayscale(1); }
 .daily-categories .missing-title:not(:focus,:active) .frame>img { opacity:.55; }
 .daily-categories .availability {
@@ -194,7 +195,8 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 .sort-control,#reshuffle { color:var(--text); font-weight:570; }
 #reshuffle { background:none; padding:0; color:var(--highlight); }
 .result-line .icon { width:1rem; }
-.posters,.banners,.resumes { display:grid; gap:var(--gap); grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--poster)),1fr)); }
+.posters,.banners,.resumes,.recent-grid { display:grid; gap:var(--gap); grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--poster)),1fr)); }
+.recent-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr)); }
 .banners { grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); gap:.8rem; }
 .resumes { grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr)); gap:1rem; }
 .matches { display:grid; gap:.65rem 1rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); }

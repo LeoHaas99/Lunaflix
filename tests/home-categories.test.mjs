@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
-import {dailyThemes,homeCategories,fitsTheme,movieLogo} from '../app/home-categories.mjs';
+import {dailyThemes,homeCategories,fitsTheme} from '../app/home-categories.mjs';
+import {titleLogo} from '../app/title-logos.mjs';
 import {addMovieLogo,categoryTitles} from '../app/public/home-categories.js';
 
 const day='2026-12-20';
@@ -9,14 +10,14 @@ const day='2026-12-20';
 test('a blocked contrast request retries the ordinary logo before falling back to text',t=>{
  const images=[],labels=[];
  globalThis.document={createElement(tag){
-  const node={setAttribute(){},append(){},remove(){this.removed=true;},classList:new Set()};
+  const node={dataset:{},setAttribute(){},append(){},remove(){this.removed=true;},classList:new Set()};
   if(tag==='img')images.push(node);
   if(tag==='strong')labels.push(node);
   return node;
  }};
  t.after(()=>delete globalThis.document);
  const logo='https://image.tmdb.org/t/p/w500/title.png';
- const draw=()=>addMovieLogo({append(){}},{title:{title:'Movie'},art:{logo}});
+ const draw=()=>addMovieLogo({querySelector(){},append(){}},{title:{title:'Movie'},art:{logo}});
  draw();
  assert.equal(images[0].crossOrigin,'anonymous');
  assert.notEqual(images[0].src,logo);
@@ -53,9 +54,9 @@ test('local movies must match every part of a theme, including duration and deca
 test('logos prefer English artwork and allow only TMDB file paths, with a neutral fallback',()=>{
  const neutral={file_path:'/nice.svg',iso_639_1:null,vote_average:8};
  const bad=[{file_path:'https://example.org/not-local.png',iso_639_1:'en'},{file_path:'/other.png',iso_639_1:'de'}];
- assert.equal(movieLogo(bad),null);
- assert.equal(movieLogo([...bad,neutral]),'https://image.tmdb.org/t/p/original/nice.svg');
- assert.equal(movieLogo([neutral,{file_path:'/title.png',iso_639_1:'en',vote_average:6}]),'https://image.tmdb.org/t/p/w500/title.png');
+ assert.equal(titleLogo(bad),null);
+ assert.equal(titleLogo([...bad,neutral]),'https://image.tmdb.org/t/p/original/nice.svg');
+ assert.equal(titleLogo([neutral,{file_path:'/title.png',iso_639_1:'en',vote_average:6}]),'https://image.tmdb.org/t/p/w500/title.png');
 });
 
 function setup(){
@@ -83,7 +84,8 @@ test('one background pass combines Discover, full-library matches and logos with
  assert.equal(read().loading,true);
  assert.equal(read().loading,true);
  await setImmediate();
- const {rows,loading,refreshIn}=read();
+ const {rows,loading,refreshIn,logos}=read();
+ assert.deepEqual(logos,{one:'https://image.tmdb.org/t/p/w500/logo.png',two:'https://image.tmdb.org/t/p/w500/logo.png'});
  assert.equal(loading,false);
  assert.equal(refreshIn,4000);
  assert.equal(rows.length,5);
