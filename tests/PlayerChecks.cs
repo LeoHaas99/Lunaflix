@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
@@ -32,8 +34,59 @@ internal static class PlayerChecks {
         Check(repeat.Poll(true,true,6100)==0,"OK stops the hold and never repeats");
     }
 
-    [STAThread] static int Main() {
+    static void CheckPreviews(string decoder,string file){
+        using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid()))
+        using(var previews=new PlayerPreview(decoder,file)){
+            session.Apply(0x50000003,"|||"+file+"|12");
+            session.Apply(0x50000007,"3");
+            var view=new PlayerView(session,"Preview test");
+            view.EnablePreviews(previews);
+            view.Update();
+            var root=view.Root;
+            var size=new Size(root.Width,root.Height);
+            root.Measure(size);root.Arrange(new Rect(size));
+            var thumb=(Border)root.FindName("Thumbnail");
+            var hint=(Border)root.FindName("Hint");
+            var frame=new DispatcherFrame();
+            var timeout=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+            timeout.Tick+=delegate{frame.Continue=false;};
+            previews.Ready+=delegate{frame.Continue=false;};
+            Action<double,int> hover=delegate(double fraction,int channel){
+                frame=new DispatcherFrame();
+                view.PreviewAt(fraction);
+                timeout.Start();
+                if(frame.Continue)Dispatcher.PushFrame(frame);
+                timeout.Stop();
+                root.Measure(size);root.Arrange(new Rect(size));
+                Check(thumb.Visibility==Visibility.Visible && thumb.Background is ImageBrush,"frame visible on hover");
+                var source=(BitmapSource)((ImageBrush)thumb.Background).ImageSource;
+                var rgb=new FormatConvertedBitmap(source,PixelFormats.Rgb24,null,0);
+                var pixel=new byte[3];
+                rgb.CopyPixels(new Int32Rect(10,10,1,1),pixel,3,0);
+                Check(pixel[channel]>210 && pixel[(channel+1)%3]<45 && pixel[(channel+2)%3]<45,"correct scene");
+                Check(hint.Margin.Left>=23 && hint.Margin.Left+hint.ActualWidth<=root.Width-23,"preview inside screen");
+                Check(((TextBlock)root.FindName("Elapsed")).Text=="0:03" && session.Seconds==3,"hover leaves playback alone");
+            };
+            hover(0,0);
+            view.PreviewAt(.9);
+            hover(.45,2);
+            hover(1,1);
+            hover(0,0);
+            view.Reset();
+            Check(thumb.Background==null && hint.Visibility!=Visibility.Visible,"hide preview on reset");
+        }
+    }
+
+    [STAThread] static int Main(string[] args) {
         try {
+            if(args.Length==2)CheckPreviews(args[0],args[1]);
+            var clicks=new PlayerMouse.Clicks();
+            Check(!clicks.Down(true,100,50,50) && !clicks.Up(),"pass the first click to MPC");
+            Check(clicks.Down(true,120,50,50) && clicks.Up(),"filter only the second click on the video");
+            Check(!clicks.Down(true,10000,50,50) && !clicks.Up(),"allow separate clicks");
+            Check(!clicks.Down(true,10010,250,110) && !clicks.Up(),"allow a click at another position");
+            Check(!clicks.Down(false,10020,250,110) && !clicks.Up(),"leave other windows and buttons alone");
+            Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
                 session.Apply(0x50000003,@"A \| B|||C:\film.mkv|7300");

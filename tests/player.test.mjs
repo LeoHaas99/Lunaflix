@@ -45,13 +45,24 @@ test('Windows player builds and lays out playback notifications without opening 
  const base=fileURLToPath(new URL('..',import.meta.url));
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'lunaflix-player-'));
  const exe=path.join(temp,'PlayerChecks.exe');
- t.after(()=>{fs.rmSync(exe,{force:true});fs.rmdirSync(temp);});
+ const clip=path.join(temp,'Preview & seeking – 01.mkv');
+ t.after(()=>{fs.rmSync(exe,{force:true});fs.rmSync(clip,{force:true});fs.rmdirSync(temp);});
  const framework=['Framework64','Framework'].map(dir=>path.join(process.env.WINDIR,'Microsoft.NET',dir,'v4.0.30319'))
   .find(dir=>fs.existsSync(path.join(dir,'csc.exe')));
  const refs=['WindowsBase','PresentationCore','PresentationFramework'].map(name=>'/r:'+path.join(framework,'WPF',name+'.dll'));
  const options={cwd:base,windowsHide:true,timeout:20000};
  execFileSync(path.join(framework,'csc.exe'),['/nologo','/codepage:65001','/main:PlayerChecks','/out:'+exe,
   '/r:System.Xaml.dll',...refs,'/resource:native\\Player.xaml,Player.xaml','native\\Player.cs','native\\MpcSession.cs',
-  'native\\PlayerView.cs','native\\PlayerRemote.cs','tests\\PlayerChecks.cs'],options);
- execFileSync(exe,[],options);
+  'native\\PlayerView.cs','native\\PlayerRemote.cs','native\\PlayerMouse.cs','native\\PlayerPreview.cs',
+  'tests\\PlayerChecks.cs'],options);
+ const ffmpeg=process.env.PATH.split(path.delimiter).filter(dir=>path.isAbsolute(dir))
+  .map(dir=>path.join(dir,'ffmpeg.exe')).find(file=>fs.existsSync(file));
+ const args=[];
+ if(ffmpeg){
+  execFileSync(ffmpeg,['-nostdin','-loglevel','error',
+   ...['red','blue','lime'].flatMap(color=>['-f','lavfi','-i','color='+color+':size=320x180:rate=10:duration=4']),
+   '-filter_complex','[0:v][1:v][2:v]concat=n=3:v=1:a=0','-g','10','-c:v','mpeg4',clip],options);
+  args.push(ffmpeg,clip);
+ }
+ execFileSync(exe,args,options);
 });

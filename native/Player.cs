@@ -45,8 +45,10 @@ internal sealed class Player : IDisposable {
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly string title,style;
+    readonly PlayerPreview previews;
     PlayerView view;
     PlayerRemote remote;
+    PlayerMouse mouse;
     Window window;
     IntPtr handle,flybar,showHook;
     WindowShown onShow;
@@ -56,8 +58,9 @@ internal sealed class Player : IDisposable {
     long lastActivity,nextPoll,hideAt;
     int failures;
 
-    Player(string channel,string label,string overlayStyle) {
+    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource) {
         title=label;style=overlayStyle;
+        previews=previewSource;
         session=new MpcSession(channel);
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
@@ -65,6 +68,7 @@ internal sealed class Player : IDisposable {
     }
     void CreateWindow() {
         view=new PlayerView(session,title,style);
+        if(previews!=null)view.EnablePreviews(previews);
         view.Activity+=Wake;
         window=new Window {
             Title="Lunaflix Player",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
@@ -163,6 +167,7 @@ internal sealed class Player : IDisposable {
     }
     void Deactivate() {
         active=false;
+        if(mouse!=null){mouse.Dispose();mouse=null;}
         if(remote!=null)remote.Release();
         Hide();
         RestoreFlybar();
@@ -208,6 +213,7 @@ internal sealed class Player : IDisposable {
             failures=0;
             if(window==null)CreateWindow();
             active=true;
+            if(mouse==null)mouse=new PlayerMouse(session.Target,delegate{Bounds area;return Fullscreen(out area);});
             if(flybar==IntPtr.Zero)SuppressFlybar();
             if(show || window.IsVisible) {
                 view.Update();
@@ -227,16 +233,19 @@ internal sealed class Player : IDisposable {
     }
     public void Dispose() {
         timer.Stop();
+        if(mouse!=null)mouse.Dispose();
+        if(previews!=null)previews.Dispose();
         if(remote!=null)remote.Dispose();
         if(showHook!=IntPtr.Zero)UnhookWinEvent(showHook);
         RestoreFlybar();
         session.Dispose();
     }
     [STAThread] static int Main(string[] args) {
-        if((args.Length!=2 && args.Length!=3) || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
+        if((args.Length!=2 && args.Length!=3 && args.Length!=5) || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
         try {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
-            using(var player=new Player(args[0],Encoding.UTF8.GetString(Convert.FromBase64String(args[1])),args.Length==3?args[2]:null)){
+            var previews=args.Length==5?new PlayerPreview(args[3],args[4]):null;
+            using(var player=new Player(args[0],Encoding.UTF8.GetString(Convert.FromBase64String(args[1])),args.Length>=3?args[2]:null,previews)){
                 Dispatcher.Run();
             }
             return 0;

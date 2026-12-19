@@ -120,9 +120,6 @@
         <GradientStop Color="#EC000000" Offset="1"/>
       </LinearGradientBrush>
     </Grid.Background>
-    <Border x:Name="Hint" Style="{StaticResource Hint}" VerticalAlignment="Bottom" Margin="0,0,0,128">
-      <TextBlock x:Name="HintText"/>
-    </Border>
     <Grid x:Name="Seek" Margin="36,0,36,87" Background="Transparent" VerticalAlignment="Bottom" Height="36" Cursor="Hand">
       <Border x:Name="Rail" Height="5" CornerRadius="3" Background="#50FFFFFF"/>
       <Border x:Name="Preview" Height="7" CornerRadius="4" Background="#60FFFFFF" HorizontalAlignment="Left" Width="0"/>
@@ -169,6 +166,15 @@
       </StackPanel>
     </Grid>
   </Grid>
+
+  <!-- Outside the lower fade so the preview can extend above it. -->
+  <Border x:Name="Hint" Style="{StaticResource Hint}" VerticalAlignment="Bottom" Margin="0,0,0,128"
+          Padding="0" IsHitTestVisible="False">
+    <StackPanel>
+      <Border x:Name="Thumbnail" Visibility="Collapsed" CornerRadius="6" Margin="3,3,3,0" HorizontalAlignment="Center"/>
+      <TextBlock x:Name="HintText" HorizontalAlignment="Center" Margin="13,6,13,7"/>
+    </StackPanel>
+  </Border>
 
   <Border x:Name="Panel" Visibility="Collapsed" Margin="0,0,36,132" HorizontalAlignment="Right" VerticalAlignment="Bottom"
           Width="706" CornerRadius="14" Background="{DynamicResource Surface}" BorderBrush="#24FFFFFF" BorderThickness="1" Padding="16,20,16,16">

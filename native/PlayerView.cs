@@ -9,13 +9,16 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 internal sealed class PlayerView {
     readonly MpcSession player;
     public readonly Grid Root;
     readonly Grid seek;
-    readonly Border hint,panel,played,preview;
+    readonly Border hint,panel,played,preview,thumbnail;
+    PlayerPreview previews;
+    double hintX,frameX;
     readonly TextBlock hintText,elapsed;
     readonly Ellipse head,seekFocus;
     readonly Button toggle,settings,back,advanced;
@@ -30,7 +33,8 @@ internal sealed class PlayerView {
     readonly string title;
     double textScale;
     string initialFile;
-    public bool Interacting { get { return panel.Visibility==Visibility.Visible || seek.IsMouseCaptured; } }
+    public bool Interacting { get { return panel.Visibility==Visibility.Visible || seek.IsMouseCaptured ||
+        (selected==null && seek.IsMouseOver && hint.Visibility==Visibility.Visible); } }
     public event Action Activity;
     T Part<T>(string name) where T:FrameworkElement { return (T)Root.FindName(name); }
 
@@ -42,6 +46,7 @@ internal sealed class PlayerView {
         ApplyStyle(style);
         seek=Part<Grid>("Seek");
         panel=Part<Border>("Panel"); hint=Part<Border>("Hint");
+        thumbnail=Part<Border>("Thumbnail");
         hintText=Part<TextBlock>("HintText"); elapsed=Part<TextBlock>("Elapsed");
         played=Part<Border>("Played");preview=Part<Border>("Preview");head=Part<Ellipse>("Head");
         seekFocus=Part<Ellipse>("SeekFocus");
@@ -63,8 +68,8 @@ internal sealed class PlayerView {
                 CloseTracks();e.Handled=true;
             }
         };
-        Root.MouseLeftButtonDown+=delegate{
-            if(!panel.IsMouseOver)player.Post(MpcSession.PlayPause);
+        Root.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+            if(!panel.IsMouseOver && e.ClickCount==1)player.Post(MpcSession.PlayPause);
         };
         Root.MouseRightButtonDown+=delegate{CloseTracks();player.Post(MpcSession.PlayerMenu);};
     }
@@ -111,7 +116,7 @@ internal sealed class PlayerView {
         b.MouseLeave+=delegate{
             if(selected!=null)return;
             Part<Border>("BackHint").Visibility=Visibility.Hidden;
-            hint.Visibility=Visibility.Hidden;
+            ClearHint();
         };
         return b;
     }
@@ -119,10 +124,36 @@ internal sealed class PlayerView {
         if(panel.Visibility==Visibility.Visible)return;
         hintText.Text=text;
         hint.Visibility=Visibility.Visible;
+        hintX=x;
+        if(thumbnail.Visibility==Visibility.Visible && Math.Abs(hintX-frameX)>thumbnail.Width/2)
+            thumbnail.Visibility=Visibility.Collapsed;
+        PositionHint();
+    }
+    void PositionHint() {
         hint.Margin=new Thickness(0,0,0,128);
         hint.Measure(new Size(Root.Width,Root.Height));
         double width=hint.DesiredSize.Width;
-        hint.Margin=new Thickness(Math.Max(24,Math.Min(Root.Width-width-24,x-width/2)),0,0,128);
+        hint.Margin=new Thickness(Math.Max(24,Math.Min(Root.Width-width-24,hintX-width/2)),0,0,128);
+    }
+    public void EnablePreviews(PlayerPreview source) {
+        previews=source;
+        source.Ready+=ShowFrame;
+    }
+    void RequestFrame(double seconds) {
+        if(previews!=null && player.FileLabel==initialFile && panel.Visibility!=Visibility.Visible)
+            previews.Request(seconds,player.Duration);
+    }
+    void ShowFrame(BitmapSource frame) {
+        if(hint.Visibility!=Visibility.Visible || player.FileLabel!=initialFile)return;
+        if(frame!=null){
+            frameX=hintX;
+            double scale=Math.Min(224.0/frame.PixelWidth,140.0/frame.PixelHeight);
+            thumbnail.Width=Math.Round(frame.PixelWidth*scale);
+            thumbnail.Height=Math.Round(frame.PixelHeight*scale);
+            thumbnail.Background=new ImageBrush(frame);
+        }else thumbnail.Background=null;
+        thumbnail.Visibility=Show(frame!=null);
+        PositionHint();
     }
     static string Time(double seconds) {
         int s=(int)Math.Max(0,seconds);
@@ -152,13 +183,16 @@ internal sealed class PlayerView {
         player.Seek(destination);
         SetProgress(destination);
         ShowSeekFocus(destination);
+        RequestFrame(destination);
     }
 
     public void Update() {
         if(initialFile==null)initialFile=player.FileLabel;
         string name=title;
-        if(initialFile!=player.FileLabel && !string.IsNullOrWhiteSpace(player.FileLabel))
+        if(initialFile!=player.FileLabel && !string.IsNullOrWhiteSpace(player.FileLabel)){
             name=player.FileLabel.Substring(player.FileLabel.LastIndexOf('\\')+1);
+            if(previews!=null){previews.Dispose();previews=null;ClearHint();}
+        }
         Part<TextBlock>("Title").Text=name;
         Part<Path>("Play").Visibility=Show(player.Paused);
         Part<Path>("Pause").Visibility=Show(!player.Paused);
@@ -182,6 +216,7 @@ internal sealed class PlayerView {
             seek.CaptureMouse();
             PreviewSeek(e);
         };
+        seek.MouseEnter+=delegate(object sender,MouseEventArgs e){if(selected==null)PreviewSeek(e);};
         seek.MouseMove+=delegate(object sender,MouseEventArgs e){if(selected==null)PreviewSeek(e);};
         seek.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){
             if(!seek.IsMouseCaptured)return;
@@ -193,17 +228,23 @@ internal sealed class PlayerView {
         seek.MouseLeave+=delegate{if(selected==null && !seek.IsMouseCaptured)ClearHint();};
     }
     double Fraction(MouseEventArgs e) {
-        return Math.Max(0,Math.Min(1,e.GetPosition(seek).X/seek.ActualWidth));
+        return seek.ActualWidth>0?Math.Max(0,Math.Min(1,e.GetPosition(seek).X/seek.ActualWidth)):0;
     }
     void PreviewSeek(MouseEventArgs e) {
-        double fraction=Fraction(e);
+        PreviewAt(Fraction(e));
+    }
+    internal void PreviewAt(double fraction) {
         double seconds=fraction*player.Duration;
         if(seek.IsMouseCaptured)SetProgress(seconds);
         played.Height=Part<Border>("Rail").Height=7;
         preview.Width=fraction*seek.ActualWidth;
         ShowHint(Time(seconds),36+preview.Width);
+        RequestFrame(seconds);
     }
     void ClearHint() {
+        if(previews!=null)previews.Clear();
+        thumbnail.Background=null;
+        thumbnail.Visibility=Visibility.Collapsed;
         hint.Visibility=Visibility.Hidden;
         preview.Width=0;
         played.Height=Part<Border>("Rail").Height=5;
@@ -269,7 +310,12 @@ internal sealed class PlayerView {
 
     // Remote focus is drawn by the overlay. Windows focus stays in MPC so
     // media keys, the red button and native dialogs continue to work.
-    public void Pointer() {if(selected!=null)Select(null);}
+    public void Pointer() {
+        if(selected==null)return;
+        Select(null);
+        if(seek.IsMouseOver && seek.ActualWidth>0)
+            PreviewAt(Math.Max(0,Math.Min(1,Mouse.GetPosition(seek).X/seek.ActualWidth)));
+    }
     void Select(FrameworkElement next) {
         if(selected!=null)Selector.SetIsSelected(selected,false);
         selected=next;

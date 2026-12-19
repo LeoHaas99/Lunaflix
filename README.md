@@ -6,6 +6,8 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 
 **Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the timeline to seek, use the curved arrows to jump 10 seconds, or open the gear for audio tracks, subtitles and MPC-BE settings. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
 
+Hover over the timeline to see a frame and timestamp without interrupting playback. Click or release a drag to seek. Double-clicking the picture keeps Lunaflix playback fullscreen. Previews use the configured FFmpeg or ffmpeg.exe on PATH and keep up to 32 images in memory for the current video. If a preview is unavailable, the timestamp still works.
+
 **Appearance.** Each video picks up your saved library theme, including custom colors. The timeline, focus underline and track selection use your accent. Dark accents brighten for visibility, and light backgrounds become tinted shadows behind the controls. TV layout uses the TV text size from Settings.
 
 **Playback remote.** Use the AIR-300 with its cursor off, or an LG remote through Moonlight with directional input. Keyboard arrows and Enter work too, as do a gamepad's D-pad and A button.

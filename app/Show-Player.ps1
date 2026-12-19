@@ -82,7 +82,20 @@ $overlay=Join-Path $PSScriptRoot 'Lunaflix-Player.exe'
 if ($OverlayTitle -and (Test-Path -LiteralPath $overlay -PathType Leaf)) {
  try {
   $channel='Lunaflix.Player.'+[guid]::NewGuid().ToString('N')
-  $hostId=[ReelroomWindow]::Start($overlay,("$channel $OverlayTitle $OverlayStyle"),$true)
+  # A preview decoder is optional. Pass only the resolved executable and
+  # the file being opened, never the phone server's other settings.
+  $previewArgs=''
+  try {
+   $config=Join-Path $PSScriptRoot 'install-settings.json'
+   $decoder=if(Test-Path -LiteralPath $config){(Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json).phone.ffmpeg}
+   if(!$decoder -or !(Test-Path -LiteralPath $decoder -PathType Leaf)){
+    $decoder=(Get-Command -Name ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+   }
+   if($decoder -and $OverlayStyle){
+    $previewArgs=' "{0}" "{1}"' -f (Get-Item -LiteralPath $decoder).FullName,$Media
+   }
+  }catch{}
+  $hostId=[ReelroomWindow]::Start($overlay,("$channel $OverlayTitle $OverlayStyle$previewArgs"),$true)
   for ($wait=0; $wait -lt 60; $wait++) {
    $receiver=[ReelroomWindow]::Receiver($hostId,$channel)
    if ($receiver) { $arguments += " /slave $receiver"; break }
