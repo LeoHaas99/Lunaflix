@@ -17,11 +17,18 @@ export function initialSeason(seasons, current, states, previous) {
 
 export function episodeHeading(seasons, current, states, choices) {
   const selected = initialSeason(seasons, current, states, choices.get('selected'));
+  // Anchor once per opening. A watched toggle or progress refresh should
+  // never move the list away from the episode the viewer is looking at.
+  if (!choices.has('start')) {
+    const start = current ?? seasons.get(selected)?.find(file => !states[file.id]?.watched);
+    choices.set('start', start?.id ?? null);
+  }
   const options = [...seasons.keys(), 'all'].map(key =>
     `<option value="${key}"${key === selected ? ' selected' : ''}>${key === 'all' ? 'All seasons' : seasonLabel(key)}</option>`
   ).join('');
   return `<div class="episode-tools"><h2>Episodes</h2>
     <span class="episode-count"><progress aria-label="Episodes watched"></progress><span></span></span>
+    <button type="button" id="earlierEpisodes" hidden>${icon('arrow')}Earlier episodes</button>
     ${seasons.size === 1 ? `<span class="single-season">${seasonLabel(selected)}</span>` :
       `<label class="select-control"><select id="episodeSeason" aria-label="Season">${options}</select></label>`}
   </div>`;
@@ -60,6 +67,8 @@ export function episodeRow(file, seen, position, esc) {
 
 function selectSeason(browser, choices, states) {
   const picker = browser.querySelector('select');
+  const earlier = browser.querySelector('#earlierEpisodes');
+  earlier.hidden = true;
   const blocks = [...browser.querySelectorAll('.season-block:not(.season-missing)')];
   const key = picker?.value ?? blocks[0].dataset.season;
   choices.set('selected', key);
@@ -71,7 +80,13 @@ function selectSeason(browser, choices, states) {
     block.hidden = !all && season !== key;
     if (block.hidden) continue;
     const rows = block.querySelectorAll('.episode-row');
-    const seen = [...rows].filter(row => states[row.dataset.file]?.watched).length;
+    const start = all ? -1 : [...rows].findIndex(row => row.dataset.file === choices.get('start'));
+    if (start > 0) earlier.hidden = false;
+    let seen = 0;
+    rows.forEach((row, i) => {
+      row.hidden = i < start;
+      if (states[row.dataset.file]?.watched) seen++;
+    });
     total += rows.length;
     watched += seen;
     const open = !all || (choices.get(season) ?? seen < rows.length);
@@ -108,10 +123,18 @@ export function connectEpisodes(dialog, post) {
     if (!browser) return;
     const picker = browser.querySelector('select');
     selectSeason(browser, choices, library.states);
-    if (picker) picker.onchange = () => {
+    const showSeason = () => {
       const scrolled = browser.getBoundingClientRect().top < dialog.getBoundingClientRect().top;
       selectSeason(browser, choices, library.states);
       if (scrolled) browser.scrollIntoView({block:'start',behavior:'instant'});
+    };
+    if (picker) picker.onchange = showSeason;
+    browser.querySelector('#earlierEpisodes').onclick = () => {
+      choices.set('start', null);
+      showSeason();
+      const first = browser.querySelector('.season-block:not([hidden]) .episode-play');
+      first.focus({preventScroll:true});
+      first.scrollIntoView({block:'nearest',behavior:'instant'});
     };
 
     const byId = new Map(files.map(file => [file.id, file]));

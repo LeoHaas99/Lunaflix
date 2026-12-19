@@ -23,6 +23,36 @@ test('the season picker follows playback and retains an explicit season across r
   assert.doesNotMatch(episodeHeading(new Map([['2',[file]]]),file,{},new Map()), /<select/);
 });
 
+test('opening a show starts with its resume or next-up file, even after a skipped episode',()=>{
+  const second = {...file,id:'two',episode:2}, third = {...file,id:'three',episode:3};
+  const show = new Map([['2',[file,second,third]]]), states = {ep:{watched:true}};
+  const choices = new Map();
+  episodeHeading(show,third,states,choices);
+  assert.equal(choices.get('start'),'three');
+  // A refresh must keep the open list in place, including after revealing earlier rows.
+  episodeHeading(show,second,states,choices);
+  assert.equal(choices.get('start'),'three');
+  choices.set('start',null);
+  episodeHeading(show,third,states,choices);
+  assert.equal(choices.get('start'),null);
+  choices.clear();
+  episodeHeading(show,second,states,choices);
+  assert.equal(choices.get('start'),'two');
+});
+
+test('without playback the selected season starts at its first unwatched episode or shows every episode',()=>{
+  const next = {...file,id:'two',episode:2};
+  const show = new Map([...seasons,['2',[file,next]]]);
+  const start = states => {
+    const choices = new Map();
+    episodeHeading(show,null,states,choices);
+    return choices.get('start');
+  };
+  assert.equal(start({}),'old');
+  assert.equal(start({...watched,ep:{watched:true}}),'two');
+  assert.equal(start({...watched,ep:{watched:true},two:{watched:true},special:{watched:true},extra:{watched:true}}),null);
+});
+
 test('episode rows keep local file controls, progress, unknown runtimes and next-up distinct',()=>{
   assert.equal(episodeTitle(file),'Pilot');
   assert.equal(episodeTitle({...file,episodeTitle:'Pilot (Part 1)'}),'Pilot (Part 1)');

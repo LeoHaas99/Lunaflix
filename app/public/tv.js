@@ -173,13 +173,15 @@ function seasonArrows(el,key){
  const single=browser?.classList.contains('one-season');
  const active=single&&browser.querySelector('.season-block:not(.season-missing,[hidden])');
  const tools=single&&active.querySelector('.season-more');
+ const earlier=single&&browser.querySelector('#earlierEpisodes:not([hidden])');
  if(key==='ArrowDown'&&el.id==='titleMoreOptions'&&!el.parentElement.open){
   return focus($('#episodeSeason')||$('.one-season .season-block:not([hidden]) .season-more'));
  }
- if(el===picker){
-  if(key==='ArrowDown')return focus(single?active.querySelector('.play'):browser.querySelector('.season-toggle,.season-search'));
-  if(key==='ArrowRight'&&single)return focus(tools);
-  if(key==='ArrowUp')return focus($('#titleMoreOptions'));
+ if(el===picker||el===earlier){
+  if(key==='ArrowDown')return focus(single?active.querySelector('.file-row:not([hidden]) .play'):browser.querySelector('.season-toggle,.season-search'));
+  if(key==='ArrowLeft'&&el===picker)return focus(earlier);
+  if(key==='ArrowRight'&&single)return focus(el===earlier&&picker||tools);
+  if(key==='ArrowUp')return focus($('#titleMoreOptions')||$('#details .actions .play'));
   return false;
  }
  const block=el.closest('.season-block');if(!block)return false;
@@ -194,7 +196,7 @@ function seasonArrows(el,key){
   if(key==='ArrowDown')return focus(first(next));
   return false;
  }
- const open=toggle.getAttribute('aria-expanded')==='true',rows=open?[...block.querySelectorAll('.file-row')]:[];
+ const open=toggle.getAttribute('aria-expanded')==='true',rows=open?[...block.querySelectorAll('.file-row:not([hidden])')]:[];
  const more=block.querySelector('.season-more'),markButton=el.closest('.season-mark');
  if(markButton){
   const buttons=[...block.querySelectorAll('.season-mark')],i=buttons.indexOf(markButton);
@@ -203,7 +205,7 @@ function seasonArrows(el,key){
   return true;
  }
  if(el===more){
-  if(key==='ArrowLeft'){focus(single?picker:toggle);return true;}
+  if(key==='ArrowLeft'){focus(single?picker||earlier:toggle);return true;}
   if(key==='ArrowRight'){more.click();return true;}
   if(single)return focus(key==='ArrowDown'?rows[0]?.querySelector('.play'):$('#titleMoreOptions')||$('#details .actions .play'));
   const adjacent=key==='ArrowUp'?previous:next;
@@ -221,7 +223,7 @@ function seasonArrows(el,key){
  const row=el.closest('.file-row'),i=rows.indexOf(row);
  if(i<0||!['ArrowUp','ArrowDown'].includes(key))return false;
  const target=rows[i+(key==='ArrowUp'?-1:1)];
- if(!target)return focus(key==='ArrowUp'?(single?picker||tools:toggle):first(next));
+ if(!target)return focus(key==='ArrowUp'?(single?earlier||picker||tools:toggle):first(next));
  const action=el.matches('.episode-watched')?'.episode-watched':el.matches('.episode-reset')?'.episode-reset':el.matches('.episode-info')?'.episode-info':'.play';
  return focus(target.querySelector(action)||target.querySelector('.play'));
 }

@@ -558,6 +558,12 @@ html[data-look=cinema] #details .episode-browser {
   progress::-webkit-progress-bar {background:transparent}
   progress::-webkit-progress-value {background:var(--focus-color)}
   .episode-count progress {width:clamp(60px,5.1vw,210px)}
+  #earlierEpisodes {
+    display:flex;align-items:center;gap:.4em;min-height:2.52em;padding-inline:.7em;
+    font-size:var(--ui);font-weight:550;color:var(--muted-text);border-radius:var(--action-corner);
+  }
+  #earlierEpisodes .icon {width:.95em;transform:rotate(-90deg)}
+  #earlierEpisodes:is(:hover,:focus-visible) {color:inherit;background:var(--row-tint)}
   .single-season,.select-control {margin-left:auto;font-size:var(--ui);font-weight:600}
   .select-control {background:var(--row-tint);box-shadow:inset 0 0 0 1px var(--line)}
   .select-control:hover {background:color-mix(in srgb,var(--base-text) 11%,transparent)}
@@ -638,7 +644,9 @@ html[data-look=cinema][data-remote=on] #details .episode-browser {
 }
 @media(max-width:860px) {
   html[data-look=cinema] #details .episode-browser {
+    .episode-tools {flex-wrap:wrap;gap:.4em}
     .episode-count progress {display:none}
+    #earlierEpisodes {font-size:14px}
     .episode-copy {margin-inline:.8em}
     .episode-play {grid-template-columns:2.1em var(--thumb) minmax(0,1fr) auto}
     .episode-actions {gap:0}
@@ -647,8 +655,9 @@ html[data-look=cinema][data-remote=on] #details .episode-browser {
 @media(max-width:680px) {
   html[data-look=cinema][data-screen] #details .episode-browser {
     --thumb:clamp(74px,21vw,120px);
-    .episode-tools {gap:.4em;flex-wrap:wrap}
-    .episode-count {order:2;width:100%;font-size:13px}
+    .episode-tools {display:grid;grid-template-columns:1fr auto}
+    .episode-count {grid-row:2;font-size:13px}
+    #earlierEpisodes {grid-row:2;grid-column:2;justify-self:end;font-size:13px}
     .episode-row {padding:0;column-gap:.2em}
     .episode-play {grid-template-columns:1.8em var(--thumb) minmax(0,1fr);font-size:14px}
     .episode-copy,.episode-runtime {grid-column:3;margin-inline:.65em}
