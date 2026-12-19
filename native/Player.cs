@@ -2,8 +2,8 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -49,6 +49,8 @@ internal sealed class Player : IDisposable {
     PlayerView view;
     PlayerRemote remote;
     PlayerMouse mouse;
+    PlayerBlackScreen black;
+    EventWaitHandle blackRequest;
     Window window;
     IntPtr handle,flybar,showHook;
     WindowShown onShow;
@@ -71,11 +73,12 @@ internal sealed class Player : IDisposable {
         if(previews!=null)view.EnablePreviews(previews);
         view.Activity+=Wake;
         view.BlackScreenRequested+=ShowBlackScreen;
+        black=new PlayerBlackScreen(view.Root,session.Target,session.Post);
         window=new Window {
             Title="Lunaflix Player",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
             AllowsTransparency=true,Background=Brushes.Transparent,ShowActivated=false,
             ShowInTaskbar=false,Topmost=true,Focusable=false,Width=1,Height=1,
-            Content=new Viewbox{Child=view.Root,Stretch=Stretch.Fill}
+            Content=black
         };
         handle=new WindowInteropHelper(window).EnsureHandle();
         ShowWindow(handle,0); // consume the launcher's hidden startup state
@@ -88,20 +91,24 @@ internal sealed class Player : IDisposable {
         showHook=SetWinEventHook(0x8002,0x8002,IntPtr.Zero,onShow,pid,0,0); // EVENT_OBJECT_SHOW
     }
     void ShowBlackScreen() {
-        if(!active || GetForegroundWindow()!=session.Target)return;
-        var helper=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Lunaflix-AirRemote.exe");
-        try {
-            using(Process.Start(new ProcessStartInfo(helper,"--black-screen-player"){UseShellExecute=false,CreateNoWindow=true})){}
-        } catch(System.ComponentModel.Win32Exception error){ Debug.WriteLine(error); }
+        if(!active || black.Active || GetForegroundWindow()!=session.Target)return;
+        fading=resumed=false;
+        view.Reset();
+        black.Open(session.Paused);
+        ShowWindowOnScreen();
     }
     IntPtr WindowMessage(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
         if(msg==0x21){handled=true;return new IntPtr(3);} // WM_MOUSEACTIVATE / MA_NOACTIVATE
+        if(black.Active && BlackScreenInput.WakeMessage(msg,l.ToInt64())){
+            handled=true;black.Dismiss();return new IntPtr(1);
+        }
         if(msg==0x312 && remote!=null){handled=true;remote.Hotkey(w.ToInt32(),clock.ElapsedMilliseconds);}
         return IntPtr.Zero;
     }
     void Navigate(RemoteKey key,long heldMilliseconds) {
         Bounds bounds;
         if(!active || !session.Loaded || !session.Alive || !Fullscreen(out bounds))return;
+        if(black.Active){black.Dismiss();return;}
         if(!window.IsVisible || fading){
             view.Reset();
             if(!session.ReadPosition())return;
@@ -149,7 +156,17 @@ internal sealed class Player : IDisposable {
             SetLayeredWindowAttributes(flybar,0xff00ff,150,3);
         flybar=IntPtr.Zero;
     }
+    void ShowWindowOnScreen(){
+        int width=screen.right-screen.left,height=screen.bottom-screen.top;
+        double scale=Math.Min(height/810.0,width/1100.0);
+        view.Root.Width=width/scale;
+        view.Root.Height=height/scale;
+        if(!black.Active)view.Update();
+        if(!window.IsVisible)window.Show();
+        SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,width,height,0x10);
+    }
     void Wake() {
+        if(black!=null && black.Active)return;
         resumed=false;
         lastActivity=clock.ElapsedMilliseconds;
         if(window==null || !active)return;
@@ -157,14 +174,8 @@ internal sealed class Player : IDisposable {
             fading=false;
             double from=window.IsVisible?view.Root.Opacity:0;
             if(!window.IsVisible) {
-                int width=screen.right-screen.left,height=screen.bottom-screen.top;
-                double scale=Math.Min(height/810.0,width/1100.0);
-                view.Root.Width=width/scale;
-                view.Root.Height=height/scale;
-                view.Update();
                 nextPoll=lastActivity+250;
-                window.Show();
-                SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,width,height,0x10);
+                ShowWindowOnScreen();
             }
             view.Root.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(from,1,TimeSpan.FromMilliseconds(145)));
         }
@@ -178,6 +189,8 @@ internal sealed class Player : IDisposable {
         if(mouse!=null){mouse.Dispose();mouse=null;}
         if(remote!=null)remote.Release();
         Hide();
+        if(black!=null)black.Close();
+        if(blackRequest!=null){blackRequest.Dispose();blackRequest=null;}
         RestoreFlybar();
     }
     void Fade() {
@@ -195,6 +208,20 @@ internal sealed class Player : IDisposable {
         Bounds bounds;
         if(!session.Loaded || !Fullscreen(out bounds)) {
             if(active)Deactivate();
+            return;
+        }
+        if(active && blackRequest.WaitOne(0))ShowBlackScreen();
+        if(active && black.Active){
+            // Neither the pause notification nor an air mouse moving over the
+            // picture should wake it. Keep the same window up until a press.
+            if(!bounds.Equals(screen)){screen=bounds;ShowWindowOnScreen();}
+            if(!black.ShouldDismiss())return;
+            GetCursorPos(out previous);
+            paused=session.Paused;
+            remote.ResetInput();
+            view.Update();
+            black.Close();
+            Wake();
             return;
         }
         Cursor pos;
@@ -220,6 +247,10 @@ internal sealed class Player : IDisposable {
             }
             failures=0;
             if(window==null)CreateWindow();
+            if(blackRequest==null){
+                uint pid;GetWindowThreadProcessId(session.Target,out pid);
+                blackRequest=new EventWaitHandle(false,EventResetMode.AutoReset,BlackScreenInput.RequestName(pid));
+            }
             active=true;
             if(mouse==null)mouse=new PlayerMouse(session.Target,delegate{Bounds area;return Fullscreen(out area);});
             if(flybar==IntPtr.Zero)SuppressFlybar();
@@ -236,11 +267,14 @@ internal sealed class Player : IDisposable {
         if(show){Wake();resumed=playingAgain;}
         remote.Bind(now);
         remote.Poll(now,view.OnTimeline);
+        if(black.Active)return;
         if(fading && now>=hideAt)Hide();
         if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>IdleDelay(paused,resumed))Fade();
     }
     public void Dispose() {
         timer.Stop();
+        if(blackRequest!=null)blackRequest.Dispose();
+        if(black!=null)black.Dispose();
         if(mouse!=null)mouse.Dispose();
         if(previews!=null)previews.Dispose();
         if(remote!=null)remote.Dispose();

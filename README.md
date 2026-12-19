@@ -14,7 +14,7 @@ Hover over the timeline to see a frame and timestamp without interrupting playba
 
 The paw pointer follows your accent in the library and fullscreen controls. Aim with the arrow tip or the raised toe over a button. On the timeline, the vertical mark shows the exact position, and a double arrow appears while dragging. Text fields keep the standard caret. Windows and standalone MPC-BE keep their own cursors.
 
-**Black screen.** Tap the AIR-300 microphone button while the Lunaflix library or player is in front. You can also choose **Black screen** near the bottom of the sidebar or the moon icon beside the player settings. With the LG remote through Moonlight, use the arrows and OK. During playback press Down, then Right four times, then OK. The screen goes black while playback and audio continue. Press a button on the remote, keyboard, mouse or controller to return. Moving the mouse leaves the screen black.
+**Black screen.** Tap the AIR-300 microphone button while the Lunaflix library or player is in front. You can also choose **Black screen** near the bottom of the sidebar or the moon icon beside the player settings. With the LG remote through Moonlight, use the arrows and OK. During playback press Down, then Right four times, then OK. Black screen pauses playback. Press a button on the remote, keyboard, mouse or controller to restore the picture. Playback stays paused until you press Play. Moving the mouse leaves the screen black.
 
 **Playback remote.** Use the AIR-300 with its cursor off, or an LG remote through Moonlight with directional input. Keyboard arrows and Enter work too, as do a gamepad's D-pad and A button.
 

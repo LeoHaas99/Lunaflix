@@ -9,6 +9,44 @@ using System.Windows.Threading;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    static void CheckPlayerBlackScreen(){
+        var commands=new System.Collections.Generic.List<int>();
+        using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
+            session.Apply(0x50000003,"|||movie.mkv|600");
+            session.Apply(0x50000002,"0");
+            var view=new PlayerView(session,"Black screen test");
+            using(var screen=new PlayerBlackScreen(view.Root,IntPtr.Zero,commands.Add)){
+                view.BlackScreenRequested+=delegate{view.Reset();screen.Open(session.Paused);};
+                view.Update();
+                view.Navigate(RemoteKey.Down);
+                for(int i=0;i<4;i++)view.Navigate(PlayerRemote.Gamepad(8));
+                view.Root.BeginAnimation(UIElement.OpacityProperty,
+                    new System.Windows.Media.Animation.DoubleAnimation(0,0,TimeSpan.FromSeconds(1)));
+                view.Navigate(PlayerRemote.Gamepad(0x1000));
+                Check(screen.Active && commands.Count==1 && commands[0]==888,"LG OK requests Pause exactly once");
+                screen.Open(false);
+                session.Apply(0x50000002,"1");
+                view.Update();
+                Check(!screen.ShouldDismiss() && screen.Cursor==Cursors.None && screen.ForceCursor,"pause keeps display and cursor hidden");
+                var size=new Size(512,216);
+                screen.Measure(size);screen.Arrange(new Rect(size));screen.UpdateLayout();
+                var image=new RenderTargetBitmap((int)size.Width,(int)size.Height,96,96,PixelFormats.Pbgra32);
+                image.Render(screen);
+                var pixels=new int[image.PixelWidth*image.PixelHeight];
+                image.CopyPixels(pixels,4*image.PixelWidth,0);
+                foreach(int pixel in pixels)Check(pixel==unchecked((int)0xff000000),"opaque black over the entire player, even during a fade");
+                screen.Dismiss();
+                Check(screen.ShouldDismiss(),"wake press");
+                screen.Close();
+                Check(!screen.Active && screen.Cursor==null && screen.Child.Visibility==Visibility.Visible &&
+                      view.Root.Opacity==1 && view.Selected==null,"restore controls without the previous fade or selection");
+                screen.Open(session.Paused);
+                Check(screen.Active && !screen.ShouldDismiss(),"black screen reopens while paused");
+                screen.Close();
+                Check(commands.Count==1,"waking and re-blanking a paused video never toggle playback");
+            }
+        }
+    }
     static void CheckBlackScreen(){
         Check(AirRemote.Microphone(new byte[]{2,0xcf,0}),"AIR-300 microphone report");
         Check(!AirRemote.Microphone(new byte[]{2,0,0}) && !AirRemote.Microphone(new byte[]{3,1,0}) &&
@@ -34,11 +72,12 @@ internal static class PlayerChecks {
                 Check(screen.PreFilterMessage(ref m)&&signal.WaitOne(0),"consume the wake press "+msg);
             }
         }
-        Check(!BlackScreen.WakeMessage(0x100,0x40000000),"ignore held opening key");
-        Check(BlackScreen.NewButtons(0x1000,0x1000)==0 && BlackScreen.NewButtons(0x1000,0)==0,"ignore held and released OK");
+        Check(!BlackScreenInput.WakeMessage(0x100,0x40000000),"ignore held opening key");
+        Check(BlackScreenInput.NewButtons(0x1000,0x1000,300)==0 && BlackScreenInput.NewButtons(0x1000,0,300)==0,"ignore held and released OK");
+        Check(BlackScreenInput.NewButtons(0,0x1000,50)==0 && BlackScreenInput.NewButtons(0,0x1001,50)==1,"ignore a mirrored OK without ignoring another button");
         foreach(int key in new[]{1,2,4,8,0x1000,0x2000,0x4000,0x8000})
-            Check(BlackScreen.NewButtons(0,key)==key,"Moonlight gamepad wakes the screen");
-        Check(BlackScreen.Buttons(0,0,0)==0&&BlackScreen.Buttons(0,255,0)!=0&&BlackScreen.Buttons(0,0,255)!=0,"gamepad triggers");
+            Check(BlackScreenInput.NewButtons(0,key,200)==key,"Moonlight gamepad wakes the screen");
+        Check(BlackScreenInput.Buttons(0,0,0)==0&&BlackScreenInput.Buttons(0,255,0)!=0&&BlackScreenInput.Buttons(0,0,255)!=0,"gamepad triggers");
     }
     sealed class TestButton : Button {
         public void Press(bool down){IsPressed=down;}
@@ -142,6 +181,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
             CheckBlackScreen();
+            CheckPlayerBlackScreen();
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
                 session.Apply(0x50000003,@"A \| B|||C:\film.mkv|7300");
                 session.Apply(0x50000002,"1");
@@ -219,7 +259,7 @@ internal static class PlayerChecks {
                 Move(view,PlayerRemote.Gamepad(8),"BlackScreen");
                 Check(((TextBlock)root.FindName("SettingsHint")).Text=="Black screen","remote action label");
                 view.Navigate(PlayerRemote.Gamepad(0x1000));
-                Check(blanks==1&&toggles==2&&returns==1,"LG OK blacks the screen without pausing or leaving");
+                Check(blanks==1&&toggles==2&&returns==1,"LG OK selects Black screen without toggling playback or leaving");
                 Move(view,RemoteKey.Left,"Settings");
                 view.Navigate(RemoteKey.OK);
                 Check(view.Interacting && ((StackPanel)root.FindName("SubtitleList")).Children.Count==3,"include Off");

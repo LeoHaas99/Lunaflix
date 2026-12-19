@@ -56,6 +56,7 @@ test('Windows player builds and lays out playback notifications without opening 
   'native\\PlayerView.cs','native\\PlayerRemote.cs','native\\PlayerMouse.cs','native\\PlayerPreview.cs',
   '/resource:app\\public\\pointers.svg,pointers.svg','native\\PlayerCursor.cs',
   '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','native\\AirRemote.cs','native\\BlackScreen.cs',
+  'native\\BlackScreenInput.cs','native\\PlayerBlackScreen.cs',
   'tests\\PlayerChecks.cs'],options);
  const ffmpeg=process.env.PATH.split(path.delimiter).filter(dir=>path.isAbsolute(dir))
   .map(dir=>path.join(dir,'ffmpeg.exe')).find(file=>fs.existsSync(file));

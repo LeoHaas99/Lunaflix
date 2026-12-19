@@ -93,6 +93,10 @@ internal sealed class PlayerRemote : IDisposable {
         foreach(int vk in registered)UnregisterHotKey(handle,Base+vk);
         registered.Clear();
         if(enter!=null){enter.Dispose();enter=null;}
+        ResetInput();
+    }
+    public void ResetInput(){
+        initial=true;
         held=lastKey=RemoteKey.None;
         repeat.Press(RemoteKey.None,0);
     }
@@ -151,7 +155,7 @@ internal sealed class PlayerRemote : IDisposable {
     }
     void Dispatch(RemoteKey key,bool pad,long now) {
         // Some streaming clients mirror a single press over both channels.
-        if(key==lastKey && pad!=lastPad && now-lastAt<110)return;
+        if(key==lastKey && pad!=lastPad && now-lastAt<BlackScreenInput.MirrorDelay)return;
         lastPad=pad;lastKey=key;lastAt=now;
         repeat.Press(key,now);
         send(key,0);

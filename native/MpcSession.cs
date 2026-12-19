@@ -9,7 +9,7 @@ using System.Windows.Interop;
 // Local MPC-BE /slave protocol (mpcapi.h). The renderer, filters, playback
 // engine, input focus and history all stay in the normal MPC-BE process.
 internal sealed class MpcSession : IDisposable {
-    internal const int PlayPause=889, Options=815, PlayerMenu=949, SubtitleMenu=1001, AudioMenu=1000;
+    internal const int Pause=888, PlayPause=889, Options=815, PlayerMenu=949, SubtitleMenu=1001, AudioMenu=1000;
     const int CopyData=0x4a, Command=0x111;
     const uint Connect=0x50000000, LoadState=0x50000001, PlayMode=0x50000002,
         NowPlaying=0x50000003, Subtitles=0x50000004, Audio=0x50000005,

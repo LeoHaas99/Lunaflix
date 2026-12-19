@@ -101,9 +101,14 @@ internal static class AirRemote {
     }
     static void ConsumerPress(byte[] report){
         if(report[0]!=2 || (report[1]==0 && report[2]==0))return;
-        if(BlackScreen.Wake() || !Microphone(report))return;
+        if(BlackScreenInput.Signal(BlackScreenInput.WakeName) || !Microphone(report))return;
         var target=GetForegroundWindow();
-        if(!Library(target) && !Player(target))return;
+        if(BlackScreenInput.Signal(BlackScreenInput.RequestName(Owner(target))))return;
+        if(!Library(target)){
+            // Windowed playback or Lunaflix controls turned off.
+            if(!Player(target))return;
+            PostMessage(target,0x111,new IntPtr(888),IntPtr.Zero); // ID_PLAY_PAUSE, never toggle
+        }
         var screen=new Thread(delegate(){BlackScreen.Run(target);}){IsBackground=true,Name="Lunaflix black screen"};
         screen.SetApartmentState(ApartmentState.STA);
         screen.Start();
@@ -137,7 +142,7 @@ internal static class AirRemote {
                                 if(report[0]!=3||report[1]!=1||report[2]!=0)continue;
                                 bool repeat=quiet.IsRunning&&quiet.ElapsedMilliseconds<1500;
                                 quiet.Restart();
-                                if(!repeat&&!BlackScreen.Wake())Press(standby);
+                                if(!repeat&&!BlackScreenInput.Signal(BlackScreenInput.WakeName))Press(standby);
                             }
                         }
                     }
@@ -150,8 +155,7 @@ internal static class AirRemote {
         try{
             if(args.Length==1){
                 var target=GetForegroundWindow();
-                if((args[0]=="--black-screen" && Library(target)) ||
-                   (args[0]=="--black-screen-player" && Player(target)))BlackScreen.Run(target);
+                if(args[0]=="--black-screen" && Library(target))BlackScreen.Run(target);
                 return 0;
             }
             string startup=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
