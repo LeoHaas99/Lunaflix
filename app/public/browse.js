@@ -25,8 +25,7 @@ function connectPreview(){
   });
  }
  function reveal(tile){
-  // Recent posters can be outside the list driving the Home banner.
-  const group=titles.get(tile.dataset.id)??home?.groups.find(g=>g.id===tile.dataset.id);
+  const group=titles.get(tile.dataset.id);
   if(!group||!tile.isConnected||tile.closest('[inert],[hidden]')||!cinematic()||document.querySelector('dialog[open]')||!$('#cardMenu')?.hidden)return;
   const cell=cellOf(tile),row=cell.parentElement;
   const rect=cell.getBoundingClientRect(),bounds=(tile.closest('.continue-viewport')||viewport).getBoundingClientRect();
@@ -59,7 +58,7 @@ function connectPreview(){
  function schedule(tile,focused){
   if(active&&tile&&active.cell===cellOf(tile))return;
   hide();
-  if(!cinematic()||!enabled.checked||!tile?.matches('.catalogue-tile,.missing-title')||innerWidth<=680)return;
+  if(!cinematic()||!enabled.checked||!tile?.matches(':is(.catalogue-tile,.missing-title):not(.landscape-tile)')||innerWidth<=680)return;
   timer=setTimeout(()=>reveal(tile),focused?600:450);
  }
  enabled.onchange=()=>{hide();try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}};

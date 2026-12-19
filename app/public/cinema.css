@@ -506,15 +506,6 @@ html[data-look=cinema] {
     .continue-viewport {margin-block:0}
     h2 {overflow-wrap:anywhere;text-wrap:pretty}
     em {color:color-mix(in srgb,var(--base-text) 75%,var(--bg))}
-    .release-date {
-      position:absolute;inset:auto 0 0;z-index:1;display:flex;align-items:center;justify-content:space-between;
-      padding:.48em .85em;background:#09101dbd;color:#fff;backdrop-filter:blur(12px);
-      font:550 clamp(10px,5cqw,24px)/1.2 "Segoe UI",sans-serif;
-      opacity:0;transition:opacity .18s;
-    }
-    .movie-brand {transition:bottom .18s}
-    .card:is(:hover,:focus) .release-date {opacity:1}
-    .card:is(:hover,:focus) .release-date ~ .movie-brand {bottom:20%}
   }
   .resume-time {display:flex;gap:1.15em;align-items:center;margin-top:.75em;font-size:.88em}
   .resume-time progress {appearance:none;height:max(3px,.33vw);width:17vw;background:var(--line);border:none;border-radius:8px;overflow:hidden}
@@ -826,8 +817,8 @@ html[data-look=cinema] {
     opacity:.48;transition:opacity .18s,background .18s;
   }
   .card:is(:hover,:focus-visible) .poster :is(.watched-eye,.tick) {opacity:.94;background:#090d15ad}
-  .catalogue-tile .poster .cover,.scene-card .shelf-frame img {transition:transform .27s ease}
-  .catalogue-tile:is(:hover,:focus-visible) .poster .cover,.scene-card:is(:hover,:focus-visible) img {transform:scale(1.04)}
+  .catalogue-tile:not(.landscape-tile) .poster .cover,.scene-card .shelf-frame img {transition:transform .27s ease}
+  .catalogue-tile:not(.landscape-tile):is(:hover,:focus-visible) .poster .cover,.scene-card:is(:hover,:focus-visible) img {transform:scale(1.04)}
   :is(#catalogueScroll,#recentShelf,#dailyCategories) :is(.card,.scene-card):focus {outline:none}
   :is(#catalogueScroll,#recentShelf,#dailyCategories) :is(.card,.scene-card):focus-visible,
   &[data-remote=on] :is(#catalogueScroll,#recentShelf,#dailyCategories) :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
@@ -887,7 +878,7 @@ html[data-look=cinema] {
     --motion:360ms cubic-bezier(.2,.73,.23,1);
     translate:calc(var(--slide) * (100% + var(--gap)));
   }
-  :is(#grid,#recentGrid) [data-preview-shift] .poster {border-radius:var(--round) 0 0 var(--round)}
+  #grid [data-preview-shift] .poster {border-radius:var(--round) 0 0 var(--round)}
   .preview-strip {
     position:absolute;top:0;left:100%;width:var(--reach);height:100%;overflow:hidden;
     border-radius:0 var(--round) var(--round) 0;isolation:isolate;container-type:inline-size;
@@ -919,15 +910,8 @@ html[data-look=cinema] {
   .preview-copy :empty {display:none}
   &[data-screen=tv] .preview-copy {font-size:max(14px,4.42cqw)}
   &[data-screen=tv][data-tv-text=extra] .preview-copy {font-size:max(16px,4.85cqw)}
-  /* A Recently Added preview is two landscape cards wide and only one high. */
-  &[data-screen][data-tv-text] .recent-tile .preview-copy {
-    padding:2.6cqw 3.5cqw;gap:.32em;font-size:max(12px,3cqw);line-height:1.24;
-    strong {font-size:1.32em;text-wrap:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .preview-info {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .preview-story {-webkit-line-clamp:2}
-  }
-  :is(#catalogueScroll,#recentShelf) .preview-open:is(:focus-visible,:has(.card:focus-visible)),
-  &[data-remote=on] :is(#catalogueScroll,#recentShelf) .preview-open:is(:focus,:has(.card:focus)) {
+  #catalogueScroll .preview-open:is(:focus-visible,:has(.card:focus-visible)),
+  &[data-remote=on] #catalogueScroll .preview-open:is(:focus,:has(.card:focus)) {
     & .poster {outline:none}
     &::after {
       content:"";position:absolute;inset:0 calc(-1 * var(--reach)) 0 0;pointer-events:none;

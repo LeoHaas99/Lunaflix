@@ -106,14 +106,13 @@ function cinemaCard(g,direct=false){
    :`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
  return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,filmMeter(p)+name,direct)}</button>`;
 }
-function recommendationCard(g,art,daily=false){
- const p=g.missing?null:progressFor(g),date=dateLabel(g,art),score=art.score!=null?art.score+'%':'';
+function recommendationCard(g,art){
+ const p=g.missing?null:progressFor(g);
  const status=g.missing?'not in library':watched(g)?'watched':'';
- const label=['Open '+g.title,status,p&&resumeCaption(g,p),date,score&&'TMDB '+score].filter(Boolean).join(', ');
- const info=!daily&&(date||score)?`<span class="release-date"><span>${esc(date)}</span>${score?`<span title="TMDB user score">${esc(score)}</span>`:''}</span>`:'';
+ const label=['Open '+g.title,status,p&&resumeCaption(g,p)].filter(Boolean).join(', ');
  const cover=library.artwork?.[g.id]?.backdrop?g:{...g,art};
  return `<button class="card film-tile landscape-tile${g.missing?' missing-title':''}" data-id="${esc(g.id)}" aria-label="${esc(label)}">
-  ${poster(cover,true,false,info+filmMeter(p),true)}
+  ${poster(cover,true,false,filmMeter(p),true)}
  </button>`;
 }
 function catalogueCard(g,runtime='',recent=false){
@@ -250,7 +249,7 @@ const updateCategories=connectCategories(()=>post('home/categories'),(rows,logos
   section.hidden=!titles.length;
   const focused=section.contains(document.activeElement)?titles.findIndex(t=>t.title.id===document.activeElement.dataset.id):-1;
   if(focused>=0)state.page=Math.floor(focused/size);
-  const heading=renderMovieRow(section,titles,state,(g,art)=>recommendationCard(g,art,true),g=>showMissingDetails(g,true),size);
+  const heading=renderMovieRow(section,titles,state,recommendationCard,g=>showMissingDetails(g,true),size);
   heading.textContent=name;
   section.querySelectorAll('.card').forEach((card,n)=>{
    card.id='daily-'+id+'-'+titles[n].art.tmdbId;
