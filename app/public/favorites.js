@@ -34,30 +34,40 @@ export function updateFavorites(previous,change,catalog){
  return previous.some(entry=>same(entry,target)||same(catalog.resolve(entry),target))?previous:[...previous,target];
 }
 
-// A saved shelf stays live as the user adds films or edits a collection.
-// The film grid is a union of its members and individually saved titles.
+// Shelf members supply artwork and search terms. Only explicit title saves
+// belong in the movie and TV rows.
 export function favoriteContents(entries,groups,collections,scope='all',query=''){
  const q=query.trim().toLocaleLowerCase();
  const match=text=>!q||text.toLocaleLowerCase().includes(q);
  const matches=g=>match([g.title,g.year,...(g.directors||[])].join(' '));
- const byId=new Map(groups.map(g=>[g.id,g])),members=new Map(collections.map(c=>[c.id,c.members]));
+ const byId=new Map(groups.map(g=>[g.id,g])),byCollection=new Map(collections.map(c=>[c.id,c]));
  const selected=new Set(),shelves=[];
  for(const entry of entries){
-  if(scope!=='all'&&scope!==entry.type)continue;
+  const title=entry.type==='title'&&byId.get(entry.id);
+  if(scope!=='all'&&scope!==entry.type&&scope!==title?.kind)continue;
   if(entry.unavailable){
    if(match(entry.name))shelves.push({entry,titles:[]});
   }else if(entry.type==='title'){
-   const title=byId.get(entry.id);
    if(title&&matches(title))selected.add(title);
   }else{
+   const collection=entry.type==='collection'&&byCollection.get(entry.id);
    const titles=entry.type==='director'?groups.filter(g=>g.kind==='movie'&&g.collections.includes(entry.name)):
-    (members.get(entry.id)||[]).map(id=>byId.get(id)).filter(Boolean);
-   const hits=match(entry.name)?titles:titles.filter(matches);
-   if(hits.length||match(entry.name))shelves.push({entry,titles});
-   for(const title of hits)selected.add(title);
+    (collection?.members||[]).map(id=>byId.get(id)).filter(Boolean);
+   const picks=collection?.tmdbMovies;
+   if(match(entry.name)||titles.some(matches)||picks?.some(matches))shelves.push({entry,titles,picks});
   }
  }
  return {shelves,titles:[...selected]};
+}
+
+export function favoriteSections(titles,shelves){
+ return [
+  {kind:'movie',name:'Movies',items:titles.filter(t=>t.kind==='movie')},
+  {kind:'series',name:'TV Shows',items:titles.filter(t=>t.kind==='series')},
+  {kind:'director',name:'Directors',items:shelves.filter(s=>s.entry.type==='director')},
+  {kind:'collection',name:'Collections',items:shelves.filter(s=>s.entry.type==='collection')},
+  {kind:'title',name:'Unavailable titles',items:shelves.filter(s=>s.entry.type==='title')}
+ ].filter(section=>section.items.length);
 }
 
 export function connectFavorites({save,open,toast}){

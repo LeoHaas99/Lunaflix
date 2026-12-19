@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {favoriteCatalog,favoriteContents,updateFavorites} from '../app/public/favorites.js';
+import {favoriteCatalog,favoriteContents,favoriteSections,updateFavorites} from '../app/public/favorites.js';
 const name='Alex Director',movie=(shelf,id)=>({name:shelf,shelf,key:'person:'+id});
 const catalog=(shelves=[name],credits={film:[movie(name,42)]},collections=[{id:'c1',name}])=>favoriteCatalog(shelves,credits,collections);
 const set=(list,entry,starred,targets)=>updateFavorites(list,{type:entry.type,id:entry.id,starred},targets);
@@ -44,20 +44,28 @@ const shelves=[catalog().director(name),catalog().find('collection','c1')];
 const saves=[...shelves,{type:'title',id:film.id,name:film.title},{type:'title',id:extra.id,name:extra.title}];
 const groups=[film,show,extra],collections=[{id:'c1',members:['f1','s1','deleted']}];
 
-test('Favorites merges saved shelves and explicit saves without repeating titles or missing files',()=>{
+test('Favorites keeps shelf members out of the individual saves',()=>{
  const result=favoriteContents(saves,groups,collections);
- assert.deepEqual(result.shelves,[{entry:shelves[0],titles:[film]},{entry:shelves[1],titles:[film,show]}]);
- assert.deepEqual(result.titles,[film,show,extra]);
- assert.deepEqual(favoriteContents(saves,groups,collections,'title'),{shelves:[],titles:[film,extra]});
- assert.deepEqual(favoriteContents(saves,groups,collections,'director').titles,[film]);
- assert.deepEqual(favoriteContents(saves,groups,collections,'collection').titles,[film,show]);
+ assert.deepEqual(result.shelves.map(s=>s.titles),[[film],[film,show]]);
+ assert.deepEqual(result.titles,[film,extra]);
+ assert.deepEqual(favoriteContents(saves,groups,collections,'movie'),{shelves:[],titles:[film,extra]});
+ assert.deepEqual(favoriteContents(saves,groups,collections,'director').titles,[]);
+ assert.deepEqual(favoriteContents(saves,groups,collections,'collection').titles,[]);
+ assert.deepEqual(favoriteContents(shelves,groups,collections).titles,[]);
  assert.deepEqual(favoriteContents(saves,groups,[{id:'c1',members:[]}]).titles,[film,extra]);
+});
+test('Movies, shows, directors and collections have separate Favorites rows with no empty headings',()=>{
+ const data=favoriteContents([...saves,{type:'title',id:show.id}],groups,collections);
+ const rows=favoriteSections(data.titles,data.shelves);
+ assert.deepEqual(rows.map(r=>[r.kind,r.items.length]),[['movie',2],['series',1],['director',1],['collection',1]]);
+ assert.deepEqual(favoriteSections([],data.shelves).map(s=>s.kind),['director','collection']);
+ assert.deepEqual(favoriteSections([],[]),[]);
 });
 test('Favorites search matches both shelf names and individual members',()=>{
  const hits=favoriteContents(saves,groups,collections,'all','  SECONd ');
- assert.deepEqual(hits.shelves,[{entry:shelves[1],titles:[film,show]}]);
- assert.deepEqual(hits.titles,[show]);
- assert.deepEqual(favoriteContents(saves,groups,collections,'all',name).titles,[film,show]);
+ assert.deepEqual(hits.shelves.map(s=>s.entry),[shelves[1]]);
+ assert.deepEqual(hits.titles,[]);
+ assert.deepEqual(favoriteContents(saves,groups,collections,'all',name).titles,[film]);
  assert.deepEqual(favoriteContents(saves,groups,collections,'all','absent'),{titles:[],shelves:[]});
 });
 test('Unavailable favorites stay removable without matching unrelated titles',()=>{

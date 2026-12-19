@@ -44,11 +44,43 @@ function addBadges(container, group, progress) {
   }
 }
 
+const recentLimit = 30;
+export function directorSummary(names = []) {
+  // Films with a long list of co-directors still show the full credit in the preview and details.
+  return names.length > 2 ? names[0] + ' +' + (names.length - 1) : names.join(' & ');
+}
+
 export function homeTitles(groups, query = '') {
   const q = query.trim().toLocaleLowerCase();
   if (q) return groups.filter(g => [g.title, g.year, ...g.collections, ...(g.directors || [])].join(' ').toLocaleLowerCase().includes(q));
   // Scans track addition dates per film, shared across its editions.
-  return sortCatalogue(groups.filter(g => g.kind === 'movie'), {}, 'lastAdded');
+  return sortCatalogue(groups.filter(g => g.kind === 'movie'), {}, 'lastAdded').slice(0, recentLimit);
+}
+
+// Both Home rows slide the same track. Inactive pages stay out of tab and remote navigation.
+export function buildPages(track, size) {
+  track.style.setProperty('--page-size',size);
+  const cards = [...track.children], pages = [];
+  for (let i = 0; i < cards.length; i += size) {
+    const page = document.createElement('div');
+    page.className = 'continue-page';
+    page.append(...cards.slice(i,i+size));
+    pages.push(page);
+  }
+  track.replaceChildren(...pages);
+}
+
+export function showPage(track, requested, prev, next) {
+  const pages = [...track.children];
+  const page = Math.max(0, Math.min(requested, pages.length - 1));
+  track.style.transform = `translateX(-${page * 100}%)`;
+  pages.forEach((el, i) => {
+    el.inert = i !== page;
+    el.setAttribute('aria-hidden', String(el.inert));
+  });
+  prev.disabled = page === 0;
+  next.disabled = page >= pages.length - 1;
+  return page;
 }
 
 export function relatedTitles(group, groups, collections) {
@@ -84,6 +116,12 @@ export function decorateFeature(group, library, progress, detail) {
     info.onclick = () => detail(group.id);
   } else {
     play.querySelector('span').textContent = choose && available ? 'Choose version' : 'More info';
+    if (choose && available) play.onclick = () => {
+      detail(group.id);
+      const options = $('#detailContent .title-options');
+      options.open = true;
+      options.querySelector('.versions .play').focus();
+    };
     info.hidden = true;
   }
   showHeart(heart, library, group.id);
@@ -122,7 +160,7 @@ function arrangeControls() {
 // Keep the heart a separate button so opening a title never changes a favorite.
 export function decorateTiles(grid, catalog, entries) {
   const saved = new Set(entries.map(f => f.type + ':' + f.id));
-  for (const tile of [...grid.children]) {
+  for (const tile of grid.querySelectorAll('.catalogue-tile,.scene-card')) {
     const {folder,collectionId,id,kind,saved:shortcut} = tile.dataset;
     const target = shortcut ? entries.find(f => f.type === kind && f.id === shortcut)
       : folder ? catalog.director(folder)
@@ -199,7 +237,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
   for (const button of tabs) button.onclick = () => {
     if (button.dataset.row === 'favorites') {
       $('#openFavorites').click();
-      ($('#savedShelves .scene-card') || $('#grid .card') || $('#favoriteKind')).focus({preventScroll:true});
+      ($('#grid .scene-card,#grid .card') || $('#favoriteKind')).focus({preventScroll:true});
       return;
     }
     row = button.dataset.row;
@@ -207,12 +245,12 @@ export function connectCinema({post, redraw, toast, favorite}) {
     redraw();
     $('#grid .continue-page:not([inert]) .card')?.focus({preventScroll:true});
   };
+  const recent = $('#recentGrid'), prev = $('#recentPrev'), next = $('#recentNext');
   function page(by) {
-    recentPage += by;
-    redraw();
+    recentPage = showPage(recent,recentPage + by,prev,next);
   }
-  $('#recentPrev').onclick = () => page(-1);
-  $('#recentNext').onclick = () => page(1);
+  prev.onclick = () => page(-1);
+  next.onclick = () => page(1);
   return {
     get revision() { return revision; },
     load(value, requestRevision) {
@@ -228,7 +266,6 @@ export function connectCinema({post, redraw, toast, favorite}) {
       if (view !== 'home') row = 'watch';
       if (search.value !== lastQuery) { recentPage = 0; lastQuery = search.value; }
       $('#recentShelf').hidden = true;
-      $('#savedSection').hidden = true;
       $('#favoriteScope').hidden = view !== 'favorites';
       $('#surprise').hidden = view !== 'home';
       if (!cinematic()) return 'watch';
@@ -242,20 +279,24 @@ export function connectCinema({post, redraw, toast, favorite}) {
     recent(list, card) {
       if (tv() || !list.length) return;
       const size = parseInt(getComputedStyle(root).getPropertyValue('--posters'), 10);
-      const total = Math.ceil(list.length / size);
-      recentPage = (recentPage + total) % total;
       $('#recentShelf').hidden = false;
-      $('#recentShelf .page-arrows').hidden = total <= 1;
-      $('#recentGrid').innerHTML = list.slice(recentPage * size, (recentPage + 1) * size).map(card).join('');
+      $('#recentShelf .page-arrows').hidden = list.length <= size;
+      recent.innerHTML = list.map(card).join('');
+      buildPages(recent,size);
+      page(0);
     }
   };
 }
 
 export function decorateDetails(content, group, library, progress, groups, card, watched) {
+  content.querySelector('.detail-copy h2').toggleAttribute('data-long', group.title.length > 26);
   const actions = content.querySelector('.actions');
   const play = actions.querySelector('.primary');
   play.innerHTML = icon('play') + (progress ? progress.nextUp ? 'Play next' : 'Resume' : group.kind === 'series' ? 'Play first episode' : 'Play');
-  addBadges(content.querySelector('.detail-copy .muted'), group, progress);
+  const meta = content.querySelector('.detail-copy .muted');
+  const version = progress?.file || (group.files.length === 1 && group.files[0]);
+  if (version?.duration) meta.append(' · ' + timeLabel(version.duration));
+  addBadges(meta, group, progress);
   const seen = actions.querySelector('#toggleWatched');
   seen.title = watched ? 'Mark unwatched' : 'Mark watched';
   seen.setAttribute('aria-label',seen.title);
@@ -288,17 +329,26 @@ export function decorateDetails(content, group, library, progress, groups, card,
     actions.before(meter);
   }
   if (group.kind === 'movie') {
+    const options = content.querySelector('.title-options');
     const versions = document.createElement('div');
     versions.className = 'versions';
     for (const row of content.querySelectorAll('.file-row')) {
       if (row.dataset.file === progress?.file.id) row.classList.add('resuming');
       versions.append(row);
     }
-    content.append(versions);
+    // The main Play button already launches a single file. Keep its path and
+    // rename control available without reserving a second playback row.
+    if (versions.childElementCount === 1) {
+      versions.querySelector('.play').remove();
+      options.querySelector('summary').textContent = 'File & options';
+    } else {
+      options.querySelector('summary').textContent = 'Versions & options';
+    }
+    options.querySelector('summary').after(versions);
   }
   const related = relatedTitles(group, groups, library.customCollections);
   if (related.length) {
-    const count = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--posters'), 10);
-    content.insertAdjacentHTML('beforeend', `<section class="related"><h2>More Like This</h2><div class="poster-row">${related.slice(0,count).map(card).join('')}</div></section>`);
+    const count = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10);
+    content.insertAdjacentHTML('beforeend', `<section class="related"><h2>More Like This</h2><div class="poster-row">${related.slice(0,count).map(g=>card(g,false,true)).join('')}</div></section>`);
   }
 }

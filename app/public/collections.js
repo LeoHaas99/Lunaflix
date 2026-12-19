@@ -18,12 +18,15 @@ export function createShelfSampler(random=Math.random){
 }
 const sampler=createShelfSampler();
 export const enterShelf=next=>sampler.enter(next);
-export function cardPictures(titles,artwork,collection,key,visit=sampler){
+export function cardPictures(titles,artwork,collection,key,visit=sampler,cinema=false){
  const candidates=titles.map(t=>{
-  const a=t.art||artwork?.[t.id],poster=a?.poster,still=collection&&a?.backdrop;
+  const a=t.art||artwork?.[t.id],poster=a?.poster,still=(collection||cinema)&&a?.backdrop;
+  if(cinema)return {id:t.id,kind:t.kind,src:poster||still,backdrop:still,poster,pick:!!t.pick};
   return {id:t.id,kind:t.kind,src:still||poster,still:!!still,poster};
  }).filter(p=>p.src);
  visit.order(key,candidates);
+ // Fill gaps with TMDB picks after the available library covers, even offline.
+ if(cinema&&collection)candidates.sort((a,b)=>a.pick-b.pick);
  const picked=[],used=new Set();
  const add=p=>{if(p&&!used.has(p.src)&&picked.length<3){picked.push(p);used.add(p.src);}};
  add(candidates[0]);
@@ -34,15 +37,18 @@ export function cardPictures(titles,artwork,collection,key,visit=sampler){
 
 function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=false,saved}){
  if(cinema){
-  const pictures=cardPictures(titles,artwork,true,(collection?'collection:':'folder:')+id);
-  const images=pictures.slice(0,collection?3:1).map(p=>
-   `<span class="shelf-frame"><img data-shelf-image src="${esc(p.src)}"${p.still&&p.poster?` data-fallback="${esc(p.poster)}"`:''} loading="lazy" decoding="async" alt=""></span>`).join('');
+  const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id,sampler,true);
+  const images=pictures.map(p=>{
+   const src=pictures.length===1&&p.backdrop||p.src;
+   const fallback=src===p.poster?p.backdrop:p.poster;
+   return `<span class="shelf-frame"><img data-shelf-image src="${esc(src)}"${fallback&&fallback!==src?` data-fallback="${esc(fallback)}"`:''} loading="lazy" decoding="async" alt=""></span>`;
+  }).join('');
   const kind=saved?.type||(collection?'collection':'director');
   const key=saved?'data-saved':collection?'data-collection-id':'data-folder';
   const missing=saved?.unavailable;
   return `<button type="button" class="folder-card scene-card${collection?' collection-card':''}" data-kind="${kind}" ${key}="${esc(id)}" ${missing?'aria-disabled="true"':''} aria-label="${esc(name)}, ${esc(summary)}">
     <span class="shelf-art" data-count="${pictures.length}" aria-hidden="true">${images}<span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span></span>
-    <span class="scene-caption">${saved?`<span class="scene-kind">${esc(saved.type)}</span>`:''}<strong>${esc(name)}</strong><span class="scene-count">${esc(summary)}</span></span>
+    <span class="scene-caption"><strong>${esc(name)}</strong><span class="scene-count">${esc(summary)}</span></span>
   </button>`;
  }
  const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id);
@@ -58,14 +64,22 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=f
  </button>`;
 }
 
-export function savedCard({entry,titles},artwork,esc){
- return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,
-  summary:entry.unavailable?'Unavailable':collectionSummary(titles),titles,artwork,esc});
+function withMoviePicks(titles,picks,artwork){
+ if(!picks.length||titles.filter(t=>artwork?.[t.id]?.poster||artwork?.[t.id]?.backdrop).length>=3)return titles;
+ const ids=new Set(titles.map(t=>artwork?.[t.id]?.tmdbId).filter(Boolean));
+ return titles.concat(picks.filter(f=>!ids.has(f.tmdbId)&&(f.poster||f.backdrop))
+  .map(f=>({id:'tmdb:'+f.tmdbId,kind:'movie',art:f,pick:true})));
 }
 
-export function folderCard(name,movies,artwork,esc,total=movies.length,cinema=false){
+export function savedCard({entry,titles,picks=[]},artwork,esc){
+ const summary=titles.length?collectionSummary(titles):picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'Empty collection';
+ return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,
+  summary:entry.unavailable?'Unavailable':summary,titles:withMoviePicks(titles,picks,artwork),artwork,esc});
+}
+
+export function folderCard(name,movies,artwork,esc,total=movies.length,cinema=false,artTitles=movies){
  const visible=new Set(movies.map(g=>artwork?.[g.id]?.tmdbId||g.id)).size;
- return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:movies,artwork,esc,cinema});
+ return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:artTitles,artwork,esc,cinema});
 }
 
 export function bindShelfArtwork(grid){
@@ -93,8 +107,8 @@ export function paintCollections({collections,groups,artwork,query,esc,cinema=fa
  $('#grid').innerHTML=entries.map(({c,titles})=>{
   const unavailable=c.members.length-titles.length,picks=c.tmdbMovies||[];
   const summary=[linkSummary(c),titles.length||!unavailable&&!picks.length?collectionSummary(titles):'',picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
-  const previews=!titles.length?picks.filter(f=>f.poster||f.backdrop).map(f=>({id:'tmdb:'+f.tmdbId,kind:'movie',art:f})):[];
-  return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews.length?previews:titles,artwork,esc,cinema});
+  const previews=cinema||!titles.length?withMoviePicks(titles,picks,artwork):titles;
+  return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews,artwork,esc,cinema});
  }).join('');
  $('#empty').hidden=!!entries.length;
  $('#empty').textContent=collections.length?'No collections match this search. Try a collection name or a title.':'Create your first collection to keep movies and TV shows together.';
