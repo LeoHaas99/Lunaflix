@@ -705,7 +705,6 @@ function detail(id,wholeShow=false){
 let openingPlayer=false;
 async function playFile(button){
  if(openingPlayer)return;
- const dialog=button.closest('#details'),group=current;
  openingPlayer=true;
  button.setAttribute('aria-busy','true');
  try{
@@ -715,9 +714,8 @@ async function playFile(button){
    tvText:document.documentElement.dataset.screen==='tv'?document.documentElement.dataset.tvText:null,
    launcher:new URL(location.href).searchParams.get('launcher')
   });
-  // The player is visible now. Close only the dialog that launched it,
-  // before the library refresh replaces the card that should regain focus.
-  if(dialog?.open&&current===group)dialog.close();
+  // MPC-BE has its own window. Leave the launching page in place, including
+  // any open title details, so direct plays also return to their original row.
   toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
   await load();
  }finally{
