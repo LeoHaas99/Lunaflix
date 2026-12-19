@@ -372,6 +372,7 @@ html[data-screen=tv] #directorChoices{width:min(31em,91vw)}
 /* Shared shelves contain whole titles. Keep the media type visible in both layouts. */
 #collectionActions{display:flex;align-items:center;gap:.6em;flex-wrap:wrap}
 #collectionActions button{width:auto;font-size:var(--ui)}
+html:not([data-look=cinema]) #collectionSort{width:auto;font-size:var(--ui);padding:.5em .7em}
 /* Physical folders show upright poster sleeves. Collections use their members' landscape stills. */
 .grid.folder-grid{--tile-min:max(205px,calc(var(--card-type)*8.7));grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr));gap:var(--gap);align-items:stretch}
 main[data-section=collections] .grid.folder-grid{--tile-min:max(246px,calc(var(--card-type)*10))}

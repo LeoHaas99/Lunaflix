@@ -745,7 +745,7 @@ html[data-look=cinema] {
     appearance:none;field-sizing:content;max-width:16em;width:auto;color:inherit;background:transparent;
     padding:.33em 2.05em .33em .94em;height:2.35em;font:inherit;border:0;cursor:var(--paw-point,pointer);border-radius:inherit;
   }
-  :is(#sortControl,#continueOrder) select {padding-left:2.4em}
+  :is(#sortControl,#collectionSortControl,#continueOrder) select {padding-left:2.4em}
   .select-control option {color:var(--panel-text);background:var(--panel)}
   .select-control .icon {position:absolute;left:.7em;pointer-events:none}
   .select-control::after,#filterDialog label:has(select)::after {
@@ -1122,7 +1122,7 @@ html[data-look=cinema] {
     #catalogueToolbar .filters .watch-switch {margin-right:auto}
     #catalogueToolbar .filters :is(button,select) {font-size:12px}
     #catalogueToolbar #showFilters>span,.select-control .icon {display:none}
-    #sortControl select {padding-left:.7em}
+    :is(#sortControl,#collectionSortControl) select {padding-left:.7em}
     #catalogueToolbar #catalogueHeading {max-width:70vw}
     #catalogueToolbar #favoriteShelf {padding:0}
     #details .detail-copy {width:100%}

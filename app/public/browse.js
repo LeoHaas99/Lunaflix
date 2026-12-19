@@ -1,4 +1,4 @@
-import {yearLabel,sortCatalogue,sortDirectors} from './release-dates.js';
+import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
 import {cinematic,decorateFeature,previewInfo,previewShift} from './cinema.js';
 import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
@@ -96,26 +96,34 @@ function connectPreview(){
 export function connectBrowse(redraw,post,resetPosition){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
- const filterSort=$('#filterSort');
+ const filterSort=$('#filterSort'),collectionSort=$('#collectionSort');
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
  // The director grid and its shelves share the same controls but keep independent orders.
  let directory=false;
- const titleOrder={ranks:new Map()},directorOrder={ranks:new Map()};
+ const titleOrder={ranks:new Map()},directorOrder={ranks:new Map()},collectionOrder={ranks:new Map()};
+ function fillSort(control,order,options){
+  control.innerHTML=options+(order.value==='random'?'<option value="reshuffle">Shuffle again</option>':'');
+  if(order===titleOrder)titleSortOptions(control,active);
+  control.value=order.value;
+ }
  function showOrder(){
   const order=directory?directorOrder:titleOrder;
   const options=directory?fields.directorSort.innerHTML:fields.sort.innerHTML;
-  for(const control of [sort,filterSort]){
-   control.innerHTML=options+(order.value==='random'?'<option value="reshuffle">Shuffle again</option>':'');
-   if(!directory)titleSortOptions(control,active);
-   control.value=order.value;
-  }
+  for(const control of [sort,filterSort])fillSort(control,order,options);
  }
- sort.onchange=filterSort.onchange=function(){
-  const order=directory?directorOrder:titleOrder;
+ // Collections has its own toolbar, independent of filters inside a collection.
+ function applyCollectionOrder(){
+  collectionOrder.value=saved.collectionSort;collectionOrder.ranks.clear();
+  fillSort(collectionSort,collectionOrder,fields.collectionSort.innerHTML);
+ }
+ sort.onchange=filterSort.onchange=collectionSort.onchange=function(){
+  const order=this===collectionSort?collectionOrder:directory?directorOrder:titleOrder;
   order.value=this.value==='reshuffle'?'random':this.value;
   order.ranks.clear();
   if(this.value==='reshuffle')resetPosition?.();
-  showOrder();redraw();
+  if(this===collectionSort)fillSort(collectionSort,collectionOrder,fields.collectionSort.innerHTML);
+  else showOrder();
+  redraw();
  };
  const kinds=document.querySelectorAll('#continueKind button'),order=$('#continueSort');
  let continueKind='all';
@@ -150,7 +158,7 @@ export function connectBrowse(redraw,post,resetPosition){
   titles:'Choose how the movie title grid opens.',
   directors:'Choose how to sort directors and the movies on each shelf. Movie counts include all titles in your library.',
   series:'Each show has one cover. Open it to see your episodes and any aired seasons missing from your library.',
-  collections:'Collection names stay A–Z. These defaults apply to the titles inside each collection.'
+  collections:'Choose how to sort collections and the titles inside them. Each movie or TV show in your library counts as one title.'
  };
  function setStatus(value){
   status.value=value;
@@ -177,8 +185,10 @@ export function connectBrowse(redraw,post,resetPosition){
    fields.continueKind.value=draft.continueWatching.kind;fields.continueSort.value=draft.continueWatching.sort;
   }else{
    $('#directorOrderField').hidden=key!=='directors';
-   $('#titleOrderLabel').textContent=key==='directors'?'Movie order':'Default sort order';
+   $('#collectionOrderField').hidden=key!=='collections';
+   $('#titleOrderLabel').textContent=key==='directors'?'Movie order':key==='collections'?'Title order':'Default sort order';
    fields.directorSort.value=draft.directorSort;
+   fields.collectionSort.value=draft.collectionSort;
    titleSortOptions(fields.sort,key);
    fields.status.value=draft.views[key].status;fields.sort.value=draft.views[key].sort;
   }
@@ -197,7 +207,10 @@ export function connectBrowse(redraw,post,resetPosition){
  function rememberEditor(){
   if(editing==='directors')draft.directorSort=fields.directorSort.value;
   draft.collectionDiscovery={showMissing:fields.showMissingCollectionMovies.checked,scope:fields.collectionDiscoveryScope.value,hideUnreleased:fields.hideUnreleasedCollectionMovies.checked,tv:{enabled:fields.showMissingCollectionTV.checked,scope:fields.collectionTVScope.value}};
-  if(editing==='collections')draft.splitCollectionSeasons=fields.splitCollectionSeasons.checked;
+  if(editing==='collections'){
+   draft.collectionSort=fields.collectionSort.value;
+   draft.splitCollectionSeasons=fields.splitCollectionSeasons.checked;
+  }
   if(editing==='home')draft.continueWatching={kind:fields.continueKind.value,sort:fields.continueSort.value};
   else draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
   draft.showSingleMovieDirectors=fields.showSingleMovieDirectors.checked;
@@ -214,6 +227,7 @@ export function connectBrowse(redraw,post,resetPosition){
   e.preventDefault();if(saving||!draft)return;rememberEditor();
   const changes={views:{}},profile=loadedProfile,previousCollection=collectionPrefs();
   if(draft.directorSort!==saved.directorSort)changes.directorSort=draft.directorSort;
+  if(draft.collectionSort!==saved.collectionSort)changes.collectionSort=draft.collectionSort;
   if(draft.continueWatching.kind!==saved.continueWatching.kind||draft.continueWatching.sort!==saved.continueWatching.sort)changes.continueWatching=draft.continueWatching;
   for(const key of browseViews){
    const a=draft.views[key],b=saved.views[key];if(a.status!==b.status||a.sort!==b.sort)changes.views[key]=a;
@@ -229,6 +243,7 @@ export function connectBrowse(redraw,post,resetPosition){
    const result=await post('browse-defaults',changes);if(profile!==loadedProfile)return;
    saved=readBrowseDefaults(result);
    if(changes.continueWatching)applyContinue();
+   if(changes.collectionSort)applyCollectionOrder();
    if(active&&Object.hasOwn(changes.views,active))applyView();
    else if(active==='directors'&&changes.directorSort){
     directorOrder.value=saved.directorSort;directorOrder.ranks.clear();
@@ -270,7 +285,7 @@ export function connectBrowse(redraw,post,resetPosition){
     featureImage($('#featureImage'),null);
     featureImage($('#featurePoster'),null);
    }
-   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();applyContinue();
+   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();applyContinue();applyCollectionOrder();
    draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';
   },
   enter(key,overview=false){
@@ -280,10 +295,11 @@ export function connectBrowse(redraw,post,resetPosition){
    active=key;
    if(active)applyView();else applyContinue();
    if(key==='directors')applyDiscovery();
-   if(key==='collections')applyCollectionDiscovery();
+   if(key==='collections'){applyCollectionDiscovery();applyCollectionOrder();}
   },
   sortTitles(list,artwork){return sortCatalogue(list,artwork,titleOrder.value,titleOrder.ranks);},
   sortDirectors(entries,counts){return sortDirectors(entries,counts,directorOrder.value,directorOrder.ranks);},
+  sortCollections(entries){return sortCollections(entries,collectionOrder.value,collectionOrder.ranks);},
   restoreFilters({status,order}){setStatus(status);titleOrder.value=order;showOrder();},
   open(){if(saving)return;draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';},
   get continueKind(){return continueKind;},

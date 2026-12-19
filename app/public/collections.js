@@ -98,11 +98,11 @@ function collectionSummary(titles){
  return [movies&&`${movies} movie${movies===1?'':'s'}`,shows&&`${shows} TV show${shows===1?'':'s'}`].filter(Boolean).join(' · ')||'Empty collection';
 }
 
-export function paintCollections({collections,groups,artwork,query,esc,cinema=false}){
+export function paintCollections({collections,groups,artwork,query,order,esc,cinema=false}){
  const byId=new Map(groups.map(g=>[g.id,g])), q=query.trim().toLocaleLowerCase();
- const entries=collections.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
-  .filter(({c,titles})=>!q||c.name.toLocaleLowerCase().includes(q)||titles.some(g=>g.title.toLocaleLowerCase().includes(q))||c.tmdbMovies?.some(f=>f.title.toLocaleLowerCase().includes(q)))
-  .sort((a,b)=>a.c.name.localeCompare(b.c.name));
+ const matches=collections.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
+  .filter(({c,titles})=>!q||c.name.toLocaleLowerCase().includes(q)||titles.some(g=>g.title.toLocaleLowerCase().includes(q))||c.tmdbMovies?.some(f=>f.title.toLocaleLowerCase().includes(q)));
+ const entries=order(matches);
  $('#grid').innerHTML=entries.map(({c,titles})=>{
   const unavailable=c.members.length-titles.length,picks=c.tmdbMovies||[];
   const summary=[linkSummary(c),titles.length||!unavailable&&!picks.length?collectionSummary(titles):'',picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');

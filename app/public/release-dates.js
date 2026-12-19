@@ -26,12 +26,22 @@ function shuffled(items,key,ranks=new Map()){
  }
  return items.slice().sort((a,b)=>ranks.get(key(a))-ranks.get(key(b)));
 }
-export function sortDirectors(entries,counts,sort,ranks){
- if(sort==='random')return shuffled(entries,entry=>entry[0],ranks);
- const byCount=sort==='mostMovies'?-1:sort==='fewestMovies'?1:0;
+function sortShelves(entries,sort,ranks,{id,name,count}){
+ if(sort==='random')return shuffled(entries,id,ranks);
+ const byCount={mostMovies:-1,fewestMovies:1,mostTitles:-1,fewestTitles:1}[sort]||0;
  const byName=sort==='nameDesc'?-1:1;
- return entries.slice().sort(([a],[b])=>
-  byCount*((counts.get(a)||0)-(counts.get(b)||0))||byName*a.localeCompare(b));
+ return entries.slice().sort((a,b)=>
+  byCount*(count(a)-count(b))||byName*name(a).localeCompare(name(b)));
+}
+export function sortDirectors(entries,counts,sort,ranks){
+ return sortShelves(entries,sort,ranks,{
+  id:([name])=>name,name:([name])=>name,count:([name])=>counts.get(name)||0
+ });
+}
+export function sortCollections(entries,sort,ranks){
+ return sortShelves(entries,sort,ranks,{
+  id:({c})=>c.id,name:({c})=>c.name,count:({titles})=>titles.length
+ });
 }
 export function sortCatalogue(groups,artwork,sort,ranks){
  if(sort==='random')return shuffled(groups,group=>group.id,ranks);
