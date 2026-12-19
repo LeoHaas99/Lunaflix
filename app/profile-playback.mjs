@@ -31,7 +31,7 @@ export class ProfilePlayback {
   return this.profiles.settle(raw,this.items(),this.reader.cache);
  }
  closed(){return this.serial(async()=>{if((this.profiles.data.sessions.length||this.profiles.data.legacyBaseline)&&!await this.isRunning())await this.collect();});}
- start(p,item,{fullscreen=false,launcher=null,appearance=null,tvText=null}={}){return this.serial(async()=>{
+ start(p,item,{fullscreen=false,fromStart=false,launcher=null,appearance=null,tvText=null}={}){return this.serial(async()=>{
   this.profiles.get(p.id); // A queued deletion may have run first.
   await this.initialize();
   const previous=this.profiles.data.sessions;
@@ -47,7 +47,7 @@ export class ProfilePlayback {
   const raw=await this.read();
   if(!raw.readable)throw Error('MPC-BE history is busy. Try again in a moment.');
   this.profiles.finishLegacy(raw);
-  const start=this.profiles.startTime(p,item.id,this.reader.cache);
+  const start=fromStart?0:this.profiles.startTime(p,item.id,this.reader.cache);
   // Remember ownership before the player can write and before a restart can lose it.
   const prior=p.states[item.id]?.lastPlayed,oldPrompts=p.prompts.filter(e=>e.id===item.id),oldSessions=this.profiles.data.sessions.filter(s=>s.id===item.id);
   this.profiles.started(p,item,start,raw.positions[item.id]);

@@ -40,7 +40,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     const pointers=await fetch(base+'/pointers.svg');
     assert.equal(pointers.status,200);assert.equal(pointers.headers.get('content-type'),'image/svg+xml');
     const portrait=await fetch(base+'/jaydy-avatar.png');
@@ -52,6 +52,18 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     assert.deepEqual(library.items,[]);assert.equal(library.letterboxdProfile,null);
     assert.equal((await fetch(base+'/api/play',{method:'POST',body:'{}'})).status,403);
     let {token}=await(await fetch(base+'/api/session')).json();
+    await t.test('the library design is independent of the theme, playback overlay and media settings',async()=>{
+      const save=look=>fetch(base+'/api/library-look',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({look})});
+      assert.equal(library.libraryLook,'cinema');
+      assert.equal((await save('tv')).status,400);
+      assert.deepEqual(await (await save('classic')).json(),{look:'classic'});
+      const updated=await (await fetch(base+'/api/library')).json();
+      assert.equal(updated.libraryLook,'classic');
+      assert.deepEqual(updated.appearance,library.appearance);
+      assert.equal(updated.playerOverlay,library.playerOverlay);
+      assert.deepEqual(updated.settings,library.settings);
+      assert.equal((await save('cinema')).status,200);
+    });
     await t.test('fullscreen controls can be switched independently of the library paths',async()=>{
       assert.equal(library.playerOverlay,true);
       const save=enabled=>fetch(base+'/api/player-overlay',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({enabled})});
@@ -275,6 +287,14 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       await fs.mkdir(at('movies/Favorites director'));const film=at('movies/Favorites director/(2001) A film.mkv');await fs.writeFile(film,'fixture');
       await api('scan','main',{});
       const director={type:'director',id:'shelf:Favorites director',starred:true};
+      const item=(await (await fetch(base+'/api/library')).json()).items.find(f=>f.collection==='Favorites director');
+      const title={type:'title',id:item.groupId,starred:true};
+      assert.equal((await api('favorites','main',{...title,id:item.id})).status,404);
+      assert.equal((await api('favorites','main',title)).status,200);
+      await api('favorites','main',title);
+      assert.deepEqual(await read('main'),[{type:'title',id:item.groupId,name:item.title}]);
+      assert.deepEqual(await read(friend),[]);
+      await api('favorites','main',{...title,starred:false});
       assert.equal((await api('favorites','main',director)).status,200);
       assert.deepEqual(await read('main'),[{type:'director',id:director.id,name:'Favorites director'}]);assert.deepEqual(await read(friend),[]);
       await fs.unlink(film);await api('scan','main',{});

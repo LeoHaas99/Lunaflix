@@ -42,6 +42,13 @@ test('one-time migration retains first viewer history and legacy flags; new prof
  const restored=new Profiles(x.get,x.put,items);assert.deepEqual(restored.list(),x.profiles.list());assert.equal(restored.get().positions.f.position,2700);
  assert.deepEqual(x.store.states,{film:{watched:true}});
 });
+test('Start over launches at zero without resetting the existing resume point before playback',async()=>{
+ const x=fixture();x.point('f',2700);await x.service.ready();
+ await x.service.start(x.first,items[0],{fromStart:true});
+ assert.deepEqual(x.trace,[0]);
+ assert.equal(x.first.positions.f.position,2700);
+ assert.deepEqual(x.other.positions,{});
+});
 test('two profiles launch the same movie at different offsets and resume after an app restart',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);
  assert.deepEqual(x.trace,[0]);await assert.rejects(x.service.start(x.first,items[0]),/other profile/);

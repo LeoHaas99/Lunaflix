@@ -70,11 +70,21 @@ function applyColors(theme){
  root.style.setProperty('--muted',`color-mix(in srgb, ${text} 65%, ${theme.bg})`);
  root.style.setProperty('--line',`color-mix(in srgb, ${text} 18%, transparent)`);
  root.style.colorScheme=text==='#171717'?'light':'dark';
+ root.dataset.scheme=root.style.colorScheme;
 }
 export function createAppearance(post){
  let saved={preset:'forest',...presets.forest},saving=false;
  const pointers=createPointers();
- function apply(theme){applyColors(theme);pointers(playbackColors(theme).accent);}
+ function apply(theme){
+  applyColors(theme);
+  const overlay=playbackColors(theme);
+  const background=luminance(rgb(theme.bg)),accent=luminance(rgb(theme.accent));
+  const contrast=(Math.max(background,accent)+.05)/(Math.min(background,accent)+.05);
+  const focus=contrast>=3?theme.accent:background<.08?overlay.accent:ink(theme.bg);
+  document.documentElement.style.setProperty('--library-focus',focus);
+  for(const [key,color] of Object.entries(overlay))document.documentElement.style.setProperty('--overlay-'+key,color);
+  pointers(overlay.accent);
+ }
  const select=$('#themePreset');select.innerHTML=Object.entries(presets).map(([key,p])=>`<option value="${key}">${p.name}</option>`).join('')+'<option value="custom">Custom colors</option>';
  function draft(){return {preset:select.value,bg:$('#themeBg').value,panel:$('#themePanel').value,accent:$('#themeAccent').value};}
  function fill(t){select.value=t.preset;$('#themeBg').value=t.bg;$('#themePanel').value=t.panel;$('#themeAccent').value=t.accent;$('#themeMessage').textContent='Preview changes here, then save your theme.';}

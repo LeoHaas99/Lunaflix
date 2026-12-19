@@ -165,7 +165,7 @@ const server=http.createServer(async(req,res)=>{
    await sessions.ready();const profile=viewer();
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,windowStartup:windowStartup(),appearance:get('appearance',null),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -207,9 +207,9 @@ const server=http.createServer(async(req,res)=>{
     const p=viewer(),saved=favoritesFor(p);let catalog,next;
     if(arg?.starred===true){
      const records=get('customCollections',[]);
-     if(arg.type==='director'){
+     if(arg.type==='director'||arg.type==='title'){
       const credits=directorReview.catalogue(items,true),groups=groupLibrary(items,directorReview.links(true),credits);
-      catalog=favoriteCatalog(directorCounts(groups,art.metadata).keys(),credits,records);
+      catalog=favoriteCatalog(directorCounts(groups,art.metadata).keys(),credits,records,groups);
      }else catalog=favoriteCatalog([],{},records);
     }
     try{next=updateFavorites(saved,arg,catalog);}catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
@@ -505,6 +505,11 @@ const server=http.createServer(async(req,res)=>{
     if(!items.some(i=>i.id===arg.id || i.groupId===arg.id)) return json(res,404,{error:'Unknown item'});
     profiles.setWatched(viewer(),arg.id,arg.watched,items);return json(res,200,{ok:true});
    }
+   if(url.pathname==='/api/library-look'){
+    if(!['cinema','classic'].includes(arg.look))return json(res,400,{error:'Choose Cinema or Classic.'});
+    put('libraryLook',arg.look);
+    return json(res,200,{look:arg.look});
+   }
    if(url.pathname==='/api/appearance') {
     if(!['navy','abyss','cobalt','steel','arctic','indigo','obsidian','burgundy','copper','teal','forest','charcoal','midnight','amber','plum','paper','custom'].includes(arg.preset)||!['bg','panel','accent'].every(k=>typeof arg[k]==='string'&&/^#[0-9a-f]{6}$/i.test(arg[k])))return json(res,400,{error:'Choose valid theme colors.'});
     put('appearance',{preset:arg.preset,bg:arg.bg,panel:arg.panel,accent:arg.accent});return json(res,200,{ok:true});
@@ -519,7 +524,7 @@ const server=http.createServer(async(req,res)=>{
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
     if(!fs.existsSync(settings.player)) return json(res,409,{error:'MPC-BE was not found. Check Settings.'});
     const playerWindow=await sessions.start(viewer(),item,{
-     fullscreen:arg.fullscreen===true,launcher:arg.launcher,appearance:get('appearance',null),tvText:arg.tvText
+     fullscreen:arg.fullscreen===true,fromStart:arg.fromStart===true,launcher:arg.launcher,appearance:get('appearance',null),tvText:arg.tvText
     });
     return json(res,200,{ok:true,playerWindow});
    }
@@ -531,6 +536,8 @@ const server=http.createServer(async(req,res)=>{
   assets['/pointers.svg']='pointers.svg';
   assets['/updates.js']='updates.js';
   assets['/favorites.js']='favorites.js';
+  assets['/cinema.js']='cinema.js';
+  assets['/cinema.css']='cinema.css';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
   assets['/collection-picks.js']='collection-picks.js';

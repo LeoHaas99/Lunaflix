@@ -8,12 +8,13 @@ const tvLaunch = url.searchParams.get('layout') === 'tv';
 const tv = () => root.dataset.screen === 'tv';
 const visible = el => !!el && !!el.getClientRects().length && !el.closest('[inert],[hidden]') && !el.disabled && (!el.closest('details:not([open])') || el.matches('summary'));
 const all = el => [...el.querySelectorAll(controls)].filter(visible);
-const activeNav = () => $('#favoriteList [aria-current=page]')||$('nav [data-view].active');
+const activeNav = () => $('.rail #favoriteList [aria-current=page]')||$('#navDirectors.active')||$('nav [data-view].active');
 const cards = () => [...document.querySelectorAll('#grid .card,#grid .folder-card')].filter(visible);
 let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
 let editor=null, nativeSelect=null, lastKey=0;
 let railReturn=null, lastHeader=null, verticalFrom=null, verticalColumn=0;
 const catalogue=()=>$('main').dataset.section!=='home';
+const cinema=()=>root.dataset.look==='cinema';
 const describe = el => {
  if (!el || el === document.body) return null;
  if (el.id) return '#' + CSS.escape(el.id);
@@ -27,7 +28,7 @@ const describe = el => {
 function focus(el,scroll=true) {
  if (!visible(el)) return false;
  el.focus({preventScroll:true});
- if(el.closest('#favoriteList'))el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ if(el.closest('#favoriteList')||el.closest('aside'))el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
  else if(el.closest('.topbar')) window.scrollTo({top:0,left:0,behavior:'instant'});
  else if(scroll&&catalogue()&&el.closest('#catalogueScroll')){
   const scroller=$('#catalogueScroll'),area=scroller.getBoundingClientRect(),r=el.getBoundingClientRect();
@@ -43,6 +44,7 @@ export function resetCataloguePosition(){
 function toTop(){
  if(topDialog()||!$('#cardMenu')?.hidden)return false;
  resetCataloguePosition();
+ if(tv()&&cinema()&&catalogue())railReturn=describe(viewControl());
  window.scrollTo({top:0,left:0,behavior:'instant'});focus($('#chooseProfile'),false);return true;
 }
 export function keepFocus(region) {
@@ -98,7 +100,11 @@ function nearest(from,options,key) {
  }
  return best;
 }
-function mainFirst(){const saved=lastMain&&document.querySelector('main '+lastMain);return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||$('#search');}
+function mainFirst(){
+ const saved=lastMain&&document.querySelector('main '+lastMain);
+ const tab=$('#homeRows [aria-pressed=true]');
+ return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||(visible(tab)&&tab)||$('#search');
+}
 function viewControl(){
  for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
  return null;
@@ -116,7 +122,10 @@ function catalogueArrows(el,key){
   return true;
  }
  if(el.closest('#catalogueToolbar')){
-  if(key==='ArrowUp')focus(visible(lastHeader)?lastHeader:$('#chooseProfile'));
+  if(key==='ArrowUp'){
+   if(tv()&&cinema())railReturn=describe(el);
+   focus(visible(lastHeader)?lastHeader:$('#chooseProfile'));
+  }
   else if(key==='ArrowDown')enterGrid();
   else across(el,all($('#catalogueToolbar')),key);
   return true;
@@ -182,6 +191,47 @@ function seasonArrows(el,key){
  const action=el.matches('.episode-watched')?'.episode-watched':el.matches('.episode-reset')?'.episode-reset':'.play';
  return focus(target.querySelector(action)||target.querySelector('.play'));
 }
+function cinemaHome(el,key){
+ const left=key==='ArrowLeft',up=key==='ArrowUp',horizontal=left||key==='ArrowRight';
+ const recent=el.closest('#recentShelf'),line=el.closest('.topbar,.feature-actions,#featurePicks,.section-head');
+ const row=el.closest('#grid,#recentGrid');
+ const selected=$('#grid .continue-page:not([inert]) .featured')||cards()[0];
+ const tab=$('#homeRows [aria-pressed=true]');
+ if(row){
+  if(horizontal){
+   const next=left?el.previousElementSibling:el.nextElementSibling;
+   if(next)return focus(next);
+   const change=$(recent?(left?'#recentPrev':'#recentNext'):(left?'#continuePrev':'#continueNext'));
+   if(visible(change)){
+    change.click();
+    const list=recent?all(row):cards();
+    focus(left?list.at(-1):list[0],false);
+   }else if(left)enterRail(el);
+  }else if(up){
+   if(recent)focus(nearest(el,cards(),key)||selected||$('#watchFilter'));
+   else focus(tab)||focus($('#watchFilter'))||focus($('#featureOpen'))||focus($('#search'));
+  }else if(!recent)focus(nearest(el,all($('#recentGrid')),key));
+  return true;
+ }
+ if(!line)return false;
+ if(horizontal){
+  const controls=all(line),i=controls.indexOf(el);
+  if(left&&!i){
+   if(tv())enterRail(el);
+   else if(el.closest('#featurePicks'))focus($('#featureFavorite'));
+   else if(el.closest('.feature-actions'))focus(activeNav());
+  }
+  else if(!left&&i===controls.length-1&&el.closest('.feature-actions'))focus($('#featurePicks button'));
+  else focus(controls[i+(left?-1:1)]);
+ }else if(el.closest('.topbar')){
+  if(!up)focus($('#featureOpen'))||focus(tab)||focus(selected)||focus($('#watchFilter'));
+ }else if(el.closest('.hero')){
+  if(up){if(tv())enterRail(el);else focus(activeNav());}
+  else focus(tab)||focus(selected)||focus($('#watchFilter'))||focus($('#recentGrid .card'));
+ }else if(up)focus(recent?selected:$('#featureOpen'))||focus(activeNav());
+ else focus(recent?$('#recentGrid .card'):selected)||focus($('#recentGrid .card'));
+ return true;
+}
 function arrows(key){
  const el=document.activeElement, dialog=topDialog(), menu=$('#cardMenu');
  if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
@@ -195,6 +245,10 @@ function arrows(key){
    else focus(mainFirst())||focus($('#search'));
    railReturn=null;
   }
+  if(key==='ArrowDown'&&cinema()&&catalogue()&&el.id==='chooseProfile'&&railReturn){
+   const from=$('main '+railReturn);railReturn=null;
+   return focus(visible(from)?from:viewControl());
+  }
   if(key==='ArrowUp'||key==='ArrowDown'){
    railReturn=null;const list=all($('aside')).filter(b=>!b.matches('.favorite-remove')),i=list.indexOf(row?.firstElementChild||el);focus(list[i+(key==='ArrowUp'?-1:1)]);
   }
@@ -202,6 +256,7 @@ function arrows(key){
  }
  if(!el.closest('main')){focus(catalogue()?viewControl():mainFirst())||focus(activeNav());return true;}
  if(catalogue()&&catalogueArrows(el,key))return true;
+ if(!catalogue()&&cinema()&&cinemaHome(el,key))return true;
  const grid=el.closest('#grid'), buttons=cards();
  if(grid && ['ArrowLeft','ArrowRight'].includes(key)){
   const left=key==='ArrowLeft',neighbor=nearest(el,buttons,key);
@@ -221,7 +276,8 @@ function back(){
  if(catalogue()&&document.activeElement.closest('#catalogueScroll')){focus(viewControl(),false);verticalFrom=null;}
  else if(visible($('#allCollections'))&&!document.activeElement.closest('aside')){$('#allCollections').click();}
  else if(visible($('#folderBack'))&&!document.activeElement.closest('aside')){$('#folderBack').click();}
- else if(!document.activeElement.closest('aside'))focus(activeNav());
+ else if(cinema()&&document.activeElement===$('#search')){$('#search').value='';$('#search').dispatchEvent(new Event('input'));focus(activeNav());}
+ else if(!document.activeElement.closest('aside')&&document.activeElement!==activeNav())focus(activeNav());
  else if(activeNav()?.dataset.view!=='home')$('nav [data-view="home"]').click();
  return true;
 }
@@ -235,7 +291,8 @@ export function connectTV(redraw){
  function fullLabel(){full.hidden=!document.fullscreenEnabled||(!document.fullscreenElement&&Math.abs(innerWidth-screen.width)<=2&&Math.abs(innerHeight-screen.height)<=2);full.textContent=document.fullscreenElement?'Leave fullscreen':'Enter fullscreen';}
  full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen({navigationUI:'hide'});}catch{const t=$('#toast');t.textContent='Use F11 to toggle fullscreen in this window.';t.style.display='block';setTimeout(()=>t.style.display='none',3500);}};
  fullLabel();window.addEventListener('resize',fullLabel);document.addEventListener('fullscreenchange',fullLabel);
- let size=pageSize();window.addEventListener('resize',()=>{if(pageSize()!==size){size=pageSize();redraw();}});
+ const sizes=()=>pageSize()+'|'+getComputedStyle(root).getPropertyValue('--posters');
+ let size=sizes();window.addEventListener('resize',()=>{if(sizes()!==size){size=sizes();redraw();}});
  document.addEventListener('focusin',e=>{
   const el=e.target,d=el.closest('dialog[open]');
   if(!d&&el.closest('.topbar')){lastHeader=el;window.scrollTo({top:0,left:0,behavior:'instant'});}

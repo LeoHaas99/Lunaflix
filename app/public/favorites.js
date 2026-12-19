@@ -2,7 +2,7 @@ const same=(a,b)=>!!a&&!!b&&a.type===b.type&&a.id===b.id;
 const fold=s=>s.normalize('NFC').toLowerCase();
 
 // Use a confirmed TMDB person when one exists. Physical folders still work offline.
-export function favoriteCatalog(directorNames=[],credits={},collections=[]){
+export function favoriteCatalog(directorNames=[],credits={},collections=[],groups=[]){
  const directors=new Map(),byShelf=new Map(),byFold=new Map(),people=new Map();
  for(const list of Object.values(credits))for(const {shelf,key} of list){
   if(!key?.startsWith('person:'))continue;
@@ -14,7 +14,8 @@ export function favoriteCatalog(directorNames=[],credits={},collections=[]){
   const lower=fold(name);byFold.set(lower,byFold.has(lower)?null:entry);
  }
  const records=new Map(collections.map(({id,name})=>[id,{type:'collection',id,name}]));
- function find(type,id){return (type==='director'?directors:type==='collection'?records:null)?.get(id);}
+ const titles=new Map(groups.map(({id,title})=>[id,{type:'title',id,name:title}]));
+ function find(type,id){return (type==='director'?directors:type==='collection'?records:type==='title'?titles:null)?.get(id);}
  function resolve(entry){
   const exact=find(entry.type,entry.id);if(exact||entry.type!=='director')return exact;
   const byName=byShelf.get(entry.name)||byFold.get(fold(entry.name));
@@ -27,9 +28,9 @@ export function favoriteCatalog(directorNames=[],credits={},collections=[]){
 // Mutations address one shortcut, so saves from different windows do not replace the list.
 export function updateFavorites(previous,change,catalog){
  const {type,id,starred}=change||{};
- if(!['director','collection'].includes(type)||typeof id!=='string'||!id||id.length>512||typeof starred!=='boolean')throw new TypeError('Choose a director or collection to favorite.');
+ if(!['director','collection','title'].includes(type)||typeof id!=='string'||!id||id.length>512||typeof starred!=='boolean')throw new TypeError('Choose a title, director or collection to favorite.');
  if(!starred)return previous.filter(entry=>!same(entry,{type,id}));
- const target=catalog.find(type,id);if(!target)throw new RangeError('This director or collection is no longer available.');
+ const target=catalog.find(type,id);if(!target)throw new RangeError('This favorite is no longer available.');
  return previous.some(entry=>same(entry,target)||same(catalog.resolve(entry),target))?previous:[...previous,target];
 }
 
@@ -51,7 +52,7 @@ export function connectFavorites({save,open,toast}){
     const button=document.createElement('button');button.type='button';button.dataset.favoriteAction='open';button.className='favorite-link';
     const label='Open '+entry.type+' '+name;button.title=target?label:name+' is currently unavailable';button.setAttribute('aria-label',button.title);button.setAttribute('aria-disabled',String(!target));
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');
-    svg.setAttribute('class','icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href','/icons.svg#'+(entry.type==='director'?'director':'library'));svg.append(use);
+    svg.setAttribute('class','icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href','/icons.svg#'+(entry.type==='director'?'director':entry.type==='title'?'film':'library'));svg.append(use);
     const text=document.createElement('span');text.textContent=name;button.append(svg,text);
     const remove=document.createElement('button');remove.type='button';remove.className='favorite-remove';remove.dataset.favoriteAction='remove';remove.textContent='×';
     remove.title='Remove '+name+' from favorites';remove.setAttribute('aria-label',remove.title);
@@ -59,7 +60,7 @@ export function connectFavorites({save,open,toast}){
    }));
    if(wasInside){
     const kept=[...list.children].find(r=>r.dataset.type===oldRow?.dataset.type&&r.dataset.id===oldRow.dataset.id);
-    const next=kept?.querySelector('[data-favorite-action="'+action+'"]')||list.children[Math.min(oldIndex,rows.length-1)]?.firstElementChild||document.querySelector('nav [data-view].active');
+    const next=kept?.querySelector('[data-favorite-action="'+action+'"]')||list.children[Math.min(oldIndex,rows.length-1)]?.firstElementChild||list.closest('dialog')?.querySelector('.close')||document.querySelector('nav [data-view].active');
     next?.focus({preventScroll:true});
    }
   }
@@ -68,7 +69,7 @@ export function connectFavorites({save,open,toast}){
    if(rows[i]===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
   const parent=document.querySelector('nav [data-view].active');
-  if(active)parent?.removeAttribute('aria-current');else parent?.setAttribute('aria-current','page');
+  if(active||document.querySelector('#navDirectors.active'))parent?.removeAttribute('aria-current');else parent?.setAttribute('aria-current','page');
  }
  async function change(entry,starred){
   if(pending||!entry)return;const owner=profile;pending=true;draw();
@@ -84,7 +85,10 @@ export function connectFavorites({save,open,toast}){
   else if(row.target)open(row.target);
   else toast('This '+row.entry.type+' is currently unavailable.');
  };
- return {show(entries,catalog,target,owner){
+ return {toggleTitle(id){
+  const saved=rows.find(r=>r.entry.type==='title'&&r.entry.id===id);
+  return change(saved?.entry||{type:'title',id},!saved);
+ },show(entries,catalog,target,owner){
   rows=entries.map(entry=>{const target=catalog.resolve(entry);return {entry,target,name:target?.name||entry.name};});
   current=target;profile=owner;draw();
  }};

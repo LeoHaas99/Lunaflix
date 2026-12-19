@@ -1,4 +1,5 @@
 import {yearLabel} from './release-dates.js';
+import {cinematic,decorateFeature} from './cinema.js';
 import {movieView,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
@@ -162,6 +163,7 @@ function paintFeature(film,groups,library,progressFor,detail){
  btn.classList.toggle('play',!!p&&!!library.online?.[film?.kind]);
  if(btn.classList.contains('play')){btn.dataset.id=p.file.id;btn.onclick=null;btn.querySelector('span').textContent=p.nextUp?'Play next episode':'Resume';}
  else{delete btn.dataset.id;btn.onclick=()=>film&&detail(film.id);btn.querySelector('span').textContent='View title';}
+ if(cinematic())decorateFeature(film,library,p,detail);
 }
 
 // Keep one selection per section. Background library refreshes reuse that selection.
@@ -184,22 +186,51 @@ function select(id,force=false){
  const g=titles.get(id);
  if(!g||(!force&&id===currentId))return;
  currentId=g.id;picked.set(section,g.id);
- if(section==='home')paintFeature(g,home.groups,catalogue,home.progressFor,home.detail);
+ if(section==='home'){
+  paintFeature(g,home.groups,catalogue,home.progressFor,home.detail);
+  if(cinematic()){
+   for(const dot of $('#featurePicks').children)dot.setAttribute('aria-pressed',String(dot.dataset.pick===id));
+   $('#grid .featured')?.classList.remove('featured');
+   $('#grid .card[data-id="'+CSS.escape(id)+'"]')?.classList.add('featured');
+  }
+ }
  else drawPreview(g);
 }
-export function renderBanners(view,list,groups,library,progressFor,detail,showTitles){
+export function renderBanners(view,list,groups,library,progressFor,detail,showTitles,row){
  section=view;catalogue=library;currentId='';titles=new Map(list.map(g=>[g.id,g]));
  $('#browsePreview').hidden=view==='home'||!showTitles||!list.length;
  if(view==='home'){
   home={groups,progressFor,detail};
+  $('#featurePicks').replaceChildren();
+  if(cinematic()&&document.documentElement.dataset.screen==='desktop'&&row==='watch'){
+   // Keep the feature useful on a new profile with no resume points yet.
+   const choices=[...list];
+   home.extras=new Set();
+   for(const g of groups){
+    if(choices.length>=5)break;
+    if(library.artwork?.[g.id]?.backdrop&&!titles.has(g.id)){titles.set(g.id,g);choices.push(g);home.extras.add(g.id);}
+   }
+   home.picks=choices;
+   if(!list.length&&choices.length)list=choices;
+  }
   if(!list.length){paintFeature(groups.find(g=>g.kind==='movie'&&library.artwork?.[g.id]?.backdrop)||groups[0],groups,library,progressFor,detail);return;}
  }else{home=null;if($('#browsePreview').hidden)return;}
  select(titles.has(picked.get(view))?picked.get(view):list[0].id,true);
 }
 export function bannerPage(page){
- if(section!=='home'||!page)return;
- const ids=[...page.querySelectorAll('.card')].map(el=>el.dataset.id);
- if(!ids.includes(currentId)&&ids.length)select(ids[0]);
+ if(section!=='home')return;
+ const ids=page?[...page.querySelectorAll('.card')].map(el=>el.dataset.id):[];
+ if(!ids.includes(currentId)&&ids.length&&!home?.extras?.has(currentId))select(ids[0]);
+ if(home?.picks){
+  const deck=home.picks.length<=5?home.picks:ids.map(id=>titles.get(id));
+  $('#featurePicks').replaceChildren(...(deck.length<2?[]:deck.map(g=>{
+   const b=document.createElement('button');b.dataset.pick=g.id;
+   b.setAttribute('aria-label','Show '+g.title);b.title=g.title;
+   b.setAttribute('aria-pressed',String(g.id===currentId));b.onclick=()=>select(g.id);
+   return b;
+  })));
+ }
+ if(cinematic()&&currentId)page?.querySelector('.card[data-id="'+CSS.escape(currentId)+'"]')?.classList.add('featured');
 }
 const cardId=e=>e.target.closest?.('#grid .card:not([disabled])')?.dataset.id;
 document.addEventListener('focusin',e=>{const id=cardId(e);if(id)select(id);});
