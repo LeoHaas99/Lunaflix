@@ -50,12 +50,12 @@ export class ProfilePlayback {
   const start=fromStart?0:this.profiles.startTime(p,item.id,this.reader.cache);
   // Remember ownership before the player can write and before a restart can lose it.
   const prior=p.states[item.id]?.lastPlayed,oldPrompts=p.prompts.filter(e=>e.id===item.id),oldSessions=this.profiles.data.sessions.filter(s=>s.id===item.id);
-  this.profiles.started(p,item,start,raw.positions[item.id]);
+  const playbackRank=this.profiles.started(p,item,start,raw.positions[item.id]);
   try{
    const config=this.settings();
    const overlay=config.playerOverlay===false?null:{title:playbackTitle(item),appearance,tvText};
-   const result=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay);
-   this.onStart();return result;
+   const playerWindow=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay);
+   this.onStart();return {playerWindow,playbackRank};
   }catch(e){
    // Roll back only this launch. Other viewers may have changed their own state meanwhile.
    if(prior)p.states[item.id].lastPlayed=prior;else delete p.states[item.id].lastPlayed;

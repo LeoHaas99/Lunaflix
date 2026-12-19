@@ -1,11 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {episodeGuide} from '../app/episode-guide.mjs';
-import {episodeHeading,episodeRow,episodeScrollTop,episodeTitle,initialSeason} from '../app/public/episodes.js';
+import {episodeHeading,episodeRow,episodeScrollTop,episodeTitle,initialSeason,selectAfterPlayback} from '../app/public/episodes.js';
 
 const file = {kind:'series',id:'ep',groupId:'show',season:2,episode:1,episodeTitle:'Pilot (',relative:'Show/Pilot.mkv',size:640000000};
 const seasons = new Map([['0',[{id:'special'}]],['1',[{id:'old'}]],['2',[file]],['other',[{id:'extra'}]]]);
 const watched = {old:{watched:true}};
+
+test('episode focus waits for this playback and the watched prompt, then advances only once',()=>{
+  const next = {...file,id:'next',episode:2}, files = [next,file];
+  const choices = new Map([['selected','2'],['start','ep'],['episodeScroll',{later:160}]]);
+  const playback = {positions:{ep:{rank:-1,position:1750,duration:1800}}};
+  const advance = () => selectAfterPlayback(files, playback, choices);
+  assert.equal(advance(),undefined,'no launch from details');
+  choices.set('played',{id:'ep',rank:-2});
+  assert.equal(advance(),undefined,'the previous viewing also reached the credits');
+  playback.positions.ep.rank=-2;
+  playback.confirmations=[{id:'ep',key:'confirm'}];
+  assert.equal(advance(),undefined);
+  assert.deepEqual(choices.get('episodeScroll'),{later:160});
+  playback.confirmations=[];
+  assert.equal(advance(),next);
+  assert.equal(choices.get('start'),'next');
+  assert.equal(choices.has('episodeScroll'),false);
+  assert.equal(advance(),undefined,'a later refresh must leave the viewer in control');
+});
+
+test('the next available episode opens its season and respects the All seasons view',()=>{
+  const finale = {...file,id:'finale',season:1,episode:12};
+  for(const selected of ['1','all']){
+    const choices = new Map([['played',{id:'finale',rank:-3}],['selected',selected],['2',false]]);
+    const playback = {positions:{finale:{rank:-3,completed:true}}};
+    assert.equal(selectAfterPlayback([file,finale],playback,choices),file);
+    assert.equal(choices.get('selected'),selected==='all'?'all':'2');
+    assert.equal(choices.get('2'),true);
+    assert.equal(choices.get('start'),'ep');
+  }
+});
+
+test('the last episode stays selected even if the season is now complete',()=>{
+  const last = {...file,id:'last',episode:2};
+  const choices = new Map([['played',{id:'last',rank:-4}],['selected','all'],['2',false]]);
+  const playback = {positions:{last:{rank:-4,position:1790,duration:1800}}};
+  assert.equal(selectAfterPlayback([last,file],playback,choices),last);
+  assert.equal(choices.get('2'),true);
+  assert.equal(choices.get('start'),'last');
+});
+
+test('an early exit leaves the open list in place',()=>{
+  const next = {...file,id:'last',episode:2};
+  const id = file.id;
+  for(const position of [0,710]){
+    const choices = new Map([['played',{id,rank:-4}],['start',id],['episodeScroll',{earlier:64}]]);
+    const playback = {positions:{[id]:{rank:-4,position,duration:1800}}};
+    assert.equal(selectAfterPlayback([file,next],playback,choices),undefined);
+    assert.equal(choices.has('played'),false);
+    assert.equal(choices.get('start'),id);
+    assert.deepEqual(choices.get('episodeScroll'),{earlier:64});
+  }
+});
 
 test('the season picker follows playback and retains an explicit season across redraws',()=>{
   assert.equal(initialSeason(seasons, null, watched), '2');

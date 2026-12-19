@@ -71,7 +71,8 @@ test('opting out of the overlay keeps native fullscreen playback and resume',asy
  const x=fixture();x.point('f',370);await x.service.ready();
  x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay:false});
  x.service.launch=async(...args)=>args;
- assert.deepEqual(await x.service.start(x.first,items[0],{launcher:'tv'}),['MPC',items[0].path,true,370,'tv',null]);
+ const {playerWindow}=await x.service.start(x.first,items[0],{launcher:'tv'});
+ assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null]);
 });
 test('reset only the chosen viewer; reset native history only when its saved value belongs to that viewer',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',1200);await x.close();
@@ -85,8 +86,9 @@ test('unchanged native position from a different viewer is never copied on close
  assert.equal(x.profiles.data.sessions.length,0);assert.equal(x.other.states.ep?.lastPlayed,undefined);
 });
 test('episode completion, next up, prompts and whole-show watched flags belong only to the viewer who played',async()=>{
- const x=fixture();await x.service.ready();await x.service.start(x.other,items[1]);x.point('ep',1720);await x.close();
+ const x=fixture();await x.service.ready();const {playbackRank}=await x.service.start(x.other,items[1]);x.point('ep',1720);await x.close();
  const show={kind:'series',files:items.slice(1,3)},other=x.profiles.view(x.other,x.reader.cache),first=x.profiles.view(x.first,x.reader.cache);
+ assert.equal(other.positions.ep.rank,playbackRank);
  assert.equal(other.confirmations.length,1);assert.equal(first.confirmations.length,0);assert.equal(continueFor(show,other.positions).file.id,'next');assert.equal(continueFor(show,first.positions),undefined);
  assert.throws(()=>x.profiles.acknowledge(x.first,other.confirmations[0].key,true,items),/no longer/);
  x.profiles.acknowledge(x.other,other.confirmations[0].key,true,items);assert.equal(x.other.states.ep.watched,true);assert.equal(x.first.states.ep,undefined);

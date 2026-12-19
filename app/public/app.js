@@ -3,8 +3,8 @@ import {viewerHeaders,viewerLibrary,resolveViewer,showViewer,connectViewers} fro
 import {paintCollections,connectCollectionsEditor,folderCard,savedCard,bindShelfArtwork,enterShelf} from './collections.js';
 import {connectDirectorChoices,groupLibrary,directorCounts} from './director-links.js';
 import {connectSeriesDetailSeasons} from './series-detail-seasons.js';
-import {connectEpisodes,episodeHeading,episodeRow} from './episodes.js';
-import {localAirDate,seasonName,seasonBadge,seasonShows,seasonPlayback,ownedSeasonIndex,seasonTypeAllowed,collectionSeasonCards,createSeasonLoader} from './collection-seasons.js';
+import {connectEpisodes,episodeHeading,episodeRow,selectAfterPlayback} from './episodes.js';
+import {localAirDate,seasonName,seasonBadge,seasonId,seasonShows,seasonPlayback,ownedSeasonIndex,seasonTypeAllowed,collectionSeasonCards,createSeasonLoader} from './collection-seasons.js';
 import {connectBrowse,renderBanners,bannerPage,refreshPreviewDirectors} from './browse.js';
 import {browseView} from './browse-defaults.js';
 import {favoriteCatalog,favoriteContents,favoriteSections,connectFavorites} from './favorites.js';
@@ -442,7 +442,8 @@ function letterboxdLink(g){
  const url=direct?'https://letterboxd.com/tmdb/'+art.tmdbId:'https://letterboxd.com/search/films/'+encodeURIComponent(g.title+' '+g.year)+'/';
  return `<a class="secondary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${direct?'View on Letterboxd':'Search Letterboxd'} &#8599;</a>`;
 }
-const seasonChoices=new Map(),pendingSeasonMarks=new Set();
+let seasonChoices=new Map();
+const pendingSeasonMarks=new Set();
 const updateEpisodes=connectEpisodes($('#details'),post);
 const seasonRequestKey=(profile,group,key)=>JSON.stringify([profile,group,key]);
 function movieVersionHeading(id, label) {
@@ -665,7 +666,13 @@ function detail(id,wholeShow=false){
  if (same && content.querySelector('.version-name input:not([hidden])')) return;
  const active=document.activeElement,restore=keepFocus(content),focusKey=same&&content.contains(active)?active.closest('.season-block')?.dataset.season:null;
  const menuKey=same?activeSeasonMenu()?.closest('.season-block')?.dataset.season:null;
- if(!same||wholeShow||card&&card.id!==detailSeason?.id){seasonChoices.clear();detailSeason=wholeShow?null:card||null;}
+ if(!same||wholeShow||card&&card.id!==detailSeason?.id){seasonChoices=new Map();detailSeason=wholeShow?null:card||null;}
+ const episode=selectAfterPlayback(g.files,library.playback,seasonChoices);
+ if(episode&&detailSeason&&episode.season!==detailSeason.season){
+  // A collection can show separate season cards. Fall back to the full show
+  // when the next season is outside the current collection filters.
+  detailSeason=seasonCards.get(seasonId(id,episode.season))||null;
+ }
  const selection=detailSeason,files=selection?g.files.filter(f=>(f.season??'other')===selection.season):g.files;
  if(!files.length&&selection){detail(id,true);return;}
  current=id;const ordered=files.toSorted((a,b)=>(a.season??Infinity)-(b.season??Infinity)||(a.episode??Infinity)-(b.episode??Infinity)||a.path.localeCompare(b.path));
@@ -684,10 +691,17 @@ function detail(id,wholeShow=false){
  if(cinematic()&&!selection)decorateDetails(content,g,library,p,groups,cinemaCard,watched(g));
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
+ if(episode&&cinematic()&&seasonChoices.get('selected')!=='all')dialog.scrollTop=0;
  updateEpisodes(files,library,seasonChoices);
  addDirectorActions(content.querySelector('.detail-copy .eyebrow'),g);
  updateShowSeasons(fullSeries?g:null,library.artwork||{},ownedSeasons);
  if(!wasOpen)return;
+ if(episode){
+  const play=document.getElementById('file-play-'+episode.id);
+  play.focus({preventScroll:true});
+  play.scrollIntoView({block:'nearest',behavior:'instant'});
+  return;
+ }
  if(menuKey!=null)openSeasonMenu(document.getElementById('season-more-'+menuKey),false);
  if(focusKey!=null){
   const toggle=document.getElementById('season-toggle-'+focusKey);
@@ -705,15 +719,18 @@ function detail(id,wholeShow=false){
 let openingPlayer=false;
 async function playFile(button){
  if(openingPlayer)return;
+ const id=button.dataset.playFile??button.dataset.id;
+ const choices=button.closest('#detailContent[data-kind="series"]')?seasonChoices:null;
  openingPlayer=true;
  button.setAttribute('aria-busy','true');
  try{
   const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);
   const res=await post('play',{
-   id:button.dataset.playFile??button.dataset.id,fullscreen:full,fromStart:button.id==='fromStart',
+   id,fullscreen:full,fromStart:button.id==='fromStart',
    tvText:document.documentElement.dataset.screen==='tv'?document.documentElement.dataset.tvText:null,
    launcher:new URL(location.href).searchParams.get('launcher')
   });
+  choices?.set('played',{id,rank:res.playbackRank});
   // MPC-BE has its own window. Leave the launching page in place, including
   // any open title details, so direct plays also return to their original row.
   toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');

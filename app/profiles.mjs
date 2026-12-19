@@ -102,8 +102,10 @@ export class Profiles {
  started(p,item,start,before){
   this.data.sessions=this.data.sessions.filter(s=>s.id!==item.id);
   p.prompts=p.prompts.filter(e=>e.id!==item.id);
-  this.data.sessions.push({id:item.id,path:item.path,profileId:p.id,start,before:before?{position:before.position,historyPath:before.historyPath}:null,rank:this.rank()});
+  const rank=this.rank();
+  this.data.sessions.push({id:item.id,path:item.path,profileId:p.id,start,before:before?{position:before.position,historyPath:before.historyPath}:null,rank});
   p.states[item.id]={...p.states[item.id],lastPlayed:new Date().toISOString()};this.save();
+  return rank;
  }
  settle(snapshot,items,cache){
   if(!snapshot.readable)return false;

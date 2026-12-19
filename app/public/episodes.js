@@ -1,9 +1,32 @@
 import {remaining,timeLabel} from './cinema.js';
 import {seasonName} from './collection-seasons.js';
+import {finished,nextEpisode} from './continue.js';
 
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
 const seasonKey = file => String(file.season ?? 'other');
 const seasonLabel = key => seasonName(key === 'other' ? key : Number(key));
+
+// Only the position saved by this launch can move the open show. Focus may
+// return before MPC-BE writes history, or while the watched prompt is on top.
+export function selectAfterPlayback(files, playback, choices) {
+  const played = choices.get('played');
+  if (!played) return;
+  const position = playback?.positions?.[played.id];
+  if (!position || position.rank !== played.rank || playback.confirmations?.some(p => p.id === played.id)) return;
+  choices.delete('played');
+  if (!finished(position)) return;
+  const file = files.find(f => f.id === played.id);
+  if (!file) return;
+  // Keep the finale selected when the show is over, even if marking it
+  // watched would otherwise fold the entire season.
+  const target = nextEpisode(files, file) ?? file;
+  const key = seasonKey(target);
+  if (choices.get('selected') !== 'all') choices.set('selected', key);
+  choices.set(key, true);
+  choices.set('start', target.id);
+  choices.delete('episodeScroll');
+  return target;
+}
 
 // Prefer the actual resume/next-up file. Without history, start on an unfinished
 // regular season, ahead of specials and unnumbered extras.
@@ -192,6 +215,7 @@ export function connectEpisodes(dialog, post) {
     }
     let release = showSeason();
     if (picker) picker.onchange = () => {
+      choices.delete('played');
       const scrolled = browser.getBoundingClientRect().top < dialog.getBoundingClientRect().top;
       release();
       choices.delete('episodeScroll');
