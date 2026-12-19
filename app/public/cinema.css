@@ -27,6 +27,7 @@ html[data-look=cinema] {
   --space-top:var(--nav-height);
   --left:var(--gut);
   --hero-size:clamp(280px,23.7vw,930px);
+  --feature-cover:clamp(108px,9.5vw,360px);
   --ui:clamp(14px,.86vw,28px);
   --card-type:clamp(14px,.92vw,30px);
   --meta:clamp(12px,.76vw,25px);
@@ -46,6 +47,7 @@ html[data-look=cinema][data-screen=tv] {
   --gap:1.15vw;
   --space-top:1.5vw;
   --hero-size:clamp(245px,29.4vw,1170px);
+  --feature-cover:clamp(126px,12vw,460px);
   --cinema-type:clamp(17px,1.33vw,51px);
   --cinema-title:clamp(34px,3.58vw,132px);
   --cinema-heading:clamp(20px,1.62vw,64px);
@@ -154,6 +156,11 @@ html[data-look=cinema] {
   #empty {font-size:var(--cinema-type);padding:2em 0}
   #notice,#artworkProgress {font-size:var(--ui)}
   #recentShelf {margin-top:1.05vw}
+  /* Leave room for the same focus outline as Movies at both page edges. */
+  :is(#recentShelf,main[data-row=recent]) .continue-viewport {
+    margin-inline:-5px;padding-block:5px;
+  }
+  :is(#recentShelf,main[data-row=recent]) .continue-page {padding-inline:5px}
   .poster-row {display:grid;grid-template-columns:repeat(var(--shelf-page),minmax(0,1fr));gap:var(--gap)}
   .continue-viewport {padding:0 0 1.15vw;overflow:clip}
   .continue-page {align-items:start}
@@ -322,7 +329,7 @@ html[data-look=cinema] {
   }
   .feature-art:after {
     background:linear-gradient(to top,var(--shadow) 5%,transparent 45%),
-      linear-gradient(90deg,var(--shadow) 10%,color-mix(in srgb,var(--shadow) 70%,transparent) 35%,transparent 67%),
+      linear-gradient(90deg,var(--shadow) 10%,color-mix(in srgb,var(--shadow) 70%,transparent) var(--fade-start,35%),transparent var(--fade-end,67%)),
       linear-gradient(to bottom,#0007,transparent 25%);
   }
   .feature-art:has(img:not([hidden])) .feature-orbit {display:none}
@@ -330,6 +337,20 @@ html[data-look=cinema] {
     background:radial-gradient(ellipse at 78% 40%,color-mix(in srgb,var(--highlight) 36%,var(--shadow)),var(--shadow) 70%);
   }
   #featureKicker {display:none}
+  .feature-poster {
+    position:relative;flex:none;width:var(--feature-cover);aspect-ratio:2/3;
+    margin-right:clamp(16px,1.7vw,68px);overflow:hidden;border-radius:var(--action-corner);
+    box-shadow:0 .55vw 1.5vw #0006;
+  }
+  .feature-poster:has(#featurePoster[hidden]) {display:none}
+  .feature-poster img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  @media (width > 680px) {
+    .hero:has(#featurePoster:not([hidden])) .feature-art {
+      --fade-start:52%;--fade-end:76%;
+      img {width:calc(69% - var(--feature-cover))}
+      @media (max-width:1070px) {--fade-start:74%;--fade-end:100%}
+    }
+  }
   .feature-copy {
     width:min(48vw,100%);height:auto;max-height:none;padding:0;gap:0;
     justify-content:center;align-items:start;
@@ -461,6 +482,9 @@ html[data-look=cinema][data-screen=tv] {
   main[data-row=watch] .hero.feature {min-height:max(var(--hero-size),min(32.6vw,100dvh - var(--still-height) - 9vw))}
   .feature-art {bottom:-7vw}
   .feature-copy #featureOverview {width:42vw;-webkit-line-clamp:2}
+  @media (width > 1070px) {
+    .hero:has(#featurePoster:not([hidden])) #featureOverview {width:38vw}
+  }
   .feature-copy h1 {max-width:45vw}
   .feature-actions {margin-top:1.72vw}
   #featurePicks {display:none}
@@ -611,8 +635,8 @@ html[data-look=cinema] {
   .tile-save[aria-pressed=true] .icon {fill:currentColor;color:var(--highlight)}
   .media-cell .tile-save:hover {background:#191c24;color:var(--highlight)}
   .media-cell .tile-save:focus-visible {outline:2px solid white}
-  #grid .catalogue-tile,#grid .missing-title {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
-  #grid .catalogue-tile .poster,#grid .missing-title .poster {border:none;border-radius:var(--round);box-shadow:none;aspect-ratio:2/3}
+  :is(#grid,#recentGrid) :is(.catalogue-tile,.missing-title) {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
+  :is(#grid,#recentGrid) :is(.catalogue-tile,.missing-title) .poster {border:none;border-radius:var(--round);box-shadow:none;aspect-ratio:2/3}
   #grid .missing-title :is(h3,p) {display:none}
   #grid .missing-title .availability {inset:.62em auto auto .62em;font-size:var(--meta)}
   .card .poster :is(.watched-eye,.tick) {
@@ -624,10 +648,10 @@ html[data-look=cinema] {
   .card:is(:hover,:focus-visible) .poster :is(.watched-eye,.tick) {opacity:.94;background:#090d15ad}
   .catalogue-tile .poster img,.scene-card .shelf-frame img {transition:transform .27s ease}
   .catalogue-tile:is(:hover,:focus-visible) .poster img,.scene-card:is(:hover,:focus-visible) img {transform:scale(1.04)}
-  #catalogueScroll :is(.card,.scene-card):focus {outline:none}
-  #catalogueScroll :is(.card,.scene-card):focus-visible,
-  &[data-remote=on] #catalogueScroll :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
-  #catalogueScroll .card:focus-visible .poster,&[data-remote=on] #catalogueScroll .card:focus .poster,
+  :is(#catalogueScroll,#recentShelf) :is(.card,.scene-card):focus {outline:none}
+  :is(#catalogueScroll,#recentShelf) :is(.card,.scene-card):focus-visible,
+  &[data-remote=on] :is(#catalogueScroll,#recentShelf) :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
+  :is(#catalogueScroll,#recentShelf) .card:focus-visible .poster,&[data-remote=on] :is(#catalogueScroll,#recentShelf) .card:focus .poster,
   #catalogueScroll .scene-card:focus-visible,&[data-remote=on] #catalogueScroll .scene-card:focus {
     outline:2px solid var(--focus-color);outline-offset:2px;box-shadow:none;border:none;
   }
@@ -683,7 +707,7 @@ html[data-look=cinema] {
     --motion:360ms cubic-bezier(.2,.73,.23,1);
     translate:calc(var(--slide) * (100% + var(--gap)));
   }
-  #grid [data-preview-shift] .poster {border-radius:var(--round) 0 0 var(--round)}
+  :is(#grid,#recentGrid) [data-preview-shift] .poster {border-radius:var(--round) 0 0 var(--round)}
   .preview-strip {
     position:absolute;top:0;left:100%;width:var(--reach);height:100%;overflow:hidden;
     border-radius:0 var(--round) var(--round) 0;isolation:isolate;container-type:inline-size;
@@ -715,8 +739,8 @@ html[data-look=cinema] {
   .preview-copy :empty {display:none}
   &[data-screen=tv] .preview-copy {font-size:max(14px,4.42cqw)}
   &[data-screen=tv][data-tv-text=extra] .preview-copy {font-size:max(16px,4.85cqw)}
-  #catalogueScroll .preview-open:is(:focus-visible,:has(.card:focus-visible)),
-  &[data-remote=on] #catalogueScroll .preview-open:is(:focus,:has(.card:focus)) {
+  :is(#catalogueScroll,#recentShelf) .preview-open:is(:focus-visible,:has(.card:focus-visible)),
+  &[data-remote=on] :is(#catalogueScroll,#recentShelf) .preview-open:is(:focus,:has(.card:focus)) {
     & .poster {outline:none}
     &::after {
       content:"";position:absolute;inset:0 calc(-1 * var(--reach)) 0 0;pointer-events:none;
@@ -950,6 +974,7 @@ html[data-look=cinema] {
   html[data-look=cinema][data-screen] {
     --cols:3;--posters:3;--shelf-page:2;--scenes:2;--resume-page:2;
     --nav-height:94px;--cinema-title:7vw;
+    .feature-poster {display:none}
     .topbar #libraryNav {order:10;flex-basis:100%;justify-content:space-around}
     .topbar {flex-wrap:wrap;gap:.3em!important}
     #catalogueToolbar .filters {flex-basis:100%;margin:0}

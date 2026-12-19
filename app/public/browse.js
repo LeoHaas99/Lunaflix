@@ -6,7 +6,7 @@ const directorNames=g=>(g?.directors||[]).join(' · ');
 // Attach the preview to its button so the whole expanded area opens the same
 // title. Keeping the grid children unchanged also preserves TV row navigation.
 function connectPreview(){
- const grid=$('#grid'),viewport=$('#catalogueScroll'),enabled=$('#previewOnPause');
+ const surface=$('.library'),viewport=$('#catalogueScroll'),enabled=$('#previewOnPause');
  const key='lunaflix.cinema.preview';
  try{enabled.checked=localStorage.getItem(key)!=='off';}catch{}
  let timer,active;
@@ -25,10 +25,11 @@ function connectPreview(){
   });
  }
  function reveal(tile){
-  const group=titles.get(tile.dataset.id);
-  if(!group||!tile.isConnected||!cinematic()||document.querySelector('dialog[open]')||!$('#cardMenu')?.hidden)return;
+  // Recent posters can be outside the list driving the Home banner.
+  const group=titles.get(tile.dataset.id)??home?.groups.find(g=>g.id===tile.dataset.id);
+  if(!group||!tile.isConnected||tile.closest('[inert],[hidden]')||!cinematic()||document.querySelector('dialog[open]')||!$('#cardMenu')?.hidden)return;
   const cell=cellOf(tile),row=cell.parentElement;
-  const rect=cell.getBoundingClientRect(),bounds=viewport.getBoundingClientRect();
+  const rect=cell.getBoundingClientRect(),bounds=(tile.closest('.continue-viewport')||viewport).getBoundingClientRect();
   if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)return;
   const shift=previewShift(row.getBoundingClientRect(),rect,parseFloat(getComputedStyle(row).columnGap));
   if(shift==null)return;
@@ -62,29 +63,29 @@ function connectPreview(){
   timer=setTimeout(()=>reveal(tile),focused?600:450);
  }
  enabled.onchange=()=>{hide();try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}};
- grid.addEventListener('pointerover',e=>{
+ surface.addEventListener('pointerover',e=>{
   if(e.pointerType==='touch'||document.documentElement.dataset.remote==='on')return;
   const cell=e.target.closest('.media-cell,.missing-title');
   if(cell&&!cell.contains(e.relatedTarget))schedule(tileIn(cell),false);
  });
  // A real mouse move hands control back after TV navigation. A stationary
  // cursor over a row moving underneath it should not change the selection.
- grid.addEventListener('pointermove',e=>{
+ surface.addEventListener('pointermove',e=>{
   if(e.pointerType==='mouse'&&document.documentElement.dataset.remote==='on')
    schedule(tileIn(e.target.closest('.media-cell,.missing-title')),false);
  });
- grid.addEventListener('pointerout',e=>{
+ surface.addEventListener('pointerout',e=>{
   if(e.pointerType==='touch'||document.documentElement.dataset.remote==='on')return;
   const cell=e.target.closest('.media-cell,.missing-title');
   if(cell&&!cell.contains(e.relatedTarget))hide();
  });
- grid.addEventListener('focusin',e=>schedule(e.target.closest('.card'),true));
- grid.addEventListener('focusout',e=>{
+ surface.addEventListener('focusin',e=>schedule(e.target.closest('.card'),true));
+ surface.addEventListener('focusout',e=>{
   if(!active?.cell.contains(e.relatedTarget))hide();
  });
  // Arrow navigation can scroll the grid just after focus moves to a new row.
  viewport.addEventListener('scroll',()=>{
-  if(document.documentElement.dataset.remote==='on')schedule(grid.querySelector('.card:focus'),true);
+  if(document.documentElement.dataset.remote==='on')schedule(surface.querySelector('.card:focus'),true);
   else hide();
  },{passive:true});
  window.addEventListener('keydown',hide,true);
@@ -271,6 +272,7 @@ function featureImage(img,src){
 function paintFeature(film,groups,library,progressFor,detail){
  const art=library.artwork?.[film?.id]||{},p=film&&progressFor(film),btn=$('#featureOpen'),img=$('#featureImage');
  featureImage(img,art.backdrop);
+ featureImage($('#featurePoster'),cinematic()&&art.poster);
  $('#featureKicker').textContent=p?(p.nextUp?'Up next in your series':'In progress'):'From your library';
  const title=film?.title||'Your library';
  $('#featureTitle').textContent=title;$('#featureTitle').title=title;
@@ -310,11 +312,11 @@ export function refreshPreviewDirectors(id){
 }
 function select(id,force=false){
  const g=titles.get(id);
- if(!g||(!force&&id===currentId))return;
+ if(!g||(!force&&(id===currentId||home?.row==='recent')))return;
  currentId=g.id;picked.set(section,g.id);
  if(section==='home'){
   paintFeature(g,home.groups,catalogue,home.progressFor,home.detail);
-  if(cinematic()){
+  if(cinematic()&&home.row!=='recent'){
    for(const dot of $('#featurePicks').children)dot.setAttribute('aria-pressed',String(dot.dataset.pick===id));
    $('#grid .featured')?.classList.remove('featured');
    $('#grid .card[data-id="'+CSS.escape(id)+'"]')?.classList.add('featured');
@@ -327,7 +329,7 @@ export function renderBanners(view,list,groups,library,progressFor,detail,showTi
  section=view;catalogue=library;currentId='';titles=new Map(list.map(g=>[g.id,g]));
  $('#browsePreview').hidden=cinematic()||view==='home'||!showTitles||!list.length;
  if(view==='home'){
-  home={groups,progressFor,detail};
+  home={groups,progressFor,detail,row};
   $('#featurePicks').replaceChildren();
   if(cinematic()&&document.documentElement.dataset.screen==='desktop'&&row==='watch'){
    // Keep the feature useful on a new profile with no resume points yet.
@@ -345,7 +347,7 @@ export function renderBanners(view,list,groups,library,progressFor,detail,showTi
  select(titles.has(picked.get(view))?picked.get(view):list[0].id,true);
 }
 export function bannerPage(page){
- if(section!=='home')return;
+ if(section!=='home'||home.row==='recent')return;
  const ids=page?[...page.querySelectorAll('.card')].map(el=>el.dataset.id):[];
  if(!ids.includes(currentId)&&ids.length&&!home?.extras?.has(currentId))select(ids[0]);
  if(home?.picks){

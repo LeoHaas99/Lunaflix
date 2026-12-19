@@ -9,7 +9,7 @@ const tv = () => root.dataset.screen === 'tv';
 const visible = el => !!el && !!el.getClientRects().length && !el.closest('[inert],[hidden]') && !el.disabled && (!el.closest('details:not([open])') || el.matches('summary'));
 const all = el => [...el.querySelectorAll(controls)].filter(visible);
 const activeNav = () => (cinema()?$('#navDirectors.active'):$('.rail #favoriteList [aria-current=page]'))||$('nav [data-view].active');
-const cards = () => [...document.querySelectorAll('#grid .card,#grid .folder-card')].filter(visible);
+const cards = (grid=$('#grid')) => [...grid.querySelectorAll('.card,.folder-card')].filter(visible);
 let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
 let editor=null, nativeSelect=null, lastKey=0;
 let railReturn=null, lastHeader=null, verticalFrom=null, verticalColumn=0;
@@ -217,18 +217,19 @@ function cinemaHome(el,key){
  const kind=$('#continueKind [aria-pressed=true]');
  if(row){
   if(horizontal){
-   const next=left?el.previousElementSibling:el.nextElementSibling;
-   if(next)return focus(next);
+   const cell=el.closest('.media-cell')||el;
+   const next=left?cell.previousElementSibling:cell.nextElementSibling;
+   if(next)return focus(tileOf(next));
    const change=$(recent?(left?'#recentPrev':'#recentNext'):(left?'#continuePrev':'#continueNext'));
    if(visible(change)){
     change.click();
-    const list=recent?all(row):cards();
+    const list=cards(row);
     focus(left?list.at(-1):list[0],false);
    }else if(left)enterRail(el);
   }else if(up){
    if(recent)focus(nearest(el,cards(),key)||selected||kind);
    else focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
-  }else if(!recent)focus(nearest(el,all($('#recentGrid')),key));
+  }else if(!recent)focus(nearest(el,cards($('#recentGrid')),key));
   return true;
  }
  if(!line)return false;
