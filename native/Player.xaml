@@ -178,6 +178,12 @@
             <Ellipse Canvas.Left="12.5" Canvas.Top="12.5" Width="11" Height="11" Stroke="White" StrokeThickness="2.6"/>
           </Canvas>
         </Button>
+        <Button x:Name="BlackScreen" Tag="Black screen">
+          <Canvas Width="36" Height="36">
+            <Rectangle Canvas.Left="2" Canvas.Top="4" Width="32" Height="23" RadiusX="3" RadiusY="3" Stroke="White" StrokeThickness="2.6"/>
+            <Path Data="M12,32 H24 M18,27 V32 M18,9.5 A6.3,6.3 0 1 0 24,17 A7,7 0 0 1 18,9.5 Z"/>
+          </Canvas>
+        </Button>
       </StackPanel>
     </Grid>
   </Grid>

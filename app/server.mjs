@@ -227,6 +227,12 @@ const server=http.createServer(async(req,res)=>{
     try{defaults=updateBrowseDefaults(get(key,null),arg);}catch(e){return json(res,400,{error:e.message});}
     put(key,defaults);return json(res,200,readBrowseDefaults(defaults));
    }
+   if(url.pathname==='/api/black-screen'){
+    const helper=spawn(path.join(base,'Lunaflix-AirRemote.exe'),['--black-screen'],{windowsHide:true,stdio:'ignore'});
+    await new Promise((resolve,reject)=>{helper.once('spawn',resolve);helper.once('error',reject);});
+    helper.unref();
+    return json(res,200,{ok:true});
+   }
    if(url.pathname==='/api/player-overlay'){
     if(typeof arg?.enabled!=='boolean')return json(res,400,{error:'Choose whether to use Lunaflix controls.'});
     put('playerOverlay',arg.enabled);playerOverlay=arg.enabled;

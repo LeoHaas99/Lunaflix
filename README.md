@@ -14,13 +14,15 @@ Hover over the timeline to see a frame and timestamp without interrupting playba
 
 The paw pointer follows your accent in the library and fullscreen controls. Aim with the arrow tip or the raised toe over a button. On the timeline, the vertical mark shows the exact position, and a double arrow appears while dragging. Text fields keep the standard caret. Windows and standalone MPC-BE keep their own cursors.
 
+**Black screen.** Tap the AIR-300 microphone button while the Lunaflix library or player is in front. You can also choose **Black screen** near the bottom of the sidebar or the moon icon beside the player settings. With the LG remote through Moonlight, use the arrows and OK. During playback press Down, then Right four times, then OK. The screen goes black while playback and audio continue. Press a button on the remote, keyboard, mouse or controller to return. Moving the mouse leaves the screen black.
+
 **Playback remote.** Use the AIR-300 with its cursor off, or an LG remote through Moonlight with directional input. Keyboard arrows and Enter work too, as do a gamepad's D-pad and A button.
 
 | Button | During fullscreen playback |
 | --- | --- |
 | OK | Pause or resume. When a control is highlighted, use that control instead. |
 | Up | Select Back to Lunaflix. Press OK to close the video. |
-| Down | Select Play/Pause. Press Right to move through Back 10 seconds, Forward 10 seconds and Settings. |
+| Down | Select Play/Pause. Press Right to move through Back 10 seconds, Forward 10 seconds, Settings and Black screen. |
 | Up from the bottom row | Select the timeline. Tap Left or Right to jump 10 seconds immediately. Hold either direction to repeat in increasingly large steps, up to 60 seconds per jump. Release to stop. |
 | On the timeline | OK pauses or resumes. Down returns to Play/Pause. Up selects Back to Lunaflix. |
 | Settings | Left and Right switch between Audio and Subtitles. Up and Down select a track, and OK applies it. Below the lists, select MPC-BE settings for advanced options. |

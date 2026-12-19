@@ -103,6 +103,7 @@ foreach ($pair in @(@('Launcher.cs','Lunaflix.exe'),@('TV-Return.cs','Lunaflix-T
   $cs = Join-Path (Join-Path $PSScriptRoot 'native') $pair[0]
   $out = Join-Path $InstallDir $pair[1]
   if ($out -eq $receiver) {
+    $cs = @($cs,(Join-Path $PSScriptRoot 'native\BlackScreen.cs'),'/reference:System.Drawing.dll')
     foreach ($listener in (Get-Process -Name Lunaflix-AirRemote -ErrorAction SilentlyContinue)) {
       if ($listener.Path -eq $receiver -and $listener.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId) {
         Stop-Process -InputObject $listener

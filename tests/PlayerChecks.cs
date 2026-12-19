@@ -9,6 +9,37 @@ using System.Windows.Threading;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    static void CheckBlackScreen(){
+        Check(AirRemote.Microphone(new byte[]{2,0xcf,0}),"AIR-300 microphone report");
+        Check(!AirRemote.Microphone(new byte[]{2,0,0}) && !AirRemote.Microphone(new byte[]{3,1,0}) &&
+              !AirRemote.Microphone(new byte[]{2,0xe9,0}),"ignore release, power and volume as activation");
+        using(var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset))
+        using(var screen=new BlackScreen(IntPtr.Zero,signal)){
+            Check(screen.BackColor==System.Drawing.Color.Black && screen.TopMost && !screen.ShowInTaskbar &&
+                  screen.FormBorderStyle==System.Windows.Forms.FormBorderStyle.None,"opaque borderless black screen");
+            Check(screen.Bounds==System.Windows.Forms.Screen.FromHandle(IntPtr.Zero).Bounds,"cover the entire display");
+            using(var image=new System.Drawing.Bitmap(screen.Width,screen.Height)){
+                screen.DrawToBitmap(image,screen.ClientRectangle);
+                foreach(int x in new[]{0,image.Width/2,image.Width-1})
+                    foreach(int y in new[]{0,image.Height/2,image.Height-1})
+                        Check(image.GetPixel(x,y).ToArgb()==System.Drawing.Color.Black.ToArgb(),"solid black across the screen");
+            }
+            foreach(int msg in new[]{0x200,0x245,0x101,0x202,0x205,0x208,0x20c}){
+                var m=System.Windows.Forms.Message.Create(screen.Handle,msg,IntPtr.Zero,IntPtr.Zero);
+                screen.PreFilterMessage(ref m);
+                Check(!signal.WaitOne(0),"motion and button releases leave the screen black");
+            }
+            foreach(int msg in new[]{0x100,0x104,0x201,0x204,0x207,0x20b,0x246,0x319}){
+                var m=System.Windows.Forms.Message.Create(screen.Handle,msg,IntPtr.Zero,IntPtr.Zero);
+                Check(screen.PreFilterMessage(ref m)&&signal.WaitOne(0),"consume the wake press "+msg);
+            }
+        }
+        Check(!BlackScreen.WakeMessage(0x100,0x40000000),"ignore held opening key");
+        Check(BlackScreen.NewButtons(0x1000,0x1000)==0 && BlackScreen.NewButtons(0x1000,0)==0,"ignore held and released OK");
+        foreach(int key in new[]{1,2,4,8,0x1000,0x2000,0x4000,0x8000})
+            Check(BlackScreen.NewButtons(0,key)==key,"Moonlight gamepad wakes the screen");
+        Check(BlackScreen.Buttons(0,0,0)==0&&BlackScreen.Buttons(0,255,0)!=0&&BlackScreen.Buttons(0,0,255)!=0,"gamepad triggers");
+    }
     sealed class TestButton : Button {
         public void Press(bool down){IsPressed=down;}
     }
@@ -110,6 +141,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(false,10020,250,110) && !clicks.Up(),"leave other windows and buttons alone");
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
+            CheckBlackScreen();
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
                 session.Apply(0x50000003,@"A \| B|||C:\film.mkv|7300");
                 session.Apply(0x50000002,"1");
@@ -182,6 +214,13 @@ internal static class PlayerChecks {
                 Move(view,RemoteKey.Right,"Rewind");
                 Move(view,RemoteKey.Right,"Forward");
                 Move(view,RemoteKey.Right,"Settings");
+                int blanks=0;
+                view.BlackScreenRequested+=delegate{blanks++;};
+                Move(view,PlayerRemote.Gamepad(8),"BlackScreen");
+                Check(((TextBlock)root.FindName("SettingsHint")).Text=="Black screen","remote action label");
+                view.Navigate(PlayerRemote.Gamepad(0x1000));
+                Check(blanks==1&&toggles==2&&returns==1,"LG OK blacks the screen without pausing or leaving");
+                Move(view,RemoteKey.Left,"Settings");
                 view.Navigate(RemoteKey.OK);
                 Check(view.Interacting && ((StackPanel)root.FindName("SubtitleList")).Children.Count==3,"include Off");
                 Check(((StackPanel)root.FindName("AudioList")).Children.Count==2,"audio choices");

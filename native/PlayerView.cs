@@ -21,7 +21,7 @@ internal sealed class PlayerView {
     double hintX,frameX;
     readonly TextBlock hintText,elapsed;
     readonly Ellipse head,seekFocus;
-    readonly Button toggle,settings,back,advanced;
+    readonly Button toggle,settings,blackScreen,back,advanced;
     readonly Button[] row;
     readonly StackPanel[] columns;
     FrameworkElement selected;
@@ -36,6 +36,7 @@ internal sealed class PlayerView {
     public bool Interacting { get { return panel.Visibility==Visibility.Visible || seek.IsMouseCaptured ||
         (selected==null && seek.IsMouseOver && hint.Visibility==Visibility.Visible); } }
     public event Action Activity;
+    public event Action BlackScreenRequested;
     T Part<T>(string name) where T:FrameworkElement { return (T)Root.FindName(name); }
 
     public PlayerView(MpcSession session,string label,string style=null) {
@@ -56,7 +57,8 @@ internal sealed class PlayerView {
         var rewind=ButtonFor("Rewind",delegate{Skip(-10);});
         var forward=ButtonFor("Forward",delegate{Skip(10);});
         settings=ButtonFor("Settings",ToggleTracks);
-        row=new[]{toggle,rewind,forward,settings};
+        blackScreen=ButtonFor("BlackScreen",delegate{if(BlackScreenRequested!=null)BlackScreenRequested();});
+        row=new[]{toggle,rewind,forward,settings,blackScreen};
         columns=new[]{Part<StackPanel>("AudioList"),Part<StackPanel>("SubtitleList")};
         advanced=Part<Button>("Advanced");
         advanced.Click+=delegate{CloseTracks();player.Post(MpcSession.Options);};
@@ -322,7 +324,9 @@ internal sealed class PlayerView {
         ClearHint();
         seekFocus.Visibility=Visibility.Hidden;
         Part<Border>("BackHint").Visibility=Show(next==back);
-        Part<TextBlock>("SettingsHint").Visibility=Show(next==settings);
+        var hint=Part<TextBlock>("SettingsHint");
+        hint.Visibility=Show(next==settings || next==blackScreen);
+        if(hint.Visibility==Visibility.Visible)hint.Text=(string)((Button)next).Tag;
         if(next==null)return;
         if(next==seek){ShowSeekFocus(CurrentPosition());return;}
         Selector.SetIsSelected(next,true);

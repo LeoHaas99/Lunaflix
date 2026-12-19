@@ -619,6 +619,9 @@ document.addEventListener('click',async e=>{
 for(const id of ['search','collection','missingCovers','missingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','missingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showCollectionTV','collectionTVScope','showHiddenTitles','splitCollectionSeasons','sort'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
 $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='movie'):filtered();const list=pool.filter(g=>!watched(g));const choices=list.length?list:pool;if(choices.length)detail(choices[Math.floor(Math.random()*choices.length)].id);else toast('No titles match your filters.');};
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
+$('#blackScreen').onclick=async()=>{
+ try{await post('black-screen');}catch(error){toast(error.message);}
+};
 $('#closeApp').onclick=()=>{
  window.close();
  setTimeout(()=>{toast('Your browser blocked closing this window. Close this tab manually.');},500);

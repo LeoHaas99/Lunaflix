@@ -6,8 +6,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-// Read only the AIR-300 system-control collection. Windows still applies
-// its own power policy independently of this listener.
+// Only the AIR-300 system and consumer controls. No audio or keyboard capture.
 internal static class AirRemote {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
     static extern SafeFileHandle CreateFile(string path,uint access,FileShare share,IntPtr security,FileMode mode,uint flags,IntPtr template);
@@ -24,14 +23,15 @@ internal static class AirRemote {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder title,int size);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
 
-    static string Receiver(){
+    static string Receiver(bool consumer){
         var hid=new Guid("4d1e55b2-f16f-11cf-88cb-001111000030");
         uint size;
         if(CM_Get_Device_Interface_List_SizeW(out size,ref hid,null,0)!=0)return null;
         var paths=new char[size];
         if(CM_Get_Device_Interface_ListW(ref hid,null,paths,size,0)!=0)return null;
+        string prefix=@"\\?\hid#vid_1915&pid_1025&mi_03&"+(consumer?"col02#":"col03#");
         foreach(string path in new string(paths).Split('\0'))
-            if(path.StartsWith(@"\\?\hid#vid_1915&pid_1025&mi_03&col03#",StringComparison.OrdinalIgnoreCase))return path;
+            if(path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))return path;
         return null;
     }
     static uint Owner(IntPtr window){
@@ -41,6 +41,16 @@ internal static class AirRemote {
     }
     static bool Library(IntPtr window){
         return window!=IntPtr.Zero&&GetProp(window,"Lunaflix.RemoteWindow.1")!=IntPtr.Zero;
+    }
+    static bool Player(IntPtr window){
+        // The overlay can own Enter even if the TV return helper failed to start.
+        if(window==IntPtr.Zero)return false;
+        uint id=Owner(window);
+        EventWaitHandle owner;
+        if(!EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+id,out owner) &&
+           !EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.Player.Enter."+id,out owner))return false;
+        owner.Dispose();
+        return true;
     }
     static bool LibraryOpen(){
         bool found=false;
@@ -85,26 +95,49 @@ internal static class AirRemote {
         if(open||launching.ElapsedMilliseconds>=30000)launching.Reset();
         return standby||open;
     }
-    static void Listen(bool standby){
+    internal static bool Microphone(byte[] report){
+        // AIR-300 consumer control report 2, Voice Command (usage 0x00cf).
+        return report.Length>=3 && report[0]==2 && report[1]==0xcf && report[2]==0;
+    }
+    static void ConsumerPress(byte[] report){
+        if(report[0]!=2 || (report[1]==0 && report[2]==0))return;
+        if(BlackScreen.Wake() || !Microphone(report))return;
+        var target=GetForegroundWindow();
+        if(!Library(target) && !Player(target))return;
+        var screen=new Thread(delegate(){BlackScreen.Run(target);}){IsBackground=true,Name="Lunaflix black screen"};
+        screen.SetApartmentState(ApartmentState.STA);
+        screen.Start();
+    }
+    static void Listen(bool standby,bool consumer){
         var quiet=new Stopwatch();
-        while(KeepListening(standby)){
+        while(consumer||KeepListening(standby)){
             try{
-                string path=Receiver();
+                string path=Receiver(consumer);
                 if(path!=null){
                     // .NET Framework requires an overlapped device handle for async HID reads.
                     using(var device=CreateFile(path,0x80000000,FileShare.ReadWrite,IntPtr.Zero,FileMode.Open,0x40000000,IntPtr.Zero)){
                         if(device.IsInvalid)throw new IOException();
                         using(var stream=new FileStream(device,FileAccess.Read,64,true)){
                             var report=new byte[64];
-                            while(KeepListening(standby)){
+                            while(consumer||KeepListening(standby)){
                                 var read=stream.ReadAsync(report,0,report.Length);
-                                while(!read.Wait(1000))if(!KeepListening(standby))return;
+                                while(!read.Wait(1000))if(!consumer&&!KeepListening(standby))return;
                                 if(read.Result==0)break;
+                                if(read.Result!=3)continue;
+                                if(consumer){
+                                    if(Microphone(report)){
+                                        bool held=quiet.IsRunning&&quiet.ElapsedMilliseconds<350;
+                                        quiet.Restart();
+                                        if(held)continue;
+                                    }
+                                    ConsumerPress(report);
+                                    continue;
+                                }
                                 // Report 3, System Power Down (usage 0x81). Ignore releases.
-                                if(read.Result!=3||report[0]!=3||report[1]!=1||report[2]!=0)continue;
+                                if(report[0]!=3||report[1]!=1||report[2]!=0)continue;
                                 bool repeat=quiet.IsRunning&&quiet.ElapsedMilliseconds<1500;
                                 quiet.Restart();
-                                if(!repeat)Press(standby);
+                                if(!repeat&&!BlackScreen.Wake())Press(standby);
                             }
                         }
                     }
@@ -113,13 +146,22 @@ internal static class AirRemote {
             Thread.Sleep(3000);
         }
     }
-    static int Main(){
+    [STAThread] static int Main(string[] args){
         try{
+            if(args.Length==1){
+                var target=GetForegroundWindow();
+                if((args[0]=="--black-screen" && Library(target)) ||
+                   (args[0]=="--black-screen-player" && Player(target)))BlackScreen.Run(target);
+                return 0;
+            }
             string startup=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
             bool standby=File.Exists(Path.Combine(startup,"Lunaflix AIR-300.lnk"));
             bool first;
             using(var mutex=new Mutex(true,@"Local\Lunaflix.AirRemote",out first)){
-                if(first)Listen(standby);
+                if(first){
+                    new Thread(delegate(){Listen(standby,true);}){IsBackground=true,Name="AIR-300 media buttons"}.Start();
+                    Listen(standby,false);
+                }
             }
             return 0;
         }catch(Exception){return 4;}

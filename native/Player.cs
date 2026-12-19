@@ -70,6 +70,7 @@ internal sealed class Player : IDisposable {
         view=new PlayerView(session,title,style);
         if(previews!=null)view.EnablePreviews(previews);
         view.Activity+=Wake;
+        view.BlackScreenRequested+=ShowBlackScreen;
         window=new Window {
             Title="Lunaflix Player",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
             AllowsTransparency=true,Background=Brushes.Transparent,ShowActivated=false,
@@ -85,6 +86,13 @@ internal sealed class Player : IDisposable {
         GetWindowThreadProcessId(session.Target,out pid);
         onShow=OnPlayerWindowShown;
         showHook=SetWinEventHook(0x8002,0x8002,IntPtr.Zero,onShow,pid,0,0); // EVENT_OBJECT_SHOW
+    }
+    void ShowBlackScreen() {
+        if(!active || GetForegroundWindow()!=session.Target)return;
+        var helper=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Lunaflix-AirRemote.exe");
+        try {
+            using(Process.Start(new ProcessStartInfo(helper,"--black-screen-player"){UseShellExecute=false,CreateNoWindow=true})){}
+        } catch(System.ComponentModel.Win32Exception error){ Debug.WriteLine(error); }
     }
     IntPtr WindowMessage(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
         if(msg==0x21){handled=true;return new IntPtr(3);} // WM_MOUSEACTIVATE / MA_NOACTIVATE
