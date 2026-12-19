@@ -2,12 +2,34 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    sealed class TestButton : Button {
+        public void Press(bool down){IsPressed=down;}
+    }
+    static void CheckPointers(Grid root) {
+        var cursors=new System.Collections.Generic.HashSet<Cursor>();
+        foreach(string state in new[]{"arrow","point","press","seek","drag","unavailable"}){
+            var cursor=root.Resources["paw-"+state] as Cursor;
+            Check(cursor!=null && cursors.Add(cursor),"distinct player pointer for "+state);
+        }
+        Check(root.Cursor==root.Resources["paw-arrow"] && Mouse.OverrideCursor==null,"cursor belongs to overlay only");
+        Check(((Grid)root.FindName("Seek")).Cursor==root.Resources["paw-seek"],"seek marker");
+        foreach(string id in new[]{"Toggle","Back","Advanced"})
+            Check(((Button)root.FindName(id)).Cursor==root.Resources["paw-point"],"clickable pointer on "+id);
+        var probe=new TestButton{Style=((Button)root.FindName("Toggle")).Style};
+        root.Children.Add(probe);
+        probe.Press(true);
+        Check(probe.Cursor==root.Resources["paw-press"],"pressed pointer");
+        probe.Press(false);
+        Check(probe.Cursor==root.Resources["paw-point"],"release restores pointing paw");
+        root.Children.Remove(probe);
+    }
     static void Move(PlayerView view,RemoteKey key,string name){
         view.Navigate(key);
         Check(view.Selected==view.Root.FindName(name),"expected "+name+" after "+key);
@@ -112,6 +134,7 @@ internal static class PlayerChecks {
                 view.Update();
                 var size=new Size(root.Width,root.Height);
                 root.Measure(size);root.Arrange(new Rect(size));
+                CheckPointers(root);
                 var progress=(SolidColorBrush)((Border)root.FindName("Played")).Background;
                 Check(progress.Color==Color.FromRgb(127,165,216),"themed timeline");
                 var panel=(SolidColorBrush)((Border)root.FindName("Panel")).Background;
@@ -163,6 +186,7 @@ internal static class PlayerChecks {
                 Check(view.Interacting && ((StackPanel)root.FindName("SubtitleList")).Children.Count==3,"include Off");
                 Check(((StackPanel)root.FindName("AudioList")).Children.Count==2,"audio choices");
                 Check(view.Selected==((StackPanel)root.FindName("AudioList")).Children[1],"start on active audio");
+                Check(view.Selected.Cursor==root.Resources["paw-point"],"track buttons share the pointing paw");
                 view.Navigate(RemoteKey.Right);
                 Check(view.Selected==((StackPanel)root.FindName("SubtitleList")).Children[0],"active subtitle Off");
                 view.Navigate(RemoteKey.Down);
@@ -176,6 +200,14 @@ internal static class PlayerChecks {
                 Move(view,RemoteKey.Left,"Forward");
                 view.Reset();
                 Check(!view.Interacting && view.Selected==null,"hidden controls forget focus");
+                // Windows passes clicks through fully transparent pixels of a
+                // layered window. Check the actual image after closing tracks.
+                root.UpdateLayout();
+                var snapshot=new RenderTargetBitmap((int)root.Width,(int)root.Height,96,96,PixelFormats.Pbgra32);
+                snapshot.Render(root);
+                byte[] pixel=new byte[4];
+                snapshot.CopyPixels(new Int32Rect((int)root.Width/2,(int)root.Height/2,1,1),pixel,4,0);
+                Check(pixel[3]==1,"picture retains the overlay cursor with the minimum nonzero opacity");
                 session.Apply(0x50000007,"7299");
                 Move(view,RemoteKey.Right,"Seek");
                 At(view,"2:01:40");
@@ -191,6 +223,8 @@ internal static class PlayerChecks {
                 Move(view,RemoteKey.Down,"Toggle");
                 session.Apply(0x50000003,"|||stream|0");
                 view.Update();
+                foreach(string id in new[]{"Rewind","Forward","Seek"})
+                    Check(((FrameworkElement)root.FindName(id)).Cursor==root.Resources["paw-unavailable"],"unavailable pointer on "+id);
                 Move(view,RemoteKey.Right,"Settings");
                 Move(view,RemoteKey.Left,"Toggle");
                 Move(view,RemoteKey.Up,"Back");

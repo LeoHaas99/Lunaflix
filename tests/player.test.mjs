@@ -54,6 +54,7 @@ test('Windows player builds and lays out playback notifications without opening 
  execFileSync(path.join(framework,'csc.exe'),['/nologo','/codepage:65001','/main:PlayerChecks','/out:'+exe,
   '/r:System.Xaml.dll',...refs,'/resource:native\\Player.xaml,Player.xaml','native\\Player.cs','native\\MpcSession.cs',
   'native\\PlayerView.cs','native\\PlayerRemote.cs','native\\PlayerMouse.cs','native\\PlayerPreview.cs',
+  '/resource:app\\public\\pointers.svg,pointers.svg','native\\PlayerCursor.cs',
   'tests\\PlayerChecks.cs'],options);
  const ffmpeg=process.env.PATH.split(path.delimiter).filter(dir=>path.isAbsolute(dir))
   .map(dir=>path.join(dir,'ffmpeg.exe')).find(file=>fs.existsSync(file));

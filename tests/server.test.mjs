@@ -41,6 +41,8 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     }
     await start();
     for(const asset of ['/','/app.js','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    const pointers=await fetch(base+'/pointers.svg');
+    assert.equal(pointers.status,200);assert.equal(pointers.headers.get('content-type'),'image/svg+xml');
     const portrait=await fetch(base+'/jaydy-avatar.png');
     assert.equal(portrait.status,200);assert.equal(portrait.headers.get('content-type'),'image/png');
     const png=Buffer.from(await portrait.arrayBuffer());

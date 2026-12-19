@@ -1,14 +1,21 @@
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      Width="1440" Height="810" TextElement.Foreground="White" TextElement.FontFamily="Segoe UI">
+      Width="1440" Height="810" TextElement.Foreground="White" TextElement.FontFamily="Segoe UI"
+      Cursor="{DynamicResource paw-arrow}" Background="#01000000">
   <Grid.Resources>
     <!-- Both paths are centered on (19,19) in the same 38-unit square.
          Mirror only the arrow so font metrics cannot shift the number. -->
     <PathGeometry x:Key="SkipArrow" Figures="M8.4,1.5 L8.3934,8.3934 15.3,8.4 M8.3934,8.3934 A15,15 0 1 1 4,19"/>
     <PathGeometry x:Key="Ten" Figures="M12,16.2 L15.2,14 V24 M20,17.5 C20,12.8 26,12.8 26,17.5 V20.5 C26,25.2 20,25.2 20,20.5 Z"/>
-    <Style TargetType="Button">
+    <Style x:Key="PlayerButton" TargetType="Button">
       <Setter Property="Focusable" Value="False"/>
-      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Cursor" Value="{DynamicResource paw-point}"/>
+      <Style.Triggers>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Cursor" Value="{DynamicResource paw-press}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="{DynamicResource paw-unavailable}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlayerButton}">
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="Width" Value="64"/>
       <Setter Property="Height" Value="58"/>
@@ -63,9 +70,7 @@
       <Setter Property="HorizontalAlignment" Value="Left"/>
       <Setter Property="Visibility" Value="Hidden"/>
     </Style>
-    <Style x:Key="Track" TargetType="Button">
-      <Setter Property="Focusable" Value="False"/>
-      <Setter Property="Cursor" Value="Hand"/>
+    <Style x:Key="Track" TargetType="Button" BasedOn="{StaticResource PlayerButton}">
       <Setter Property="Foreground" Value="#FFD4D4D8"/>
       <Setter Property="FontSize" Value="{DynamicResource TrackSize}"/>
       <Setter Property="Template">
@@ -90,7 +95,8 @@
     </Style>
   </Grid.Resources>
 
-  <!-- The clear center of the layered window passes video clicks through to MPC. -->
+  <!-- A layered window passes zero-alpha pixels to the app beneath it. The
+       root's minimum alpha keeps the cursor and video clicks here while visible. -->
   <Grid x:Name="TopFade" Height="156" VerticalAlignment="Top">
     <Grid.Background>
       <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -120,7 +126,16 @@
         <GradientStop Color="#EC000000" Offset="1"/>
       </LinearGradientBrush>
     </Grid.Background>
-    <Grid x:Name="Seek" Margin="36,0,36,87" Background="Transparent" VerticalAlignment="Bottom" Height="36" Cursor="Hand">
+    <Grid x:Name="Seek" Margin="36,0,36,87" Background="Transparent" VerticalAlignment="Bottom" Height="36">
+      <Grid.Style>
+        <Style TargetType="Grid">
+          <Setter Property="Cursor" Value="{DynamicResource paw-seek}"/>
+          <Style.Triggers>
+            <Trigger Property="IsMouseCaptured" Value="True"><Setter Property="Cursor" Value="{DynamicResource paw-drag}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="{DynamicResource paw-unavailable}"/></Trigger>
+          </Style.Triggers>
+        </Style>
+      </Grid.Style>
       <Border x:Name="Rail" Height="5" CornerRadius="3" Background="#50FFFFFF"/>
       <Border x:Name="Preview" Height="7" CornerRadius="4" Background="#60FFFFFF" HorizontalAlignment="Left" Width="0"/>
       <Border x:Name="Played" Height="5" CornerRadius="4" Background="{DynamicResource Accent}" HorizontalAlignment="Left" Width="0"/>

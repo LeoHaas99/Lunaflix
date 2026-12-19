@@ -3,9 +3,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Threading;
 
-// The clear part of the overlay passes clicks through to MPC-BE. Leave the
-// first click alone and suppress only the second click on that fullscreen
-// window, including while the overlay is hidden. No MPC settings are changed.
+// Clicks reach MPC-BE while the overlay is hidden or fading. Suppress only
+// the second click on that fullscreen window. No MPC settings are changed.
 internal sealed class PlayerMouse : IDisposable {
     [StructLayout(LayoutKind.Sequential)] struct Point {public int x,y;}
     [StructLayout(LayoutKind.Sequential)] struct MouseEvent {public Point point;public uint data,flags,time;}

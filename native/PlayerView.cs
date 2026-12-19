@@ -88,7 +88,9 @@ internal sealed class PlayerView {
             foreach(var stop in brush.GradientStops)stop.Color=Color.FromArgb(stop.Color.A,tint.R,tint.G,tint.B);
             grid.Background=brush;
         }
-        Root.Resources["Accent"]=new SolidColorBrush(accent);
+        var accentBrush=new SolidColorBrush(accent);
+        Root.Resources["Accent"]=accentBrush;
+        PlayerCursor.Load(Root.Resources,accentBrush);
         Root.Resources["Surface"]=new SolidColorBrush(surface){Opacity=.96};
         Root.Resources["Highlight"]=new SolidColorBrush(accent){Opacity=.19};
         textScale=parts[3]=="extra"?1.25:parts[3]=="large"?1.1:1;
@@ -256,7 +258,6 @@ internal sealed class PlayerView {
     }
     void CloseTracks() {
         panel.Visibility=Visibility.Collapsed;
-        Root.Background=null;
         if(selected!=null)Select(settings);
     }
     void ToggleTracks() {
@@ -266,8 +267,6 @@ internal sealed class PlayerView {
         FillTracks(true,player.Sound);
         FillTracks(false,player.Captions);
         panel.Visibility=Visibility.Visible;
-        // While the menu is open a click on the picture should only dismiss it.
-        Root.Background=new SolidColorBrush(Color.FromArgb(1,0,0,0));
         if(selected!=null)SelectColumn(0);
     }
     void FillTracks(bool audio,MpcSession.Tracks tracks) {

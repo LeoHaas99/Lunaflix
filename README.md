@@ -10,6 +10,8 @@ Hover over the timeline to see a frame and timestamp without interrupting playba
 
 **Appearance.** Each video picks up your saved library theme, including custom colors. The timeline, focus underline and track selection use your accent. Dark accents brighten for visibility, and light backgrounds become tinted shadows behind the controls. TV layout uses the TV text size from Settings.
 
+The paw pointer follows your accent in the library and fullscreen controls. Aim with the arrow tip or the raised toe over a button. On the timeline, the vertical mark shows the exact position, and a double arrow appears while dragging. Text fields keep the standard caret. Windows and standalone MPC-BE keep their own cursors.
+
 **Playback remote.** Use the AIR-300 with its cursor off, or an LG remote through Moonlight with directional input. Keyboard arrows and Enter work too, as do a gamepad's D-pad and A button.
 
 | Button | During fullscreen playback |

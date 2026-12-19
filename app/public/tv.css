@@ -96,7 +96,7 @@ main>.topbar{display:flex;flex-wrap:nowrap;align-items:center;height:auto;min-he
 .tool-list :is(button,a):hover,.tool-list :is(button,a):focus-visible{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .detail-copy .actions{align-items:center;gap:.5em;margin:.8em 0}.detail-copy .muted,.file-row small,.season-title,.display-settings p{font-size:var(--meta)}
 .file-row small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.file-row strong{font-size:var(--ui)}
-.title-options{margin:.8em 0;font-size:var(--ui)}.title-options summary{cursor:pointer;list-style-position:inside;color:var(--muted);width:fit-content;padding:.35em .15em}.title-options[open] summary{color:var(--text)}.title-options>div{display:flex;flex-wrap:wrap;gap:7px;margin:.45em 0}
+.title-options{margin:.8em 0;font-size:var(--ui)}.title-options summary{list-style-position:inside;color:var(--muted);width:fit-content;padding:.35em .15em}.title-options[open] summary{color:var(--text)}.title-options>div{display:flex;flex-wrap:wrap;gap:7px;margin:.45em 0}
 .display-settings{padding:0 0 18px;border-bottom:1px solid var(--line)}.display-settings [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 html[data-screen=tv] dialog:not(.profiles-screen){max-width:min(72em,88vw);width:min(56em,86vw);font-size:var(--ui)}
 html[data-screen=tv] dialog.panel-dialog{width:min(23em,90vw)}html[data-screen=tv] #details{width:min(55em,91vw)}
@@ -243,7 +243,7 @@ main:not([data-section=home]) .topbar .crumb{display:flex;flex:0 1 auto;white-sp
 .season-menu.opens-up{top:auto;bottom:calc(100% + 4px)}
 .season-menu .season-mark{display:block;width:100%;min-height:2.65em;padding:.45em .8em;border:0;border-radius:5px;text-align:start;background:transparent;color:inherit;font:500 var(--ui)/1.25 "Segoe UI",sans-serif}
 .season-menu .season-mark:hover,.season-menu .season-mark:focus-visible{background:color-mix(in srgb,var(--accent) 14%,var(--panel));color:var(--panel-text,var(--text))}
-.season-actions [aria-disabled=true]{opacity:.65;cursor:progress}
+.season-actions [aria-disabled=true]{opacity:.65}
 
 .season-heading{margin:0;font:inherit}
 .season-toggle{display:flex;width:100%;align-items:center;gap:.65em;min-height:2.8em;padding:.55em .75em;text-align:left;background:color-mix(in srgb,var(--text) 4%,transparent);color:var(--panel-text,var(--text));border:1px solid var(--line);border-radius:7px;font:600 var(--ui)/1.3 "Segoe UI",sans-serif}
@@ -271,7 +271,7 @@ html[data-screen=tv] #directorDialog{width:min(44em,91vw)}
 .director-film{flex:1 1 12em;min-width:0;font-size:var(--ui);overflow-wrap:anywhere}.director-film span{margin-inline-start:.5em}
 .director-actions{display:flex;align-items:center;gap:.3em}.director-actions button{padding:.45em .7em;font-size:var(--ui)}
 .director-skip{color:var(--muted);border-radius:5px}.director-skip:hover{color:var(--text);background:color-mix(in srgb,var(--text) 6%,transparent)}
-.director-outcome{text-align:end}.director-actions button:disabled{opacity:.5;cursor:default}
+.director-outcome{text-align:end}.director-actions button:disabled{opacity:.5}
 .director-film small{display:block;color:var(--muted);font-size:var(--meta);margin-top:.25em}
 #directorChoices{width:min(33rem,92vw);color:var(--panel-text,var(--text))}
 html[data-screen=tv] #directorChoices{width:min(31em,91vw)}
@@ -284,7 +284,7 @@ html[data-screen=tv] #directorChoices{width:min(31em,91vw)}
 #directorChoiceForm{display:block}#directorChoiceForm fieldset{min-width:0;border:none;margin:0;padding:0}
 #directorChoiceLegend{font-weight:600;margin:0 0 .45em;padding:0}
 #directorChoiceRows{display:grid;gap:.4em}
-#directorChoiceRows .director-link-row{display:flex;align-items:center;gap:.7em;margin:0;border:1px solid var(--line);border-radius:7px;padding:.75em 1em;cursor:pointer;font-size:var(--ui)}
+#directorChoiceRows .director-link-row{display:flex;align-items:center;gap:.7em;margin:0;border:1px solid var(--line);border-radius:7px;padding:.75em 1em;font-size:var(--ui)}
 .director-link-row:has(input:checked){background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
 .director-link-row:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 #directorChoiceRows input{width:1.1em;height:1.1em;margin:0;accent-color:var(--accent);flex:none}
@@ -411,7 +411,7 @@ main[data-section=collections] .grid.folder-grid{--tile-min:max(246px,calc(var(-
 .member-tools{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:1em}
 .member-tools label{min-width:0}
 #collectionMembers{padding:.2em .55em;max-height:min(34dvh,23em);overscroll-behavior:contain}
-#collectionMembers .member-row{gap:.8em;padding:.48em .32em;cursor:pointer}
+#collectionMembers .member-row{gap:.8em;padding:.48em .32em}
 .member-row+.member-row{border-top:1px solid var(--line)}
 .member-row input{flex:0 0 auto;margin:0}
 .member-row span{min-width:0;overflow-wrap:anywhere}
@@ -440,10 +440,10 @@ main[data-section=collections] .grid.folder-grid{--tile-min:max(246px,calc(var(-
 .file-row .version-name {display:flex;align-items:center;gap:.2em;margin:0;min-width:0}
 .version-name strong {min-width:0;overflow-wrap:anywhere}
 .version-name input {box-sizing:border-box;min-width:0;width:clamp(12rem,37ch,100%);max-width:calc(100% - 2em);padding:.18em .4em;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text);font:inherit}
-.file-row .version-action {display:inline-grid;place-items:center;flex:none;width:1.6em;height:1.6em;min-width:24px;min-height:24px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
+.file-row .version-action {display:inline-grid;place-items:center;flex:none;width:1.6em;height:1.6em;min-width:24px;min-height:24px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted)}
 .version-action .icon {width:.85em;height:.85em;stroke-width:1.8}
 .version-action:is(:hover,:focus-visible),.version-name:has(input:not([hidden])) .version-action {color:var(--accent)}
-.version-action[aria-disabled=true] {opacity:.55;cursor:wait}
+.version-action[aria-disabled=true] {opacity:.55}
 .profile-editor .editor-actions{flex-wrap:wrap}
 #viewerDelete{margin-left:auto;color:#ff9b95}
 #viewerConfirm{background:#ae2929;color:white}

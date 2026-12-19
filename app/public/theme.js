@@ -40,7 +40,29 @@ export function playbackColors(theme){
  const hex=color=>'#'+color.map(c=>Math.round(c).toString(16).padStart(2,'0')).join('');
  return {bg:hex(shade(rgb(bg),32)),panel:hex(shade(rgb(panel),56)),accent:hex(highlight)};
 }
-function apply(theme){
+// Keep the accent in the cursor image itself. CSS variables from the page
+// don't cross into SVG images, including the ones used by cursor URLs.
+function createPointers(){
+ let sheet,accent;
+ const fallback={arrow:'default',point:'pointer',press:'pointer',busy:'progress',unavailable:'not-allowed'};
+ function paint(){
+  if(!sheet||!accent)return;
+  const image=sheet.cloneNode(false);
+  image.setAttribute('color',accent);
+  for(const symbol of sheet.querySelectorAll('symbol')){
+   if(!fallback[symbol.id])continue;
+   image.replaceChildren(...symbol.cloneNode(true).childNodes);
+   const url='url("data:image/svg+xml,'+encodeURIComponent(image.outerHTML)+'")';
+   document.documentElement.style.setProperty('--paw-'+symbol.id,url+' '+symbol.dataset.tip+', '+fallback[symbol.id]);
+  }
+ }
+ fetch('/pointers.svg').then(response=>response.text()).then(text=>{
+  sheet=new DOMParser().parseFromString(text,'image/svg+xml').documentElement;
+  paint();
+ }).catch(()=>{}); // The CSS still has native cursors if the asset is unavailable.
+ return color=>{if(color!==accent){accent=color;paint();}};
+}
+function applyColors(theme){
  const text=ink(theme.bg),panelText=ink(theme.panel),root=document.documentElement;
  for(const [key,value]of Object.entries({bg:theme.bg,panel:theme.panel,accent:theme.accent,text,'panel-text':panelText,'on-accent':ink(theme.accent)}))root.style.setProperty('--'+key,value);
  root.style.setProperty('--muted',`color-mix(in srgb, ${text} 65%, ${theme.bg})`);
@@ -49,6 +71,8 @@ function apply(theme){
 }
 export function createAppearance(post){
  let saved={preset:'forest',...presets.forest},saving=false;
+ const pointers=createPointers();
+ function apply(theme){applyColors(theme);pointers(playbackColors(theme).accent);}
  const select=$('#themePreset');select.innerHTML=Object.entries(presets).map(([key,p])=>`<option value="${key}">${p.name}</option>`).join('')+'<option value="custom">Custom colors</option>';
  function draft(){return {preset:select.value,bg:$('#themeBg').value,panel:$('#themePanel').value,accent:$('#themeAccent').value};}
  function fill(t){select.value=t.preset;$('#themeBg').value=t.bg;$('#themePanel').value=t.panel;$('#themeAccent').value=t.accent;$('#themeMessage').textContent='Preview changes here, then save your theme.';}
