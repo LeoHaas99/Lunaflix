@@ -35,7 +35,7 @@ function focus(el,scroll=true) {
   const above=r.top-area.top-5,below=r.bottom-area.bottom+5;
   if(above<0 || (below>0&&r.height+10>scroller.clientHeight))scroller.scrollTop+=above;
   else if(below>0)scroller.scrollTop+=below;
- }else if(scroll) (el.closest('.continue-viewport')||el).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ }else if(scroll) (el.closest('.daily-row')||el.closest('.continue-viewport')||el).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
  return true;
 }
 export function resetCataloguePosition(){
@@ -248,18 +248,21 @@ function stepAlongRow(el,row,left,change){
 function cinemaHome(el,key){
  const left=key==='ArrowLeft',up=key==='ArrowUp',horizontal=left||key==='ArrowRight';
  const recent=el.closest('#recentShelf'),line=el.closest('.topbar,.feature-actions,#featurePicks,.section-head');
- const row=el.closest('#grid,#recentGrid');
+ const daily=el.closest('.daily-row'),row=el.closest('#grid,#recentGrid,.daily-row .continue-track');
+ const shelves=()=>[$('#grid'),$('#recentGrid'),...document.querySelectorAll('.daily-row')].filter(r=>visible(r)&&r.querySelector('.card'));
  const selected=$('#grid .continue-page:not([inert]) .featured')||cards()[0];
  const tab=$('#homeRows [aria-pressed=true]');
  const kind=$('#continueKind [aria-pressed=true]');
  if(row){
   if(horizontal){
-   const change=$(recent?(left?'#recentPrev':'#recentNext'):(left?'#continuePrev':'#continueNext'));
+   const change=daily?daily.querySelector(left?'.page-arrows button:first-child':'.page-arrows button:last-child')
+    :$(recent?(left?'#recentPrev':'#recentNext'):(left?'#continuePrev':'#continueNext'));
    if(!stepAlongRow(el,row,left,change)&&left)enterRail(el);
-  }else if(up){
-   if(recent)focus(nearest(el,cards(),key)||selected||kind);
-   else focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
-  }else if(!recent)focus(nearest(el,cards($('#recentGrid')),key));
+  }else{
+   const rows=shelves(),next=rows[rows.indexOf(daily||row)+(up?-1:1)];
+   if(next)focus(nearest(el,cards(next),key)||cards(next)[0]);
+   else if(up)focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
+  }
   return true;
  }
  if(!line)return false;
@@ -272,13 +275,17 @@ function cinemaHome(el,key){
   }
   else if(!left&&i===controls.length-1&&el.closest('.feature-actions'))focus($('#featurePicks button'));
   else focus(controls[i+(left?-1:1)]);
+ }else if(daily){
+  const rows=shelves(),target=up?rows[rows.indexOf(daily)-1]:daily;
+  if(target)focus(cards(target)[0]);
+  else focus(tab)||focus(kind)||focus($('#featureOpen'));
  }else if(el.closest('.topbar')){
   if(!up)focus($('#featureOpen'))||focus(tab)||focus(selected)||focus(kind);
  }else if(el.closest('.hero')){
   if(up){if(tv())enterRail(el);else focus(activeNav());}
-  else focus(tab)||focus(selected)||focus(kind)||focus($('#recentGrid .continue-page:not([inert]) .card'));
+  else focus(tab)||focus(selected)||focus(kind)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
  }else if(up)focus(recent?selected:$('#featureOpen'))||focus(activeNav());
- else focus(recent?$('#recentGrid .continue-page:not([inert]) .card'):selected)||focus($('#recentGrid .continue-page:not([inert]) .card'));
+ else focus(recent?$('#recentGrid .continue-page:not([inert]) .card'):selected)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
  return true;
 }
 // A long filter list scrolls between a fixed heading and footer. Geometric
@@ -384,7 +391,7 @@ export function connectTV(redraw){
   if(!d&&el.closest('.topbar')){lastHeader=el;window.scrollTo({top:0,left:0,behavior:'instant'});}
   if(editor!==el)editor=null;if(nativeSelect!==el)nativeSelect=null;
   if(d&&!stack.includes(d)){const prev=e.relatedTarget||lastFocused;opener.set(d,{el:prev,selector:describe(prev)});stack.push(d);}
-  const mark=describe(el);if(el.closest('#grid')&&mark)lastMain=mark;
+  const mark=describe(el);if(el.closest('#grid,#dailyCategories')&&mark)lastMain=mark;
   lastFocused=el;
  });
  for(const d of document.querySelectorAll('dialog')){

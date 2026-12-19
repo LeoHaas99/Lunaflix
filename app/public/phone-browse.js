@@ -1,6 +1,8 @@
 import {glyph} from './avatar-presets.js';
 import {continueFor} from './continue.js';
 import {movieRuntime} from './phone-movies.js';
+import {filmSearchURL} from './director-filmography.js';
+import {connectCategories,categoryTitles,addMovieLogo} from './home-categories.js';
 import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,titleSorts,shelfSorts,resumeSorts} from './phone-library.js';
 
 const $=id=>document.getElementById(id);
@@ -34,7 +36,7 @@ function chip(icon){
  return badge;
 }
 
-export function phoneBrowse({openGroup,change}){
+export function phoneBrowse({openGroup,change,loadCategories}){
  const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
  const fields=form.elements,order=$('order'),section=$('section');
  const kindOptions=Array.from(fields.kind.options);
@@ -157,6 +159,50 @@ export function phoneBrowse({openGroup,change}){
   const pool=choices.filter(g=>g!==featured);
   feature(pool[Math.floor(Math.random()*pool.length)]);
  };
+ const missing=$('missing-movie'),daily=el('div','daily-categories');
+ missing.querySelector('.close').onclick=()=>missing.close();
+ function missingDetails({title,art}){
+  const frame=missing.querySelector('.frame'),src=art.backdrop||art.poster;
+  frame.hidden=!src;
+  if(src)frame.replaceChildren(image(src));
+  $('missing-title').textContent=title.title;
+  $('missing-date').textContent=art.releaseDate||'';
+  $('missing-overview').textContent=art.overview;
+  missing.querySelector('a').href=filmSearchURL(title.title,title.year);
+  missing.showModal();
+  missing.scrollTop=0;
+ }
+ function dailyCard(movie){
+  const {title,art}=movie,seen=!title.missing&&isWatched(title,history);
+  const card=el('button','card'+(title.missing?' missing-title':''));
+  card.setAttribute('aria-label',[title.title,title.year,seen&&'Watched',title.missing&&'Not in library'].filter(Boolean).join(', '));
+  const frame=el('span','frame'),src=title.backdrop||art.backdrop||title.poster||art.poster;
+  if(src)frame.append(image(src));
+  addMovieLogo(frame,movie);
+  if(title.missing)frame.append(el('span','availability','Not in library'));
+  else{
+   if(seen)frame.append(chip('check'));
+   const entry=continueFor(title,history.positions);
+   if(entry?.inProgress&&entry.duration)frame.append(progress(entry));
+  }
+  card.append(frame);
+  card.onclick=()=>title.missing?missingDetails(movie):openGroup(title.files);
+  return card;
+ }
+ const updateCategories=connectCategories(loadCategories,rows=>{
+  const offsets=new Map([...daily.querySelectorAll('[data-row]')].map(row=>[row.dataset.row,row.scrollLeft]));
+  daily.replaceChildren();
+  for(const {name,id,titles} of rows){
+   const movies=categoryTitles(titles,library.byId,g=>isWatched(g,history));
+   if(!movies.length)continue;
+   const section=el('section','rail'),cards=el('div','scroll-row wide');
+   cards.dataset.row=id;
+   cards.append(...movies.map(dailyCard));
+   section.append(el('h2','',name),cards);
+   daily.append(section);
+   cards.scrollLeft=offsets.get(id)||0;
+  }
+ });
  function home(){
   const offsets=new Map([...$('rails').querySelectorAll('[data-row]')].map(row=>[row.dataset.row,row.scrollLeft]));
   $('rails').replaceChildren();
@@ -166,6 +212,10 @@ export function phoneBrowse({openGroup,change}){
   feature(featured||resume.titles.find(g=>g.backdrop)||recent.titles.find(g=>g.backdrop)||choices[0]);
   rail('continue',resume.titles,resumeCard,'wide');
   rail('recent',recent.titles,poster);
+  $('rails').append(daily);
+  const movies=library.groups.some(g=>g.kind==='movie');
+  daily.hidden=!movies;
+  updateCategories(movies,library);
   if(saved.titles.length)rail('favorites',saved.titles,poster);
   else rail('favorites',saved.shelves,shelfCard,'panoramas');
   rail('series',homeList('series').titles,poster);
@@ -196,6 +246,7 @@ export function phoneBrowse({openGroup,change}){
  function draw(keep=false){
   const {view,filters,shelf}=screen;
   if(view==='home')return home();
+  updateCategories(false);
   const {titles,shelves}=results();
   if(shelf)favorite($('save-shelf'),shelf);
   for(const button of $('watch').children)button.setAttribute('aria-pressed',String(button.value===filters.status));

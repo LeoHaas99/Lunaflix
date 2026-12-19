@@ -29,6 +29,9 @@ const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone-browse.js':['phone-browse.js','text/javascript; charset=utf-8'],
+ '/home-categories.js':['home-categories.js','text/javascript; charset=utf-8'],
+ '/home-categories.css':['home-categories.css','text/css; charset=utf-8'],
+ '/director-filmography.js':['director-filmography.js','text/javascript; charset=utf-8'],
  '/phone-library.js':['phone-library.js','text/javascript; charset=utf-8'],
  '/release-dates.js':['release-dates.js','text/javascript; charset=utf-8'],
  '/theme.js':['theme.js','text/javascript; charset=utf-8'],
@@ -142,7 +145,7 @@ export function phoneBrowse(files,art,credits,links,collections){
  return {dates,names,shelves:[...directors.values(),...shelves]};
 }
 
-export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),
+export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,readHomeCategories,movieDirectors=()=>({}),
  directorLinks=()=>({}),collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
@@ -237,6 +240,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(!direct&&!req.headers.cookie?.split(';').some(value=>value.trim()===`${cookieName}=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/updates')return json(res,200,await checkUpdates());
+   if(req.method==='GET'&&route==='/api/home/categories'&&readHomeCategories)return json(res,200,readHomeCategories());
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork(),files=catalogue();
     const browse=phoneBrowse(files,art,movieDirectors(),directorLinks(),collections());

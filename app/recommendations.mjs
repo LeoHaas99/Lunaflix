@@ -11,6 +11,16 @@ function titles(response,media,id){
  });
 }
 
+export function ownedFirst(list,byTmdbId){
+ const owned=[],missing=[];
+ for(const title of list){
+  const groupId=byTmdbId.get(title.tmdbId);
+  if(groupId)owned.push({...title,groupId});
+  else missing.push(title);
+ }
+ return [...owned,...missing];
+}
+
 // Cache TMDB's order and metadata only. A scan or a cover correction can change
 // which suggestions are playable without needing another request to TMDB.
 export function recommendations(art,get,put,now=Date.now){
@@ -40,12 +50,6 @@ export function recommendations(art,get,put,now=Date.now){
   const list=await read(tv?'tv':'movie',id);
   if(!list.length)return [];
   const {byTmdbId}=tv?matchSeriesLibrary(list,art.items(),art.metadata):matchFilmLibrary(list,art.items(),art.metadata,records);
-  const owned=[],missing=[];
-  for(const title of list){
-   const groupId=byTmdbId.get(title.tmdbId);
-   if(groupId)owned.push({...title,groupId});
-   else missing.push(title);
-  }
-  return [...owned,...missing];
+  return ownedFirst(list,byTmdbId);
  };
 }

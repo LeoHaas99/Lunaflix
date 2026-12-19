@@ -17,6 +17,7 @@ import {startPhoneServer} from './phone.mjs';
 import {episodePreviews} from './phone-media.mjs';
 import {episodeGuide} from './episode-guide.mjs';
 import {recommendations} from './recommendations.mjs';
+import {homeCategories} from './home-categories.mjs';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
@@ -85,6 +86,7 @@ const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const readEpisodes=episodeGuide(art,get,put);
 const readRecommendations=recommendations(art,get,put);
+const readHomeCategories=homeCategories(art,get,put);
 const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
 const directorReview=new DirectorReview(get,put,art);
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
@@ -512,6 +514,7 @@ const server=http.createServer(async(req,res)=>{
     if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
     return json(res,200,suggestion);
    }
+   if(url.pathname==='/api/home/categories')return json(res,200,readHomeCategories());
    if(url.pathname==='/api/tmdb/recommendations'){
     const file=items.find(f=>f.groupId===arg?.groupId);
     if(!file)return json(res,404,{error:'Title not found in your library.'});
@@ -569,6 +572,8 @@ const server=http.createServer(async(req,res)=>{
   assets['/updates.js']='updates.js';
   assets['/favorites.js']='favorites.js';
   assets['/cinema.js']='cinema.js';
+  assets['/home-categories.js']='home-categories.js';
+  assets['/home-categories.css']='home-categories.css';
   assets['/cinema.css']='cinema.css';
   assets['/dialogs.css']='dialogs.css';
   assets['/profile-transition.js']='profile-transition.js';
@@ -594,7 +599,7 @@ server.requestTimeout=0;
 server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
- preview,
+ preview,readHomeCategories,
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,
  allowShortCode:install.phone?.allowShortCode,

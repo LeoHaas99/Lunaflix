@@ -19,7 +19,8 @@ import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseD
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
-import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
+import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,renderMovieRow,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
+import {connectCategories,categoryTitles,addMovieLogo} from './home-categories.js';
 
 watchUpdates();
 const appearance=createAppearance(post);
@@ -105,15 +106,15 @@ function cinemaCard(g,direct=false){
    :`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
  return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,filmMeter(p)+name,direct)}</button>`;
 }
-function recommendationCard(g,art){
+function recommendationCard(g,art,daily=false){
  const p=g.missing?null:progressFor(g),date=dateLabel(g,art),score=art.score!=null?art.score+'%':'';
  const status=g.missing?'not in library':watched(g)?'watched':'';
  const label=['Open '+g.title,status,p&&resumeCaption(g,p),date,score&&'TMDB '+score].filter(Boolean).join(', ');
- const overlay=(date?`<span class="release-date">${esc(date)}</span>`:'')+filmMeter(p);
+ const overlay=(!daily&&date?`<span class="release-date">${esc(date)}</span>`:'')+filmMeter(p);
  const cover=library.artwork?.[g.id]?.backdrop?g:{...g,art};
  return `<button class="card film-tile${g.missing?' missing-title':''}" data-id="${esc(g.id)}" aria-label="${esc(label)}">
   ${poster(cover,true,false,overlay,true)}
-  <span class="film-caption"><strong>${esc(g.title)}</strong>${score?`<small title="TMDB user score">${esc(score)}</small>`:''}</span>
+  ${daily?'':`<span class="film-caption"><strong>${esc(g.title)}</strong>${score?`<small title="TMDB user score">${esc(score)}</small>`:''}</span>`}
  </button>`;
 }
 function catalogueCard(g,runtime=''){
@@ -214,6 +215,50 @@ const seasonCache=new Map();
 const seasonDates=createSeasonLoader((id,tmdbIds,signal)=>post('collections/seasons',{id,tmdbIds},signal),render,Date.now,seasonCache);
 const updateShowSeasons=connectSeriesDetailSeasons($('#details'),(tmdbIds,signal)=>post('series/seasons',{tmdbIds},signal),seasonCache);
 const updateRecommendations=connectRecommendations($('#details'),(groupId,signal)=>post('tmdb/recommendations',{groupId},signal),recommendationCard,g=>showMissingDetails(g,true));
+const daily=$('#dailyCategories'),dailyRows=new Map();
+function dailyCardKey({title,art}){
+ if(title.missing)return art;
+ const progress=progressFor(title);
+ return [title.id,title.title,art.tmdbId,art.logo,library.artwork?.[title.id]?.backdrop||art.backdrop,
+  watched(title),progress?.position,progress?.duration];
+}
+const updateCategories=connectCategories(()=>post('home/categories'),rows=>{
+ const restore=keepFocus(daily),byId=new Map(groups.map(g=>[g.id,g]));
+ const size=Math.max(2,parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'),10)-1);
+ for(const [id,state] of dailyRows){
+  if(rows.some(r=>r.id===id))continue;
+  state.section.remove();
+  dailyRows.delete(id);
+ }
+ rows.forEach(({id,name,titles:movies},i)=>{
+  const titles=categoryTitles(movies,byId,watched);
+  let state=dailyRows.get(id);
+  if(!state){
+   const section=document.createElement('section');
+   section.className='daily-row';
+   section.setAttribute('aria-labelledby','daily-'+id);
+   state={section,page:0};
+   dailyRows.set(id,state);
+   daily.insertBefore(section,daily.children[i]||null);
+  }
+  const {section}=state;
+  // Leave untouched rows in place as other rows acquire new matches and logos.
+  const key=JSON.stringify([size,titles.map(dailyCardKey)]);
+  if(key===state.key)return;
+  state.key=key;
+  section.hidden=!titles.length;
+  const focused=section.contains(document.activeElement)?titles.findIndex(t=>t.title.id===document.activeElement.dataset.id):-1;
+  if(focused>=0)state.page=Math.floor(focused/size);
+  const heading=renderMovieRow(section,titles,state,(g,art)=>recommendationCard(g,art,true),g=>showMissingDetails(g,true),size);
+  heading.textContent=name;
+  section.querySelectorAll('.card').forEach((card,n)=>{
+   card.id='daily-'+id+'-'+titles[n].art.tmdbId;
+   addMovieLogo(card.querySelector('.poster'),titles[n]);
+  });
+ });
+ daily.hidden=!rows.length;
+ restore();
+});
 let seasonCards=new Map();
 const hiddenKey=g=>(g.kind==='series'?'tv:':'movie:')+g.art.tmdbId;
 const pendingHidden=new Set();
@@ -296,6 +341,9 @@ function render(){
  const restore=keepFocus($('#catalogueScroll'));
  const restoreRecent=keepFocus($('#recentGrid'));
  const row=cinema.prepare(view,movieLayout==='folders');
+ const movies=view==='home'&&cinematic()&&row!=='search'?groups.filter(g=>g.kind==='movie'):[];
+ if(!movies.length)daily.hidden=true;
+ updateCategories(!!movies.length,JSON.stringify([library.artworkStatus?.configured,movies.map(g=>[g.id,library.artwork?.[g.id]?.tmdbId])]));
  if(view==='favorites'&&!cinematic()){navigateTo('home');return;}
  const saved=view==='favorites';
  const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;

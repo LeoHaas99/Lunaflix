@@ -1,0 +1,177 @@
+import {creditMovies,localDateKey,matchFilmLibrary} from './director-filmography.mjs';
+import {matchedId} from './director-review.mjs';
+import {ownedFirst} from './recommendations.mjs';
+
+const day=86400000;
+// Pick one per column. Different cycle lengths keep the same five rows from
+// reappearing as a set. The same rules apply to Discover and the local index.
+const themes=[
+ [
+  ['Martial Arts Mayhem',{keyword:779}],
+  ['One Last Heist',{keyword:10051}],
+  ['Survival Against All Odds',{keyword:10349}],
+  ['Undercover Operations',{keyword:1568}],
+  ['Revenge Is Sweet',{keyword:9748}],
+  ['In the Line of Fire',{genres:[28,53]}],
+  ['The World of Assassins',{keyword:782}],
+  ['Organized Crime',{keyword:10291}],
+ ],
+ [
+  ['From Page to Screen',{keyword:818}],
+  ['Based on True Stories',{keyword:9672}],
+  ['Comic Book Adaptations',{keyword:9717}],
+  ['Tales of Friendship',{keyword:6054}],
+  ['History on Screen',{genres:[36]}],
+  ['Romantic Comedies',{genres:[10749,35]}],
+  ['Movies About War',{genres:[10752]}],
+ ],
+ [
+  ['90s Action Classics',{genres:[28],decade:1990}],
+  ['Thrillers of the 2000s',{genres:[53],decade:2000}],
+  ['80s Sci-Fi',{genres:[878],decade:1980}],
+  ['Crime in the 2010s',{genres:[80],decade:2010}],
+  ['70s Cinema',{decade:1970}],
+  ['90s Comedies',{genres:[35],decade:1990}],
+  ['2000s Adventures',{genres:[12],decade:2000}],
+  ['80s Action Heroes',{genres:[28],decade:1980}],
+  ['Drama in the 2010s',{genres:[18],decade:2010}],
+ ],
+ [
+  ['Dystopian Futures',{keyword:4565}],
+  ['Adventures in Time',{keyword:4379}],
+  ['Alien Encounters',{keyword:9951}],
+  ['After the Apocalypse',{keyword:4458}],
+  ['Beyond Earth',{keyword:3801}],
+  ['Monster Movies',{keyword:1299}],
+  ['Superhero Movies',{keyword:9715}],
+  ['When Disaster Strikes',{keyword:10617}],
+  ['Fantasy Adventures',{genres:[14,12]}],
+  ['Sci-Fi Thrillers',{genres:[878,53]}],
+ ],
+ [
+  ['Korean Thrillers',{genres:[53],language:'ko'}],
+  ['On the Case',{keyword:703}],
+  ['Under 90 Minutes',{maxRuntime:89}],
+  ['Spy Movies',{keyword:470}],
+  ['Japanese Animation',{genres:[16],language:'ja'}],
+  ['Mysteries & Thrills',{genres:[9648,53]}],
+  ['The Wild West',{genres:[37]}],
+  ['Action Comedies',{genres:[28,35]}],
+  ['On the Trail of a Serial Killer',{keyword:10714}],
+  ['Horror After Dark',{genres:[27]}],
+  ['Epic Movies',{minRuntime:150}],
+ ],
+];
+
+export function dailyThemes(date){
+ const n=Date.parse(date)/day;
+ return themes.map((_,i)=>{
+  const pool=themes[(n+i)%themes.length];
+  const [name,rule]=pool[n%pool.length];
+  return {id:name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),name,rule};
+ });
+}
+
+function discover(rule,today){
+ const {genres,keyword,decade,language,minRuntime,maxRuntime}=rule;
+ return {language:'en-US',sort_by:'popularity.desc',include_adult:'false',include_video:'false',
+  'vote_count.gte':100,'primary_release_date.lte':decade?(decade+9)+'-12-31':today,
+  'primary_release_date.gte':decade&&decade+'-01-01',with_genres:genres?.join(','),
+  with_keywords:keyword,with_original_language:language,'with_runtime.gte':minRuntime||41,'with_runtime.lte':maxRuntime};
+}
+
+export function fitsTheme(movie,{genres,keyword,decade,language,minRuntime,maxRuntime}){
+ const year=Number(movie.title.releaseDate?.slice(0,4));
+ return (!genres||genres.every(id=>movie.genres.includes(id)))&&(!keyword||movie.keywords.includes(keyword))
+  &&(!decade||year>=decade&&year<decade+10)
+  &&(!language||movie.language===language)&&(!minRuntime||movie.runtime>=minRuntime)
+  &&(!maxRuntime||movie.runtime>40&&movie.runtime<=maxRuntime);
+}
+
+export function movieLogo(logos=[]){
+ const best=logos.filter(l=>l&&(l.iso_639_1==='en'||l.iso_639_1===null)&&/^\/[\w-]+\.(png|svg)$/i.test(l.file_path))
+  .sort((a,b)=>Number(!!b.iso_639_1)-Number(!!a.iso_639_1)||b.vote_average-a.vote_average||b.width-a.width)[0];
+ if(!best)return null;
+ return 'https://image.tmdb.org/t/p/'+(/\.svg$/i.test(best.file_path)?'original':'w500')+best.file_path;
+}
+
+async function movieInfo(art,id){
+ const m=await art.api('movie/'+id,{language:'en-US',append_to_response:'keywords,images',include_image_language:'en,null'});
+ const [title]=creditMovies([m]);
+ if(title?.tmdbId!==id||!Array.isArray(m.genres)||!Array.isArray(m.keywords?.keywords))throw Error('Incomplete movie information.');
+ return {title,logo:movieLogo(m.images?.logos),genres:m.genres.map(g=>g.id),keywords:m.keywords.keywords.map(k=>k.id),
+  language:m.original_language,runtime:m.runtime,adult:!!m.adult};
+}
+
+// One background pass shared by every screen. Use the artwork service's rate
+// limiter and leave room for interactive requests. Home never waits on TMDB.
+export function homeCategories(art,get,put,now=Date.now){
+ let loading=false,retryAfter=0;
+ const cache=new Map();
+ function read(key){
+  if(!cache.has(key))cache.set(key,get('home.'+key));
+  return cache.get(key);
+ }
+ function save(key,value){
+  value.saved=now();
+  put('home.'+key,value);
+  cache.set(key,value);
+ }
+ const stale=(key,days)=>!(read(key)?.saved>now()-days*day);
+ async function refresh(themes,today,owned){
+  let failures=0;
+  try{
+   for(const {id,rule} of themes){
+    if(!stale(id,7))continue;
+    try{
+     const page=await art.api('discover/movie',discover(rule,today));
+     if(!Array.isArray(page?.results))throw Error('Incomplete category.');
+     save(id,{titles:creditMovies(page.results.filter(t=>t&&!t.adult&&!t.video))});
+    }catch{failures++;}
+   }
+   // Load logos for the first visible tiles first, then index the whole library.
+   const lists=themes.map(t=>read(t.id)?.titles||[]);
+   const queue=new Set([...lists.flatMap(list=>list.slice(0,7).map(t=>t.tmdbId)),...owned,...lists.flat().map(t=>t.tmdbId)]);
+   let consecutive=0;
+   for(const id of queue){
+    if(!stale(id,60))continue;
+    if(localDateKey(now())!==today)break;
+    try{
+     save(id,await movieInfo(art,id));
+     consecutive=0;
+    }catch{
+     failures++;
+     if(++consecutive===3)break;
+    }
+   }
+  }finally{
+   retryAfter=failures?now()+5*60000:0;
+   loading=false;
+  }
+ }
+ return ()=>{
+  const today=localDateKey(now()),themes=dailyThemes(today),files=art.items(),links=get('movieDirectorLinks',{});
+  const ids=[...new Set(files.filter(f=>f.kind==='movie').map(f=>matchedId(art.metadata[f.groupId],links[f.groupId])).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  const index=ids.map(read).filter(m=>m&&!m.adult);
+  let needsRefresh=ids.some(id=>stale(id,60));
+  const rows=[];
+  for(const {id,name,rule} of themes){
+   const titles=new Map((read(id)?.titles||[]).map(t=>[t.tmdbId,t]));
+   if(stale(id,7)||[...titles.keys()].some(id=>stale(id,60)))needsRefresh=true;
+   for(const movie of index){
+    if(fitsTheme(movie,rule))titles.set(movie.title.tmdbId,movie.title);
+   }
+   const list=[...titles.values()].map(t=>({...t,logo:read(t.tmdbId)?.logo||null}));
+   if(list.length<4)continue;
+   const {byTmdbId}=matchFilmLibrary(list,files,art.metadata,links);
+   rows.push({id,name,titles:ownedFirst(list,byTmdbId)});
+  }
+  if(needsRefresh&&!loading&&now()>=retryAfter&&art.status().configured){
+   loading=true;
+   void refresh(themes,today,ids);
+  }
+  const midnight=new Date(now()).setHours(24,0,0,0);
+  const refreshIn=Math.max(1000,Math.min(midnight-now(),retryAfter>now()?retryAfter-now():30*60000));
+  return {day:today,rows,loading,refreshIn};
+ };
+}

@@ -1,3 +1,4 @@
+@import url("/home-categories.css");
 /* Classic retains the original layout and the same live controls. */
 html:not([data-look=cinema]) .cinema-only { display:none !important }
 html:not([data-look=cinema]) :is(.filter-banner,.filter-body) {display:contents}
@@ -156,11 +157,21 @@ html[data-look=cinema] {
   #empty {font-size:var(--cinema-type);padding:2em 0}
   #notice,#artworkProgress {font-size:var(--ui)}
   #recentShelf {margin-top:1.05vw}
+  #dailyCategories {padding-bottom:2.5vw}
+  .daily-row {
+    margin-top:max(16px,1.45vw);scroll-margin-block:1.3vw;
+    .section-head {flex-wrap:nowrap;gap:1em}
+    .poster {aspect-ratio:16/9;padding:0;container-type:inline-size}
+    .poster :is(.stamp,.year,.poster-title) {display:none}
+    .cover {transition:opacity .2s}
+    .card {gap:0}
+    .card .availability {font-size:clamp(10px,5.6cqw,26px)}
+  }
   /* Leave room for the same focus outline as Movies at both page edges. */
-  :is(#recentShelf,main[data-row=recent],.related) .continue-viewport {
+  :is(#recentShelf,main[data-row=recent],.related,.daily-row) .continue-viewport {
     margin-inline:-5px;padding-block:5px;
   }
-  :is(#recentShelf,main[data-row=recent],.related) .continue-page {padding-inline:5px}
+  :is(#recentShelf,main[data-row=recent],.related,.daily-row) .continue-page {padding-inline:5px}
   .continue-viewport {padding:0 0 1.15vw;overflow:clip}
   .continue-page {align-items:start}
   .continue-page .card {position:relative;line-height:1.3}
@@ -817,10 +828,10 @@ html[data-look=cinema] {
   .card:is(:hover,:focus-visible) .poster :is(.watched-eye,.tick) {opacity:.94;background:#090d15ad}
   .catalogue-tile .poster img,.scene-card .shelf-frame img {transition:transform .27s ease}
   .catalogue-tile:is(:hover,:focus-visible) .poster img,.scene-card:is(:hover,:focus-visible) img {transform:scale(1.04)}
-  :is(#catalogueScroll,#recentShelf) :is(.card,.scene-card):focus {outline:none}
-  :is(#catalogueScroll,#recentShelf) :is(.card,.scene-card):focus-visible,
-  &[data-remote=on] :is(#catalogueScroll,#recentShelf) :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
-  :is(#catalogueScroll,#recentShelf) .card:focus-visible .poster,&[data-remote=on] :is(#catalogueScroll,#recentShelf) .card:focus .poster,
+  :is(#catalogueScroll,#recentShelf,#dailyCategories) :is(.card,.scene-card):focus {outline:none}
+  :is(#catalogueScroll,#recentShelf,#dailyCategories) :is(.card,.scene-card):focus-visible,
+  &[data-remote=on] :is(#catalogueScroll,#recentShelf,#dailyCategories) :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
+  :is(#catalogueScroll,#recentShelf,#dailyCategories) .card:focus-visible .poster,&[data-remote=on] :is(#catalogueScroll,#recentShelf,#dailyCategories) .card:focus .poster,
   #catalogueScroll .scene-card:focus-visible,&[data-remote=on] #catalogueScroll .scene-card:focus {
     outline:2px solid var(--focus-color);outline-offset:2px;box-shadow:none;border:none;
   }

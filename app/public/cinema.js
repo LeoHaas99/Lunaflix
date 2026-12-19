@@ -130,15 +130,14 @@ export function recommendationTitles(group, groups, results) {
   });
 }
 
-function renderRecommendations(section, name, titles, state, card, openMissing) {
-  section.innerHTML = `<div class="section-head"><h2 id="recommendationHeading">If you liked <em></em>, you might also like…</h2>
+export function renderMovieRow(section, titles, state, card, openMissing, size) {
+  section.innerHTML = `<div class="section-head"><h2></h2>
     <div class="page-arrows"><button aria-label="Previous recommendations">${icon('arrow')}</button><button aria-label="Next recommendations">${icon('arrow')}</button></div></div>
     <div class="continue-viewport"><div class="grid continue-track" aria-live="polite"></div></div>`;
-  section.querySelector('em').textContent = name;
+  const heading = section.querySelector('h2');
+  heading.id = section.getAttribute('aria-labelledby');
   const track = section.querySelector('.continue-track'), arrows = section.querySelector('.page-arrows');
   const [prev, next] = arrows.children;
-  // Landscape cards need more room than the portrait posters on Home.
-  const size = Math.max(2, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10) - 2);
   track.innerHTML = titles.map(({title, art}) => card(title, art)).join('');
   buildPages(track, size);
   arrows.hidden = titles.length <= size;
@@ -155,6 +154,7 @@ function renderRecommendations(section, name, titles, state, card, openMissing) 
     event.stopPropagation();
     openMissing(titles.find(({title}) => title.id === tile.dataset.id).title);
   };
+  return heading;
 }
 
 // Only replace the row when TMDB responds. Play, episode focus and open file options stay put.
@@ -179,7 +179,10 @@ export function connectRecommendations(dialog, load, card, openMissing) {
       state.results = results;
       const titles = recommendationTitles(group, groups, results);
       if (!titles.length) return section.remove();
-      renderRecommendations(section, source?.title || group.title, titles, state, card, openMissing);
+      const size = Math.max(2, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10) - 2);
+      const heading = renderMovieRow(section, titles, state, card, openMissing, size);
+      heading.innerHTML = 'If you liked <em></em>, you might also like…';
+      heading.querySelector('em').textContent = source?.title || group.title;
       if (!section.parentNode) content.append(section);
     }
     // Playback and layout redraws keep the same group. A new library snapshot

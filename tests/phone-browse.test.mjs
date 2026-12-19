@@ -110,6 +110,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  const password='test phone access password';
  const server=createPhoneServer({host:'127.0.0.1',password,publicDir:fileURLToPath(new URL('../app/public/',import.meta.url)),
   data:'.',items:()=>files,artwork:()=>art,movieDirectors:()=>credits,collections:()=>collections,profiles,
+  readHomeCategories:()=>({rows:[],loading:true}),
   cache:()=>({}),ready:async()=>{},onProgress:()=>{},onPreferences:p=>notices.push(p.id),
   favoritesFor,saveFavorite:(p,arg)=>favorites.set(p.id,updateFavorites(favoritesFor(p),arg,targets)),
   readEpisodes:file=>({[file.episode]:{summary:'Episode synopsis'}})});
@@ -123,13 +124,15 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.equal((await post('/api/favorites',favorite)).status,401);
  assert.equal((await post('/api/history',{action:'watched',id:'film',watched:true})).status,401);
  assert.equal((await fetch(base+season)).status,401);
- for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','theme.js','profile-transition.js']){
+ assert.equal((await fetch(base+'/api/home/categories')).status,401);
+ for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','theme.js','profile-transition.js','home-categories.js','director-filmography.js']){
   assert.match((await fetch(base+'/'+asset)).headers.get('content-type'),/javascript/);
  }
  const login=await post('/api/login',{password});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],'x-lunaflix-profile':guest.id};
  const get=route=>fetch(base+route,{headers});
  const catalog=await (await get('/api/catalogue')).json();
+ assert.deepEqual(await (await get('/api/home/categories')).json(),{rows:[],loading:true});
  assert.equal(JSON.stringify(catalog).includes('private'),false);
  assert.equal(catalog.items[0].addedAt,15);
  assert.deepEqual(catalog.browse,browse);
