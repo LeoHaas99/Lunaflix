@@ -305,6 +305,7 @@ input[type=checkbox] { appearance:auto; -webkit-appearance:checkbox; accent-colo
 #title { font-size:clamp(1.6rem,7.2vw,2.6rem); letter-spacing:-.045em; line-height:1.05; text-wrap:balance; }
 #show-meta { color:var(--muted); margin-top:.5rem; line-height:1.4; font-size:.9rem; font-weight:540; }
 .detail-body,#files { padding-inline:var(--gutter); }
+#files { scroll-margin-top:4rem; }
 .detail-body .primary,#restart-movie { width:100%; min-height:46px; }
 #restart-movie { margin-top:.55rem; background:var(--tone); }
 #edition { margin-bottom:.6rem; }

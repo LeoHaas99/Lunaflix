@@ -9,7 +9,7 @@ function icon(button,name,label){
   svg.append(use);
   button.prepend(svg);
  }
- use.setAttribute('href','/phone-player.svg#'+name);
+ use.setAttribute('href','/phone-player.svg?v=2#'+name);
  if(label)button.setAttribute('aria-label',label);
 }
 

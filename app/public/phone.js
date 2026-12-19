@@ -644,7 +644,7 @@ function showEpisodes(selected){
 
 season.onchange=()=>{
  showEpisodes();
- $('season-bar').scrollIntoView({block:'start'});
+ $('files').scrollIntoView({block:'start'});
 };
 
 function openGroup(files,file){

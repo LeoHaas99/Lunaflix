@@ -37,6 +37,8 @@ function chip(icon){
 export function phoneBrowse({openGroup,change}){
  const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
  const fields=form.elements,order=$('order'),section=$('section');
+ const kindOptions=Array.from(fields.kind.options);
+ const favoriteKinds=[new Option('All favorites',''),...kindOptions.slice(1),new Option('Directors','director'),new Option('Collections','collection')];
  const screens=new Map();
  let library,history,conversion,screen,parent,featured,choices=[],items=[],viewer;
  for(const node of document.querySelectorAll('[data-glyph]'))node.prepend(glyph(node.dataset.glyph));
@@ -228,6 +230,7 @@ export function phoneBrowse({openGroup,change}){
  }
  function orders(view){
   if(directory(view))return shelfSorts;
+  if(view==='favorites')return {title:'Name A–Z',nameDesc:'Name Z–A',random:'Random'};
   if(view==='continue')return resumeSorts;
   if(view==='series')return {title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:'Random'};
   return titleSorts;
@@ -274,7 +277,7 @@ export function phoneBrowse({openGroup,change}){
    $('save-shelf').hidden=!shelf;
    $('return').hidden=!parent;
    search.value=screen.query;
-   search.placeholder=directory(view)?'Search '+names[view].toLowerCase():'Title, year or director';
+   search.placeholder=matchMedia('(max-width:23rem)').matches?'Search':directory(view)?'Search '+names[view].toLowerCase():'Title, year or director';
    order.replaceChildren(...Object.entries(orders(view)).map(([id,text])=>new Option(text,id)));
   }
   if(returning)screen.limit=parent.limit;
@@ -323,6 +326,7 @@ export function phoneBrowse({openGroup,change}){
   preview();
  }
  $('filters').onclick=()=>{
+  fields.kind.replaceChildren(...(screen.view==='favorites'?favoriteKinds:kindOptions));
   fields.sort.replaceChildren(...Array.from(order.options,o=>o.cloneNode(true)));
   fields.remember.checked=false;
   $('remember-label').textContent=screen.view==='continue'?'Save order, status and type for this phone':'Save order and status for this phone';

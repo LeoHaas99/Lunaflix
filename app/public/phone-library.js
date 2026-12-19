@@ -6,6 +6,7 @@ export const resumeSorts={recent:'Last watched',remaining:'Fewest minutes left',
 export const shelfSorts={name:'Name A–Z',nameDesc:'Name Z–A',mostTitles:'Most titles',fewestTitles:'Fewest titles',random:'Random'};
 const fold=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase();
 const byName=(a,b)=>a.name.localeCompare(b.name);
+const directoryKind=kind=>kind==='director'||kind==='collection';
 const byEpisode=(a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||
  (a.edition||a.episodeTitle||'').localeCompare(b.edition||b.episodeTitle||'');
 
@@ -64,8 +65,8 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
  const {groups,art,shelves}=library;
  const {kind,status,director,collection,year,length,missing,starred,sort,singles}=filters;
  const term=fold(query.trim());
- const directory=view==='director'||view==='collection',saved=view==='favorites';
- const type=view==='recent'?'movie':['movie','series'].includes(view)?view:kind;
+ const directory=directoryKind(view),saved=view==='favorites';
+ const type=view==='recent'?'movie':['movie','series'].includes(view)?view:directoryKind(kind)?'':kind;
  const progress=g=>continueFor(g,history.positions);
  function matches(group){
   if(type&&type!==group.kind||missing&&group.poster)return false;
@@ -87,7 +88,7 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
   }
   return {shelves:sortCollections(rows.map(c=>({c,titles:c.titles})),sort,ranks).map(({c})=>c),titles:[]};
  }
- let titles=(shelf?.titles||groups).filter(group=>(!term||group.terms.includes(term))&&matches(group)&&
+ let titles=(saved&&directoryKind(kind)?[]:shelf?.titles||groups).filter(group=>(!term||group.terms.includes(term))&&matches(group)&&
   (!(saved||starred)||savedEntry(group,history))&&(view!=='recent'||group.files.some(f=>f.addedAt>0)));
  if(view==='continue'){
   titles=continueList(titles,g=>{
@@ -96,8 +97,13 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
   },'all',sort);
  }else titles=sortCatalogue(titles,art,sort,ranks);
  const showShelves=saved||view==='search'&&term;
- const rows=showShelves?shelves.filter(row=>
+ let rows=showShelves?shelves.filter(row=>
+  (!saved||!kind||row.type===kind)&&
   (!(saved||starred)||savedEntry(row,history))&&(!term||fold(row.name).includes(term))&&
-  (row.titles.some(matches)||!row.count&&!kind&&!status&&!missing&&!year&&!length&&!director&&!collection)):[];
+  (row.titles.some(matches)||!row.count&&!type&&!status&&!missing&&!year&&!length&&!director&&!collection)):[];
+ if(saved&&sort==='nameDesc'){titles.reverse();rows.reverse();}
+ if(saved&&sort==='random'){
+  rows=sortCollections(rows.map(c=>({c,titles:c.titles})),sort,ranks).map(({c})=>c);
+ }
  return {titles,shelves:rows};
 }

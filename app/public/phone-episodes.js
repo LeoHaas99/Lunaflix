@@ -142,9 +142,19 @@ export function episodeList({play,change,api,handleError}){
   try{
    const data=await api('/api/season/'+current[0].file.id);
    if(rows!==current)return;
+   const focused=current.find(row=>row.button===document.activeElement);
+   const viewport=list.closest('.detail-head');
+   const bounds=viewport.getBoundingClientRect(),before=focused?.button.getBoundingClientRect();
+   const visible=focused&&focused!==current[0]&&before.bottom>bounds.top&&before.top<bounds.bottom;
    $('synopsis').textContent=data.overview||'';
    for(const row of current)row.describe(data.episodes?.[row.file.episode]);
    update(history);
+   // Summaries can move the selected episode below the screen after opening a show.
+   if(visible)requestAnimationFrame(()=>{
+    if(rows===current&&document.activeElement===focused.button&&focused.button.getBoundingClientRect().bottom>viewport.getBoundingClientRect().bottom){
+     focused.button.scrollIntoView({block:'nearest'});
+    }
+   });
   }catch(error){
    if(rows===current&&error.status===401)handleError(error);
   }

@@ -81,7 +81,13 @@ test('favorite shelves do not save every movie and legacy folder favorites can b
  assert.deepEqual(ids(saved.shelves),['pair','person:42']);
  assert.equal(savedEntry(saved.shelves[1],history).id,'shelf:Winter');
  assert.equal(savedEntry(saved.shelves[1],{}),undefined);
- assert.deepEqual(ids(query('favorites',{kind:'series'}).shelves),['pair']);
+ assert.deepEqual(ids(query('favorites',{kind:'series'}).shelves),[]);
+ assert.deepEqual(ids(query('favorites',{kind:'director'}).shelves),['person:42']);
+ assert.deepEqual(ids(query('favorites',{kind:'collection'}).titles),[]);
+ assert.deepEqual(ids(query('favorites',{kind:'collection'}).shelves),['pair']);
+ assert.deepEqual(ids(query('favorites',{sort:'nameDesc'}).shelves),['person:42','pair']);
+ const ranks=new Map([['pair',.8],['person:42',.3]]);
+ assert.deepEqual(ids(query('favorites',{sort:'random'},'',null,ranks).shelves),['person:42','pair']);
 });
 
 test('continue cards and play targets resume the correct file and advance across seasons',()=>{
