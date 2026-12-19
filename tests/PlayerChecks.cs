@@ -9,6 +9,24 @@ using System.Windows.Threading;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    static void CheckControlFades(RenderTargetBitmap frame){
+        // Sample a strip away from the title, timeline and transport controls.
+        const int width=128;
+        var strip=new byte[width*4*frame.PixelHeight];
+        frame.CopyPixels(new Int32Rect(400,0,width,frame.PixelHeight),strip,width*4,0);
+        Func<int,byte> alpha=y=>strip[y*width*4+3];
+        Check(alpha(0)<155 && alpha(50)>70 && alpha(50)<120,"soft title fade");
+        Check(alpha(809)<175 && alpha(760)>105 && alpha(760)<150,"soft playback fade");
+        Check(alpha(140)==1 && alpha(615)==1,"fades stay close to the controls");
+        int mixed=0;
+        for(int y=0;y<128;y++){
+            int first=y*width*4;
+            for(int x=1;x<width;x++){
+                if(strip[first+4*x]!=strip[first]){mixed++;break;}
+            }
+        }
+        Check(mixed>10,"low blue levels are distributed across pixels instead of solid stripes");
+    }
     static void CheckPlayerBlackScreen(){
         var commands=new System.Collections.Generic.List<int>();
         using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
@@ -284,6 +302,7 @@ internal static class PlayerChecks {
                 root.UpdateLayout();
                 var snapshot=new RenderTargetBitmap((int)root.Width,(int)root.Height,96,96,PixelFormats.Pbgra32);
                 snapshot.Render(root);
+                CheckControlFades(snapshot);
                 byte[] pixel=new byte[4];
                 snapshot.CopyPixels(new Int32Rect((int)root.Width/2,(int)root.Height/2,1,1),pixel,4,0);
                 Check(pixel[3]==1,"picture retains the overlay cursor with the minimum nonzero opacity");

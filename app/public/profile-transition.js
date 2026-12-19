@@ -1,8 +1,7 @@
-// The modal keeps the library inert until the selected portrait reaches Home.
-export function startProfileTransition(dialog, button) {
-  if (!button.animate || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return null;
+// Both directions use the same two moves, meeting at the center of the screen.
+function profileMotion(dialog, button, direction) {
+  if (!button?.animate || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return null;
   const source = button.querySelector('.avatar-tile');
-  const origin = source.getBoundingClientRect();
   const stage = document.createElement('div'), shade = document.createElement('div');
   stage.className = 'profile-transition';
   stage.setAttribute('aria-hidden','true');
@@ -16,10 +15,48 @@ export function startProfileTransition(dialog, button) {
     return `translate(${x}px,${y}px) scale(${rect.width/center.width})`;
   }
   source.style.visibility = 'hidden';
-  const arrive = portrait.animate([{transform:fit(origin)},{transform:'none'}],{
-    duration:390,easing:'cubic-bezier(.38,0,.16,1)'
-  });
-  shade.animate([{opacity:0},{opacity:1}],{duration:185,easing:'ease-out'});
+  let lift;
+  return {
+    picker() {
+      dialog.classList.remove('over-library');
+      // Measure after focus and scrolling so the portrait lands on the actual tile.
+      const tile = fit(source.getBoundingClientRect());
+      const duration = 390, fadeDuration = 185;
+      shade.animate([{opacity:0},{opacity:1}],{
+        direction,duration:fadeDuration,delay:direction==='reverse'?duration-fadeDuration:0,
+        easing:'ease-out',fill:'both'
+      });
+      return portrait.animate([{transform:tile},{transform:'none'}],{
+        direction,duration,easing:'cubic-bezier(.38,0,.16,1)',fill:'both'
+      }).finished;
+    },
+    library(target) {
+      dialog.classList.add('over-library');
+      const duration = 460, easing = 'cubic-bezier(.48,0,.22,1)';
+      const visible = target?.width && target.left >= 0 && target.right <= innerWidth &&
+        target.top >= 0 && target.bottom <= innerHeight;
+      const end = visible ? {transform:fit(target)} : {transform:'scale(.8)',opacity:0};
+      portrait.animate([{transform:'none'},end],{direction,duration,easing,fill:'both'});
+      lift = document.querySelector('main .library').animate([{transform:'translateY(1.2em)'},{transform:'none'}],{
+        direction,duration,easing:'cubic-bezier(.22,.7,.2,1)'
+      });
+      return shade.animate([{opacity:1},{opacity:0}],{direction,duration,easing,fill:'both'}).finished;
+    },
+    remove() {
+      dialog.classList.remove('over-library');
+      lift?.cancel();
+      for (const animation of stage.getAnimations({subtree:true})) animation.cancel();
+      source.style.visibility = '';
+      stage.remove();
+    }
+  };
+}
+
+export function startProfileTransition(dialog, button) {
+  const motion = profileMotion(dialog,button,'normal');
+  if (!motion) return null;
+  // A failed or canceled profile request can tear down the stage before reveal.
+  const arrived = motion.picker().catch(()=>{});
   return {
     async reveal() {
       // Load artwork in parallel with the first move, but don't hold Home
@@ -27,25 +64,34 @@ export function startProfileTransition(dialog, button) {
       const images = document.querySelectorAll('#featureImage:not([hidden]),#featurePoster:not([hidden]),#chipAvatar img');
       const decoded = Promise.allSettled([...images].map(image=>image.decode()));
       const artworkReady = Promise.race([decoded,new Promise(resolve=>setTimeout(resolve,420))]);
-      await Promise.allSettled([arrive.finished,artworkReady]);
-      const target = document.querySelector('#chipAvatar .avatar-tile')?.getBoundingClientRect();
-      dialog.classList.add('revealing-home');
-      const duration = 460, easing = 'cubic-bezier(.48,0,.22,1)';
-      const visible = target?.width && target.left >= 0 && target.right <= innerWidth &&
-        target.top >= 0 && target.bottom <= innerHeight;
-      const end = visible ? {transform:fit(target)} : {transform:'scale(.8)',opacity:0};
-      portrait.animate([{transform:'none'},end],{duration,easing,fill:'forwards'});
-      document.querySelector('main .library').animate([{transform:'translateY(1.2em)'},{transform:'none'}],{
-        duration,easing:'cubic-bezier(.22,.7,.2,1)'
-      });
-      const fade = shade.animate([{opacity:1},{opacity:0}],{duration,easing,fill:'forwards'});
-      // A canceled animation should still let the prepared Home screen open.
-      await fade.finished.catch(()=>{});
+      await Promise.allSettled([arrived,artworkReady]);
+      await motion.library(document.querySelector('#chipAvatar .avatar-tile')?.getBoundingClientRect()).catch(()=>{});
     },
-    remove() {
-      dialog.classList.remove('revealing-home');
-      source.style.visibility = '';
-      stage.remove();
-    }
+    remove:motion.remove
   };
+}
+
+export async function returnToProfiles(dialog, button, origin) {
+  if (!origin?.width) return;
+  const motion = profileMotion(dialog,button,'reverse');
+  if (!motion) return;
+  // Keep the picker responsive to quick selections, remote navigation and Back.
+  const events = new AbortController();
+  const stop = () => {
+    if (events.signal.aborted) return;
+    events.abort();
+    motion.remove();
+  };
+  for (const type of ['click','focusin','close','wheel']) {
+    dialog.addEventListener(type,stop,{capture:true,signal:events.signal});
+  }
+  window.addEventListener('resize',stop,{signal:events.signal});
+  try {
+    await motion.library(origin);
+    if (!events.signal.aborted && dialog.open) await motion.picker();
+  } catch (error) {
+    if (error.name !== 'AbortError') throw error;
+  } finally {
+    stop();
+  }
 }

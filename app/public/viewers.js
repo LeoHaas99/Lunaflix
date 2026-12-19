@@ -1,5 +1,5 @@
 import {presets,defaultPresets,face,glyph} from './avatar-presets.js';
-import {startProfileTransition} from './profile-transition.js';
+import {startProfileTransition,returnToProfiles} from './profile-transition.js';
 const $=s=>document.querySelector(s);
 const context=new URL(location.href).searchParams.get('layout')==='tv'?'tv':'desk';
 const key='lunaflix.viewer.'+context;
@@ -113,9 +113,21 @@ export function connectViewers(post,enterHome){
    if(dialog.open)focus(button);
   }
  }
- async function open(){
-  if(saving||switching)return;grid('choose',selected,false);if(!dialog.open)dialog.showModal();focus($('#viewerList [aria-pressed=true]'));
-  try{const r=await fetch('/api/profiles');if(r.ok){const next=(await r.json()).profiles;if(dialog.open&&!switching&&mode==='choose'&&JSON.stringify(next)!==JSON.stringify(people)){const id=document.activeElement?.dataset.viewer;people=next;grid('choose',id||selected);}}}catch{}
+ async function open(origin){
+  if(saving||switching||dialog.open)return;
+  grid('choose',selected,false);
+  const request=generation,active=$('#viewerList [aria-pressed=true]');
+  dialog.showModal();
+  focus(active);
+  // Refresh in parallel, without rearranging the tiles mid-animation.
+  try{
+   const [r]=await Promise.all([fetch('/api/profiles'),returnToProfiles(dialog,active,origin)]);
+   if(!r.ok)return;
+   const next=(await r.json()).profiles;
+   if(request!==generation||!dialog.open||switching||JSON.stringify(next)===JSON.stringify(people))return;
+   const id=document.activeElement?.dataset.viewer;
+   people=next;grid('choose',id||selected);
+  }catch{}
  }
  function paint(){
   $('#viewerPreview').replaceChildren(face(draft));for(const b of $('#avatarPalette').children)b.setAttribute('aria-pressed',String(draft?.type==='preset'&&draft.id===b.dataset.avatar));
@@ -132,7 +144,11 @@ export function connectViewers(post,enterHome){
   const buttons=presets.map(p=>{const b=document.createElement('button');b.className='avatar-choice';b.type='button';b.dataset.avatar=p.id;b.setAttribute('aria-label',p.name+' avatar');b.title=p.name;b.append(face({type:'preset',id:p.id}));return b;});
   $('#avatarPalette').replaceChildren(...buttons);paint();focus(input);
  }
- $('#chooseProfile').onclick=open;
+ $('#chooseProfile').onclick=()=>{
+  // Opening the modal takes focus off the TV rail, so measure the chip first.
+  const chip=document.documentElement.dataset.look==='cinema'&&$('#chipAvatar .avatar-tile');
+  return open(chip?chip.getBoundingClientRect():null);
+ };
  $('#manageViewers').onclick=()=>grid(mode==='manage'?'choose':'manage');
  $('#viewerList').onclick=e=>{
   const b=e.target.closest('button');if(!b||switching)return;

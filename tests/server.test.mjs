@@ -311,7 +311,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     });
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
-      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({continueWatching:{kind:'all',sort:'recent'},status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
+      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({continueWatching:{kind:'all',sort:'recent'},directorSort:'name',status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
       const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
       const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
       assert.deepEqual(library.browseDefaults,allViews(defaults));
@@ -338,6 +338,13 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.deepEqual(await (await post('browse-defaults','main',{views:{collections:collection}})).json(),expected);
       Object.assign(expected,{status:'unwatched',sort:'newest'});expected.views.titles={status:'unwatched',sort:'newest'};
       assert.deepEqual(await (await post('browse-defaults','main',expected.views.titles)).json(),expected,'an old client cannot overwrite the other views');
+      const randomViews={titles:{status:'',sort:'random'},series:{status:'watched',sort:'random'},directors:{status:'unwatched',sort:'random'}};
+      Object.assign(expected.views,randomViews);
+      Object.assign(expected,randomViews.titles,{directorSort:'mostMovies'});
+      assert.deepEqual(await (await post('browse-defaults','main',{views:randomViews,directorSort:'mostMovies'})).json(),expected);
+      assert.deepEqual(await (await post('browse-defaults','main',{views:{}})).json(),expected,'older clients preserve the director order');
+      for(const bad of [{directorSort:'oldest'},{directorSort:null},{views:{collections:randomViews.titles}}])
+        assert.equal((await post('browse-defaults','main',{views:{},...bad})).status,400);
       for(const invalid of [null,{}, {status:'any',sort:'title'},{status:'watched',sort:'random'},{...a,showSingleMovieDirectors:'false'},{views:null},{views:[]},{views:{home:b}},{views:{titles:{sort:'title'}}},{views:{directors:changes.directors,series:{status:'',sort:'bad'}}}]){
         assert.equal((await post('browse-defaults','main',invalid)).status,400);
       }

@@ -5,7 +5,7 @@ import {browseView,collectionDiscoveryDefaults,readBrowseDefaults,updateBrowseDe
 test('each browsing view has its own draft, temporary filters and reset target',async t=>{
  const nodes=new Map(),node=()=>({querySelectorAll:()=>[],value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
  const get=s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);};
- const keys=['continueKind','continueSort','section','status','sort','splitCollectionSeasons','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
+ const keys=['continueKind','continueSort','section','status','sort','directorSort','splitCollectionSeasons','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  const kinds=['all','movie','series'].map(value=>({value,setAttribute(key,state){this[key]=state;}}));
@@ -97,6 +97,28 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.deepEqual(home(),['all','recent']);
  assert.equal(get('#missingDirectorMovies').checked,false);assert.equal(get('#splitCollectionSeasons').checked,false);
  assert.equal(get('#directorDiscoveryScope').value,'features');assert.equal(get('#hideUnreleasedDirectorMovies').checked,true);
+ control.enter('directors',true);control.open();
+ assert.equal(get('#sort').value,'name');
+ assert.equal(get('#directorOrderField').hidden,false);
+ fields.directorSort.value='mostMovies';fields.sort.value='random';
+ edit('series');fields.sort.value='random';edit('directors');
+ assert.equal(fields.directorSort.value,'mostMovies');
+ await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
+ assert.equal(get('#sort').value,'mostMovies');
+ get('#filterSort').value='random';get('#filterSort').onchange();
+ assert.equal(get('#sort').value,'random');
+ const directors=[['A'],['B'],['C'],['D']],totals=new Map();
+ const shuffled=control.sortDirectors(directors,totals);
+ control.enter('directors');
+ assert.equal(get('#sort').value,'random');
+ get('#sort').value='longest';get('#sort').onchange();
+ control.enter('directors',true);
+ assert.deepEqual(control.sortDirectors(directors,totals),shuffled);
+ assert.equal(get('#sort').value,'random');
+ control.enter('directors');assert.equal(get('#sort').value,'longest');
+ control.enter('series');assert.equal(get('#sort').value,'random');
+ control.enter('directors',true);assert.equal(get('#sort').value,'mostMovies');
+ control.enter('directors');assert.equal(get('#sort').value,'random');
 });
 
 for(const [titles,directors] of [['shortest','longest'],['lastAdded','firstAdded']])

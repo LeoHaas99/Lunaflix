@@ -3,6 +3,7 @@
       Width="1440" Height="810" TextElement.Foreground="White" TextElement.FontFamily="Segoe UI"
       Cursor="{DynamicResource paw-arrow}" Background="#01000000">
   <Grid.Resources>
+    <DropShadowEffect x:Key="ControlShadow" Color="Black" Direction="270" ShadowDepth="1" BlurRadius="4" Opacity=".8" RenderingBias="Quality"/>
     <!-- Both paths are centered on (19,19) in the same 38-unit square.
          Mirror only the arrow so font metrics cannot shift the number. -->
     <PathGeometry x:Key="SkipArrow" Figures="M8.4,1.5 L8.3934,8.3934 15.3,8.4 M8.3934,8.3934 A15,15 0 1 1 4,19"/>
@@ -97,35 +98,21 @@
 
   <!-- A layered window passes zero-alpha pixels to the app beneath it. The
        root's minimum alpha keeps the cursor and video clicks here while visible. -->
-  <Grid x:Name="TopFade" Height="156" VerticalAlignment="Top">
-    <Grid.Background>
-      <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#D6000000" Offset="0"/>
-        <GradientStop Color="#99000000" Offset=".40"/>
-        <GradientStop Color="#00000000" Offset="1"/>
-      </LinearGradientBrush>
-    </Grid.Background>
+  <Grid x:Name="TopFade" Height="132" VerticalAlignment="Top">
     <Grid Height="100" VerticalAlignment="Top" Margin="252,0">
-      <TextBlock x:Name="Title" FontWeight="SemiBold" FontSize="{DynamicResource TitleSize}"
+      <TextBlock x:Name="Title" FontWeight="SemiBold" FontSize="{DynamicResource TitleSize}" Effect="{StaticResource ControlShadow}"
+                 HorizontalAlignment="Center"
                  TextTrimming="CharacterEllipsis" TextAlignment="Center" VerticalAlignment="Center"/>
     </Grid>
-    <Button x:Name="Back" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18,21,0,0" Tag="Back to Lunaflix">
+    <Button x:Name="Back" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18,21,0,0" Tag="Back to Lunaflix" Effect="{StaticResource ControlShadow}">
       <Canvas Width="36" Height="36"><Path StrokeThickness="3.1" Data="M32,18 H4 M17,5 L4,18 17,31"/></Canvas>
     </Button>
     <Border x:Name="BackHint" Style="{StaticResource Hint}" Background="Transparent" Padding="0" Height="58" Margin="82,21,0,0" VerticalAlignment="Top">
-      <TextBlock Text="Back to Lunaflix" VerticalAlignment="Center"/>
+      <TextBlock Text="Back to Lunaflix" VerticalAlignment="Center" Effect="{StaticResource ControlShadow}"/>
     </Border>
   </Grid>
 
-  <Grid x:Name="BottomFade" Height="224" VerticalAlignment="Bottom">
-    <Grid.Background>
-      <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#00000000" Offset="0"/>
-        <GradientStop Color="#42000000" Offset=".25"/>
-        <GradientStop Color="#B8000000" Offset=".55"/>
-        <GradientStop Color="#EC000000" Offset="1"/>
-      </LinearGradientBrush>
-    </Grid.Background>
+  <Grid x:Name="BottomFade" Height="188" VerticalAlignment="Bottom">
     <Grid x:Name="Seek" Margin="36,0,36,87" Background="Transparent" VerticalAlignment="Bottom" Height="36">
       <Grid.Style>
         <Style TargetType="Grid">
@@ -136,7 +123,9 @@
           </Style.Triggers>
         </Style>
       </Grid.Style>
-      <Border x:Name="Rail" Height="5" CornerRadius="3" Background="#50FFFFFF"/>
+      <Border x:Name="Rail" Height="5" CornerRadius="3" Background="#70FFFFFF">
+        <Border BorderBrush="#5C000000" BorderThickness=".8" CornerRadius="4" Margin="-.8"/>
+      </Border>
       <Border x:Name="Preview" Height="7" CornerRadius="4" Background="#60FFFFFF" HorizontalAlignment="Left" Width="0"/>
       <Border x:Name="Played" Height="5" CornerRadius="4" Background="{DynamicResource Accent}" HorizontalAlignment="Left" Width="0"/>
       <Ellipse x:Name="Head" Width="13" Height="13" Fill="{DynamicResource Accent}" HorizontalAlignment="Left"><Ellipse.RenderTransform><TranslateTransform X="-6.5"/></Ellipse.RenderTransform></Ellipse>

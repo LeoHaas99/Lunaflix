@@ -18,7 +18,23 @@ export function movieSeconds(group,sort){
  const times=(group.files||[]).map(f=>f.duration).filter(n=>Number.isFinite(n)&&n>0);
  return times.length?(sort==='shortest'?Math.min(...times):Math.max(...times)):null;
 }
-export function sortCatalogue(groups,artwork,sort){
+// Keep ranks by identity across redraws, filtering, and late-arriving results.
+function shuffled(items,key,ranks=new Map()){
+ for(const item of items){
+  const id=key(item);
+  if(!ranks.has(id))ranks.set(id,Math.random());
+ }
+ return items.slice().sort((a,b)=>ranks.get(key(a))-ranks.get(key(b)));
+}
+export function sortDirectors(entries,counts,sort,ranks){
+ if(sort==='random')return shuffled(entries,entry=>entry[0],ranks);
+ const byCount=sort==='mostMovies'?-1:sort==='fewestMovies'?1:0;
+ const byName=sort==='nameDesc'?-1:1;
+ return entries.slice().sort(([a],[b])=>
+  byCount*((counts.get(a)||0)-(counts.get(b)||0))||byName*a.localeCompare(b));
+}
+export function sortCatalogue(groups,artwork,sort,ranks){
+ if(sort==='random')return shuffled(groups,group=>group.id,ranks);
  if(sort==='lastAdded'||sort==='firstAdded'){
   const direction=sort==='firstAdded'?1:-1;
   return groups.map(group=>{

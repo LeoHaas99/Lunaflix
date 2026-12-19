@@ -84,12 +84,8 @@ internal sealed class PlayerView {
         Color tint=(Color)ColorConverter.ConvertFromString("#"+parts[0]);
         Color surface=(Color)ColorConverter.ConvertFromString("#"+parts[1]);
         Color accent=(Color)ColorConverter.ConvertFromString("#"+parts[2]);
-        foreach(string area in new[]{"TopFade","BottomFade"}){
-            var grid=Part<Grid>(area);
-            var brush=((LinearGradientBrush)grid.Background).Clone();
-            foreach(var stop in brush.GradientStops)stop.Color=Color.FromArgb(stop.Color.A,tint.R,tint.G,tint.B);
-            grid.Background=brush;
-        }
+        SetFade(Part<Grid>("TopFade"),tint,.54);
+        SetFade(Part<Grid>("BottomFade"),tint,.62);
         var accentBrush=new SolidColorBrush(accent);
         Root.Resources["Accent"]=accentBrush;
         PlayerCursor.Load(Root.Resources,accentBrush);
@@ -101,6 +97,36 @@ internal sealed class PlayerView {
         Root.Resources["TimeSize"]=Math.Round(18*textScale);
         Root.Resources["TrackSize"]=Math.Round(17*textScale);
         Root.Resources["HeadingSize"]=Math.Round(22*textScale);
+    }
+    // Dark tints have very few levels after premultiplication. Dither the
+    // rounding across a small fixed tile so rows don't form visible bands.
+    // Build it once per player so the texture stays still as the video plays.
+    static void SetFade(Grid area,Color tint,double peak) {
+        const int width=128;
+        int height=(int)area.Height*2;
+        bool top=area.VerticalAlignment==VerticalAlignment.Top;
+        var pixels=new byte[width*height*4];
+        var noise=new Random(17);
+        for(int y=0;y<height;y++){
+            double t=(double)y/(height-1);
+            double opacity=peak*t*t*(3-2*t);
+            double color=opacity*.28;
+            int i=(top?height-1-y:y)*width*4;
+            for(int x=0;x<width;x++){
+                double d=noise.NextDouble();
+                pixels[i++]=(byte)(color*tint.B+d);
+                pixels[i++]=(byte)(color*tint.G+d);
+                pixels[i++]=(byte)(color*tint.R+d);
+                pixels[i++]=(byte)(opacity*255+d);
+            }
+        }
+        var image=BitmapSource.Create(width,height,96,96,PixelFormats.Pbgra32,null,pixels,width*4);
+        var brush=new ImageBrush(image){
+            TileMode=TileMode.FlipXY,ViewportUnits=BrushMappingMode.Absolute,
+            Viewport=new Rect(0,0,width/2,area.Height)
+        };
+        brush.Freeze();
+        area.Background=brush;
     }
     void Wake(){if(Activity!=null)Activity();}
     static Visibility Show(bool visible){return visible?Visibility.Visible:Visibility.Collapsed;}

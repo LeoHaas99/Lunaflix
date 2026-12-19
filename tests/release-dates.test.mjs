@@ -5,7 +5,32 @@ import os from 'node:os';
 import path from 'node:path';
 import {Artwork} from '../app/tmdb.mjs';
 import {assignMovieDates,backfillMovieDates} from '../app/library.mjs';
-import {validReleaseDate,dateLabel,yearLabel,movieSeconds,sortCatalogue} from '../app/public/release-dates.js';
+import {validReleaseDate,dateLabel,yearLabel,movieSeconds,sortCatalogue,sortDirectors} from '../app/public/release-dates.js';
+
+test('a shuffle survives filtering, object replacement and newly discovered titles',()=>{
+ const titles=['a','b','c','d'].map(id=>({id,title:id}));
+ const ranks=new Map([['a',.7],['b',.9],['c',.2]]);
+ const sort=list=>sortCatalogue(list,{},'random',ranks).map(g=>g.id);
+ assert.deepEqual(sort(titles.slice(0,3)),['c','a','b']);
+ assert.deepEqual(sort([{id:'b'},{id:'c'}]),['c','b']);
+ const all=sort(titles);
+ assert.deepEqual(all.filter(id=>id!=='d'),['c','a','b']);
+ assert.deepEqual(sort(titles.slice().reverse()),all);
+ assert.deepEqual(titles.map(g=>g.id),['a','b','c','d']);
+});
+
+test('director counts use the whole library, break ties by name and leave movie order alone',()=>{
+ const entries=[['B',[1]],['C',[2,3]],['A',[4]]];
+ const totals=new Map([['A',5],['B',5],['C',2]]);
+ const ranks=new Map([['A',.5],['B',.7],['C',.1]]);
+ const names=order=>sortDirectors(entries,totals,order,ranks).map(([name])=>name);
+ assert.deepEqual(names('name'),['A','B','C']);
+ assert.deepEqual(names('nameDesc'),['C','B','A']);
+ assert.deepEqual(names('mostMovies'),['A','B','C']);
+ assert.deepEqual(names('fewestMovies'),['C','A','B']);
+ assert.deepEqual(names('random'),['C','A','B']);
+ assert.deepEqual(entries,[['B',[1]],['C',[2,3]],['A',[4]]]);
+});
 
 test('movie additions survive rescans and new editions, with ties by title and missing dates last',async()=>{
  const movie=(groupId,addedAt)=>({kind:'movie',groupId,addedAt});

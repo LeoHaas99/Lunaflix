@@ -171,11 +171,11 @@ function filtered(discoverShelves=false,splitSeasons=false){
   &&(!q||[g.title,g.year,...(g.directors||[]),...(mixed?[]:g.collections)].join(' ').toLocaleLowerCase().includes(q))
   &&(!col||g.collections.includes(col))&&(discoverShelves||!status||splitSeasons&&g.kind==='series'||(status==='watched')===watched(g))
   &&(discoverShelves||home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
- return home?continueList(list,progressFor,browse.continueKind,$('#continueSort').value):sortCatalogue(list,library.artwork,$('#sort').value);
+ return home?continueList(list,progressFor,browse.continueKind,$('#continueSort').value):browse.sortTitles(list,library.artwork);
 }
 // The drawer and the inline tabs use the same status handlers and reset path.
 $('#filterStatus').append($('.filters .watch-switch').cloneNode(true));
-const browse=connectBrowse(()=>{if(library){collections();render();}},post);
+const browse=connectBrowse(()=>{if(library){collections();render();}},post,resetCataloguePosition);
 const filmography=createFilmography((shelf,options)=>post('directors/filmography',{shelf,...options}),render);
 const collectionFilms=createFilmography((id,options,signal)=>post('collections/filmography',{id,...options,tvFilter:browse.collectionTV,showHidden:$('#showHiddenTitles').checked},signal),render,(id,result)=>{
  const c=library.customCollections?.find(row=>row.id===id);
@@ -268,13 +268,13 @@ function render(){
  const row=cinema.prepare(view,movieLayout==='folders');
  if(view==='favorites'&&!cinematic()){navigateTo('home');return;}
  const saved=view==='favorites';
- browse.enter(saved?'favorites':browseView(view,movieLayout));
+ const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
+ browse.enter(saved?'favorites':browseView(view,movieLayout),folderOverview);
  creditObserver?.disconnect();creditData.clear();
  try{
   const mixed=view==='collections',home=view==='home',movie=view==='movie';
   if(mixed&&openedCollectionId&&!openCollection()){openedCollectionId=null;$('#search').value=collectionOverviewQuery;}
   const record=mixed?openCollection():null,overview=mixed&&!record;
-  const folderMode=movie&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
   const favorite=record?favoriteTargets.find('collection',record.id):folderMode&&folder?favoriteTargets.director(folder):null;
   if(!cinematic()||fromFavorites?.profile!==library.profile.id||!favorite)fromFavorites=null;
   $('#folderBack').textContent=fromFavorites?'← Favorites':'← All directors';
@@ -299,7 +299,7 @@ function render(){
   if(saved){
    const {shelves,titles}=favoriteContents(favorites.targets,groups,library.customCollections,$('#favoriteKind').value,$('#search').value);
    const status=$('#status').value;
-   list=sortCatalogue(titles.filter(g=>!status||(status==='watched')===watched(g)),library.artwork,$('#sort').value);
+   list=browse.sortTitles(titles.filter(g=>!status||(status==='watched')===watched(g)),library.artwork);
    sections=favoriteSections(list,shelves);
    savedCount=shelves.length+list.length;
    canFilterSaved=!!titles.length;
@@ -316,7 +316,7 @@ function render(){
    const q=$('#search').value.trim().toLocaleLowerCase();
    const extra=remote.titles.filter(g=>(showHidden||!hidden.has(hiddenKey(g)))&&(!q||[g.title,g.year,...g.directors].join(' ').toLocaleLowerCase().includes(q))&&(!$('#missingCovers').checked||!g.art.poster));
    missingCount=extra.length;shelfLibrary={...library,artwork:{...library.artwork,...remote.artwork}};
-   list=sortCatalogue([...list,...extra],shelfLibrary.artwork,$('#sort').value);
+   list=browse.sortTitles([...list,...extra],shelfLibrary.artwork);
   }
   const seasonStatus=seasonDates.set(split?record.id:null,split?seasonShows(list,shelfLibrary.artwork):[]);
   seasonCards=new Map();
@@ -354,7 +354,7 @@ function render(){
   $('#continueControls').hidden=!home||list.length<=pageSize();$('.hero').hidden=!home;
   $('.layout-bar').hidden=$('#movieLayouts').hidden=!movie;$('.filters').hidden=home||overview||saved&&!canFilterSaved;
   $('#folderBack').hidden=!folderMode||!folder;$('#collectionField').hidden=folderMode||mixed||saved;
-  $('#sortField').hidden=cinematic()||folderOverview;$('#sortControl').hidden=home||overview||folderOverview;
+  $('#sortField').hidden=cinematic();$('#sortControl').hidden=home||overview;
   $('#showFilters').hidden=saved;
   $('#singleDirectorField').hidden=!movie;
   $('#missingDirectorField').hidden=!folderMode;$('#discoveryOptions').hidden=!discover;
@@ -752,7 +752,7 @@ document.addEventListener('click',async e=>{
   }
  }catch(err){toast(err.message);}
 });
-for(const id of ['search','collection','missingCovers','missingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','missingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showCollectionTV','collectionTVScope','showHiddenTitles','splitCollectionSeasons','sort'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
+for(const id of ['search','collection','missingCovers','missingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','missingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showCollectionTV','collectionTVScope','showHiddenTitles','splitCollectionSeasons'])$('#'+id).addEventListener(id==='search'?'input':'change',render);
 $('#surprise').onclick=()=>{const pool=view==='home'?groups.filter(g=>g.kind==='movie'):filtered();const list=pool.filter(g=>!watched(g));const choices=list.length?list:pool;if(choices.length)detail(choices[Math.floor(Math.random()*choices.length)].id);else toast('No titles match your filters.');};
 $('#rescan').onclick=async()=>{const b=$('#rescan');b.disabled=true;b.textContent='Scanning…';try{await post('scan');await load();toast('Library refreshed');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='Rescan library';}};
 $('#blackScreen').onclick=async()=>{
@@ -831,7 +831,7 @@ function navigateTo(section,shortcut=null){
 function renderFolders(list){
  const buckets=new Map();
  for(const g of list)for(const name of g.collections){if(!buckets.has(name))buckets.set(name,[]);buckets.get(name).push(g);}
- const entries=[...buckets].filter(([name])=>visibleDirector(name)).sort(([a],[b])=>a.localeCompare(b));
+ const entries=browse.sortDirectors([...buckets].filter(([name])=>visibleDirector(name)),shelfCounts);
  // A watch filter changes the count, but the artwork still represents the full shelf.
  const covers=new Map();
  if(cinematic())for(const movie of groups){

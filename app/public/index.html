@@ -94,7 +94,7 @@
  <div class="panel-fields">
   <label id="filterOrder" class="cinema-only">Sort by<select id="filterSort"></select></label>
   <label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label>
-  <label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option><option data-movie-sort value="lastAdded">Last added</option><option data-movie-sort value="firstAdded">First added</option><option data-movie-sort value="shortest">Shortest first</option><option data-movie-sort value="longest">Longest first</option></select></label>
+  <label id="sortField">Sort by<select id="sort" aria-label="Sort"></select></label>
   <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons"> Show TV seasons separately</label>
   <div class="filter-checks">
    <label class="missing-filter" id="singleDirectorField"><input type="checkbox" id="singleMovieDirectors"> Show directors with only one movie</label>
@@ -173,7 +173,8 @@
    </div>
    <div id="defaultCatalogueFields" class="panel-fields">
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>
-    <label>Default sort order<select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option><option data-movie-sort value="lastAdded">Last added</option><option data-movie-sort value="firstAdded">First added</option><option data-movie-sort value="shortest">Shortest first</option><option data-movie-sort value="longest">Longest first</option></select></label>
+    <label id="directorOrderField" hidden>Director order<select name="directorSort"><option value="name">Name A–Z</option><option value="nameDesc">Name Z–A</option><option value="mostMovies">Most movies</option><option value="fewestMovies">Fewest movies</option><option value="random">Random</option></select></label>
+    <label><span id="titleOrderLabel">Default sort order</span><select name="sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option><option data-movie-sort value="lastAdded">Last added</option><option data-movie-sort value="firstAdded">First added</option><option data-movie-sort value="shortest">Shortest first</option><option data-movie-sort value="longest">Longest first</option><option data-random-sort value="random">Random</option></select></label>
    </div>
    <div id="browseDirectorOption" class="panel-fields filter-checks" hidden>
     <label class="missing-filter"><input type="checkbox" name="showSingleMovieDirectors"> Show directors with only one movie</label>

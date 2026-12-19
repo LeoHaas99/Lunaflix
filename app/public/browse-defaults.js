@@ -4,8 +4,11 @@ export function browseView(section,movieLayout){
  return section==='series'||section==='collections'?section:null;
 }
 export const movieView=key=>key==='titles'||key==='directors';
+export const canShuffleTitles=key=>movieView(key)||key==='series';
+const directorSorts=['name','nameDesc','mostMovies','fewestMovies','random'];
 const validPair=(p,key)=>p&&['','unwatched','watched'].includes(p.status)&&
- (['title','oldest','newest'].includes(p.sort)||movieView(key)&&['shortest','longest','lastAdded','firstAdded'].includes(p.sort));
+ (['title','oldest','newest'].includes(p.sort)||canShuffleTitles(key)&&p.sort==='random'||
+  movieView(key)&&['shortest','longest','lastAdded','firstAdded'].includes(p.sort));
 const pair=({status,sort})=>({status,sort});
 const tvScopes=['scripted','noTalk','all'];
 // Preserve the 0.44.0 TV-grid flags for older open clients. Only Collections still uses a split view.
@@ -23,6 +26,7 @@ export function readBrowseDefaults(record){
  const views=Object.fromEntries(browseViews.map(key=>[key,pair(validPair(record?.views?.[key],key)?record.views[key]:fallback)]));
  // The flat fields keep already-open older clients working.
  return {...views.titles,views,
+  directorSort:directorSorts.includes(record?.directorSort)?record.directorSort:'name',
   continueWatching:validContinue(record?.continueWatching)?continuePair(record.continueWatching):{kind:'all',sort:'recent'},
   ...enabledSeasonPrefs(record),...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
 }
@@ -35,6 +39,8 @@ export function updateBrowseDefaults(stored,patch){
  if(patch.hideUnreleasedDirectorMovies!==undefined&&typeof patch.hideUnreleasedDirectorMovies!=='boolean')throw new TypeError('Choose whether to hide unreleased movies.');
  for(const k of seasonPrefs)if(Object.hasOwn(patch,k)&&typeof patch[k]!=='boolean')throw new TypeError('Choose valid TV season display preferences.');
  const current=readBrowseDefaults(stored),options={showSingleMovieDirectors:patch.showSingleMovieDirectors??current.showSingleMovieDirectors,showMissingDirectorMovies:patch.showMissingDirectorMovies??current.showMissingDirectorMovies,directorDiscoveryScope:patch.directorDiscoveryScope??current.directorDiscoveryScope,hideUnreleasedDirectorMovies:patch.hideUnreleasedDirectorMovies??current.hideUnreleasedDirectorMovies};
+ if(Object.hasOwn(patch,'directorSort')&&!directorSorts.includes(patch.directorSort))invalid();
+ options.directorSort=patch.directorSort??current.directorSort;
  if(Object.hasOwn(patch,'continueWatching')&&!validContinue(patch.continueWatching))throw new TypeError('Choose a valid Continue watching type and sort order.');
  options.continueWatching=continuePair(patch.continueWatching??current.continueWatching);
  Object.assign(options,enabledSeasonPrefs({...current,...patch}));
