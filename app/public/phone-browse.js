@@ -58,7 +58,6 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   cover.append(el('span','fallback',group.title));
   if(group.poster)cover.append(image(group.poster));
   if(seen)cover.append(chip('check'));
-  if(savedEntry(group,history))cover.append(chip('heart'));
   const entry=continueFor(group,history.positions);
   if(entry?.inProgress&&entry.duration)cover.append(progress(entry));
   card.append(cover);
@@ -186,7 +185,6 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   if(title.missing)frame.append(el('span','availability','Not in library'));
   else{
    if(seen)frame.append(chip('check'));
-   if(recent&&savedEntry(title,history))frame.append(chip('heart'));
    const entry=continueFor(title,history.positions);
    if(entry?.inProgress&&entry.duration)frame.append(progress(entry));
   }
@@ -273,7 +271,7 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   if(empty){
    const none=view==='favorites'&&!history.favorites?.length;
    $('empty').querySelector('h3').textContent=none?'No favorites yet':shelf&&!shelf.count?'No titles on this PC':'No matches';
-   $('empty').querySelector('p').textContent=none?'Tap the heart on a title, director or collection to save it here.':shelf&&!shelf.count?'This collection has no titles in your library.':'Try another search or change your filters.';
+   $('empty').querySelector('p').textContent=none?'Open a movie, show, director or collection and tap the heart to save it here.':shelf&&!shelf.count?'This collection has no titles in your library.':'Try another search or change your filters.';
    $('reset').hidden=none||!!shelf&&!shelf.count;
   }
   if(view==='favorites'){

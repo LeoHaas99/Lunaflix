@@ -910,8 +910,8 @@ html[data-look=cinema] {
   .preview-copy :empty {display:none}
   &[data-screen=tv] .preview-copy {font-size:max(14px,4.42cqw)}
   &[data-screen=tv][data-tv-text=extra] .preview-copy {font-size:max(16px,4.85cqw)}
-  #catalogueScroll .preview-open:is(:focus-visible,:has(.card:focus-visible)),
-  &[data-remote=on] #catalogueScroll .preview-open:is(:focus,:has(.card:focus)) {
+  #catalogueScroll .preview-open:focus-visible,
+  &[data-remote=on] #catalogueScroll .preview-open:focus {
     & .poster {outline:none}
     &::after {
       content:"";position:absolute;inset:0 calc(-1 * var(--reach)) 0 0;pointer-events:none;

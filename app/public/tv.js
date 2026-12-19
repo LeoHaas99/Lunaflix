@@ -239,8 +239,7 @@ function seasonArrows(el,key){
  return focus(target.querySelector(action)||target.querySelector('.play'));
 }
 function stepAlongRow(el,row,left,change){
- const cell=el.closest('.media-cell')||el;
- const next=left?cell.previousElementSibling:cell.nextElementSibling;
+ const next=left?el.previousElementSibling:el.nextElementSibling;
  if(next)return focus(tileOf(next));
  if(!visible(change))return false;
  change.click();

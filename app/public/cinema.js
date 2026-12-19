@@ -290,14 +290,14 @@ function arrangeControls() {
   return () => restore.forEach(undo => undo());
 }
 
-// Keep the heart a separate button so opening a title never changes a favorite.
-export function decorateTiles(grid, catalog, entries) {
+// Only director and collection cards have favorite shortcuts.
+export function decorateShelves(grid, catalog, entries) {
   const saved = new Set(entries.map(f => f.type + ':' + f.id));
-  for (const tile of grid.querySelectorAll('.catalogue-tile,.scene-card')) {
-    const {folder,collectionId,id,kind,saved:shortcut} = tile.dataset;
+  for (const tile of grid.querySelectorAll('.scene-card')) {
+    const {folder,collectionId,kind,saved:shortcut} = tile.dataset;
+    if (kind !== 'director' && kind !== 'collection') continue;
     const target = shortcut ? entries.find(f => f.type === kind && f.id === shortcut)
-      : folder ? catalog.director(folder)
-      : collectionId ? catalog.find('collection',collectionId) : catalog.find('title',id);
+      : folder ? catalog.director(folder) : catalog.find('collection',collectionId);
     if (!target) continue;
     const wrap = document.createElement('div'), button = document.createElement('button');
     const on = saved.has(target.type + ':' + target.id);

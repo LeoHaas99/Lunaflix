@@ -19,7 +19,7 @@ import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseD
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
-import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,renderMovieRow,landscapePageSize,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
+import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,renderMovieRow,landscapePageSize,decorateDetails,decorateShelves,homeTitles,posterInfo,resumeCaption} from './cinema.js';
 import {connectCategories,categoryTitles,recentLogos} from './home-categories.js';
 
 watchUpdates();
@@ -314,7 +314,15 @@ $('#grid').addEventListener('click',event=>{
  const tile=event.target.closest('[data-saved]');
  if(!tile)return;
  const entry=favorites.targets.find(f=>f.id===tile.dataset.saved&&f.type===tile.dataset.kind);
- if(entry&&!entry.unavailable)navigateTo(entry.type==='director'?'movie':'collections',entry);
+ if(!entry)return;
+ if(entry.type==='title'){
+  if(!entry.unavailable)return detail(entry.id);
+  // Keep removed titles manageable from details even without a library record.
+  const dialog=$('#missingMovieDialog');
+  $('#missingMovieContent').innerHTML=`<div class="detail-copy"><h2 id="missingMovieTitle">${esc(entry.name)}</h2><p class="muted">This title is no longer in your library.</p><div class="actions"><button class="secondary">Remove from favorites</button></div></div>`;
+  $('#missingMovieContent button').onclick=()=>{dialog.close();favorites.toggle('title',entry.id);};
+  dialog.showModal();
+ }else if(!entry.unavailable)navigateTo(entry.type==='director'?'movie':'collections',entry);
 });
 const creditObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
  for(const entry of entries){
@@ -501,15 +509,12 @@ function render(){
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
   if(home&&row!=='watch')$('#empty').textContent={recent:'No films in your library yet.',search:'No titles match your search.'}[row];
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
-  if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Use the heart on a movie, show, director or collection to save it here.':$('#search').value?'No favorites match your search.':canFilterSaved&&$('#status').value?'No saved titles match this watch status.':'No favorites in this category yet.';
+  if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Open a movie, show, director or collection and select the heart to save it here.':$('#search').value?'No favorites match your search.':canFilterSaved&&$('#status').value?'No saved titles match this watch status.':'No favorites in this category yet.';
  }finally{
   const movies=view==='home'&&cinematic()&&row!=='search'?groups.filter(g=>g.kind==='movie'):[];
   if(!movies.length)daily.hidden=true;
   updateCategories(!!movies.length,JSON.stringify([library.artworkStatus?.configured,movies.map(g=>[g.id,library.artwork?.[g.id]?.tmdbId])]));
-  if(cinematic()){
-   if(view!=='home'||row==='recent')decorateTiles($('#grid'),favoriteTargets,favorites.targets);
-   if(!$('#recentShelf').hidden)decorateTiles($('#recentGrid'),favoriteTargets,favorites.targets);
-  }
+  if(cinematic()&&(folderOverview||view==='collections'||saved))decorateShelves($('#grid'),favoriteTargets,favorites.targets);
   restore();restoreRecent();
  }
 }

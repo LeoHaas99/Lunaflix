@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,recommendationTitles,remaining,resumeCaption,showPage} from '../app/public/cinema.js';
+import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -49,6 +49,22 @@ test('Cinema director panels and collection mosaics use distinct film stills wit
  assert.match(mixed,/src="still.jpg"/);
  assert.match(mixed,/src="two.jpg"/);
  assert.equal(mixed.match(/src="pick/g).length,1);
+});
+test('Title hearts stay on featured and detail controls, including when a saved title becomes unavailable',()=>{
+ const saved={type:'title',id:movie.id,name:movie.title,unavailable:true};
+ const library={favorites:[saved]};
+ const button={dataset:{},setAttribute(key,value){this[key]=value;}};
+ showHeart(button,library,movie.id);
+ assert.equal(button.dataset.favoriteTitle,movie.id);
+ assert.equal(button['aria-pressed'],'true');
+ showHeart(button,library,show.id);
+ assert.equal(button.dataset.favoriteTitle,show.id);
+ assert.equal(button['aria-pressed'],'false');
+ const unavailable=savedCard({entry:saved,titles:[]},{},String);
+ assert.match(unavailable,/data-kind="title" data-saved="one"/);
+ assert.doesNotMatch(unavailable,/aria-disabled|tile-save|#heart/);
+ const cards=[{dataset:{id:show.id}},{dataset:{kind:'title',saved:saved.id}}];
+ decorateShelves({querySelectorAll:()=>cards},{find:()=>assert.fail('title cards should not need a shelf lookup')},[saved]);
 });
 test('Poster accessible names keep the full movie and series metadata',()=>{
  assert.equal(posterInfo({...movie,directors:['One','Two','Three']},2008,'85 min'),'2008 · 85 min · One · Two · Three');

@@ -10,25 +10,23 @@ function connectPreview(){
  const key='lunaflix.cinema.preview';
  try{enabled.checked=localStorage.getItem(key)!=='off';}catch{}
  let timer,active;
- const cellOf=tile=>tile.closest('.media-cell')||tile;
- const tileIn=cell=>cell?.matches('.card')?cell:cell?.querySelector('.card');
  function hide(){
   clearTimeout(timer);
   if(!active)return;
-  const {cell,panel}=active;active=null;
-  cell.classList.remove('preview-open');
+  const {tile,panel}=active;active=null;
+  tile.classList.remove('preview-open');
   // Reverse the reveal before removing the strip. With reduced motion there
   // are no transitions and the cleanup runs immediately.
   Promise.allSettled(panel.getAnimations().map(a=>a.finished)).then(()=>{
    panel.remove();
-   if(active?.cell!==cell)cell.removeAttribute('data-preview-shift');
+   if(active?.tile!==tile)tile.removeAttribute('data-preview-shift');
   });
  }
  function reveal(tile){
   const group=titles.get(tile.dataset.id);
   if(!group||!tile.isConnected||tile.closest('[inert],[hidden]')||!cinematic()||document.querySelector('dialog[open]')||!$('#cardMenu')?.hidden)return;
-  const cell=cellOf(tile),row=cell.parentElement;
-  const rect=cell.getBoundingClientRect(),bounds=(tile.closest('.continue-viewport')||viewport).getBoundingClientRect();
+  const row=tile.parentElement;
+  const rect=tile.getBoundingClientRect(),bounds=(tile.closest('.continue-viewport')||viewport).getBoundingClientRect();
   if(rect.bottom<=bounds.top||rect.top>=bounds.bottom)return;
   const shift=previewShift(row.getBoundingClientRect(),rect,parseFloat(getComputedStyle(row).columnGap));
   if(shift==null)return;
@@ -48,15 +46,15 @@ function connectPreview(){
    image.src=art.backdrop;
    panel.prepend(image);
   }
-  active={cell,panel};
-  cell.dataset.previewShift=shift;
+  active={tile,panel};
+  tile.dataset.previewShift=shift;
   tile.append(panel);
   // Establish the collapsed position before starting both transitions.
   panel.getBoundingClientRect();
-  cell.classList.add('preview-open');
+  tile.classList.add('preview-open');
  }
  function schedule(tile,focused){
-  if(active&&tile&&active.cell===cellOf(tile))return;
+  if(active&&active.tile===tile)return;
   hide();
   if(!cinematic()||!enabled.checked||!tile?.matches(':is(.catalogue-tile,.missing-title):not(.landscape-tile)')||innerWidth<=680)return;
   timer=setTimeout(()=>reveal(tile),focused?600:450);
@@ -64,23 +62,23 @@ function connectPreview(){
  enabled.onchange=()=>{hide();try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}};
  surface.addEventListener('pointerover',e=>{
   if(e.pointerType==='touch'||document.documentElement.dataset.remote==='on')return;
-  const cell=e.target.closest('.media-cell,.missing-title');
-  if(cell&&!cell.contains(e.relatedTarget))schedule(tileIn(cell),false);
+  const tile=e.target.closest('.card');
+  if(tile&&!tile.contains(e.relatedTarget))schedule(tile,false);
  });
  // A real mouse move hands control back after TV navigation. A stationary
  // cursor over a row moving underneath it should not change the selection.
  surface.addEventListener('pointermove',e=>{
   if(e.pointerType==='mouse'&&document.documentElement.dataset.remote==='on')
-   schedule(tileIn(e.target.closest('.media-cell,.missing-title')),false);
+   schedule(e.target.closest('.card'),false);
  });
  surface.addEventListener('pointerout',e=>{
   if(e.pointerType==='touch'||document.documentElement.dataset.remote==='on')return;
-  const cell=e.target.closest('.media-cell,.missing-title');
-  if(cell&&!cell.contains(e.relatedTarget))hide();
+  const tile=e.target.closest('.card');
+  if(tile&&!tile.contains(e.relatedTarget))hide();
  });
  surface.addEventListener('focusin',e=>schedule(e.target.closest('.card'),true));
  surface.addEventListener('focusout',e=>{
-  if(!active?.cell.contains(e.relatedTarget))hide();
+  if(!active?.tile.contains(e.relatedTarget))hide();
  });
  // Arrow navigation can scroll the grid just after focus moves to a new row.
  viewport.addEventListener('scroll',()=>{

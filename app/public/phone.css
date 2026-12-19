@@ -138,7 +138,6 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 .daily-categories h2 { font-size:clamp(1.13rem,4.8vw,1.38rem); letter-spacing:-.028em; padding-block:.55rem; }
 .landscape-tile .frame { container-type:inline-size; margin:0; }
 .landscape-tile .frame .badge { inset:.35rem .35rem auto auto; width:1.35rem; height:1.35rem; border:none; transform:none; }
-.landscape-tile .frame .badge:has([href$="#heart"]) { inset:.35rem auto auto .35rem; }
 .landscape-tile .badge .icon { width:.87rem; height:.87rem; }
 .daily-categories .missing-title:not(:focus,:active) .frame { filter:grayscale(1); }
 .daily-categories .missing-title:not(:focus,:active) .frame>img { opacity:.55; }

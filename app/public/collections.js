@@ -71,6 +71,10 @@ function withMoviePicks(titles,picks,artwork){
 }
 
 export function savedCard({entry,titles,picks=[]},artwork,esc){
+ // Unavailable titles have no library artwork or playback controls.
+ if(entry.type==='title')return `<button type="button" class="folder-card scene-card" data-kind="title" data-saved="${esc(entry.id)}">
+   <span class="scene-caption"><strong>${esc(entry.name)}</strong><span class="scene-count">Unavailable</span></span>
+  </button>`;
  const summary=titles.length?collectionSummary(titles):picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'Empty collection';
  return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,
   summary:entry.unavailable?'Unavailable':summary,titles:withMoviePicks(titles,picks,artwork),artwork,esc});
