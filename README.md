@@ -15,9 +15,10 @@ Lunaflix is a Windows movie and TV library for a local drive. Browse by title, d
 | OK | Pause or resume. When a control is highlighted, use that control instead. |
 | Up | Select Back to Lunaflix. Press OK to close the video. |
 | Down | Select Play/Pause. Press Right to move through Back 10 seconds, Forward 10 seconds and Settings. |
-| Up from the bottom row | Select the timeline. Use Left or Right to preview 10-second steps, then OK to seek. Down cancels the preview. Up again selects Back to Lunaflix. |
+| Up from the bottom row | Select the timeline. Tap Left or Right to jump 10 seconds immediately. Hold either direction to repeat in increasingly large steps, up to 60 seconds per jump. Release to stop. |
+| On the timeline | OK pauses or resumes. Down returns to Play/Pause. Up selects Back to Lunaflix. |
 | Settings | Left and Right switch between Audio and Subtitles. Up and Down select a track, and OK applies it. Below the lists, select MPC-BE settings for advanced options. |
-| Back | Dismiss settings or cancel a seek. Otherwise close playback and return to Lunaflix. |
+| Back | Dismiss settings or leave the timeline. Otherwise close playback and return to Lunaflix. |
 
 MPC-BE still plays the file with your existing renderer and filters. Lunaflix handles navigation keys and suppresses MPC-BE's toolbar only during fullscreen playback launched from the library. Windowed playback and standalone MPC-BE keep their original controls. To use those controls in fullscreen too, turn off **Settings → Playback → Use Lunaflix controls in fullscreen** before starting the next video. Exclusive fullscreen renderers may prevent Windows overlays from appearing.
 

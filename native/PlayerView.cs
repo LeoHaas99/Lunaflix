@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -22,9 +23,10 @@ internal sealed class PlayerView {
     readonly StackPanel[] columns;
     FrameworkElement selected;
     int column;
-    double? seekTarget;
+    readonly Stopwatch seekAge=new Stopwatch();
+    double requestedPosition;
     internal FrameworkElement Selected {get{return selected;}}
-    internal double? SeekTarget {get{return seekTarget;}}
+    internal bool OnTimeline {get{return selected==seek;}}
     readonly string title;
     double textScale;
     string initialFile;
@@ -130,6 +132,27 @@ internal sealed class PlayerView {
     void Skip(int delta) {
         if(player.ReadPosition())player.Seek(player.Seconds+delta);
     }
+    double CurrentPosition() {
+        // MPC can still report the previous frame while it decodes a seek.
+        // Stack rapid steps on the position already sent, then let playback
+        // take over once it catches up or the short grace period expires.
+        if(seekAge.IsRunning && seekAge.ElapsedMilliseconds<750 &&
+           Math.Abs(requestedPosition-player.Seconds)>.5)return requestedPosition;
+        seekAge.Reset();
+        return player.Seconds;
+    }
+    void StepTimeline(int direction,long heldMilliseconds) {
+        if(player.Duration<=0)return;
+        int step=heldMilliseconds>=6000?60:heldMilliseconds>=3000?30:heldMilliseconds>=1500?20:10;
+        double current=CurrentPosition();
+        double destination=Math.Max(0,Math.Min(player.Duration,current+direction*step));
+        if(destination==current)return;
+        requestedPosition=destination;
+        seekAge.Restart();
+        player.Seek(destination);
+        SetProgress(destination);
+        ShowSeekFocus(destination);
+    }
 
     public void Update() {
         if(initialFile==null)initialFile=player.FileLabel;
@@ -142,8 +165,9 @@ internal sealed class PlayerView {
         Label(toggle,player.Paused?"Play":"Pause");
         seek.IsEnabled=row[1].IsEnabled=row[2].IsEnabled=player.Duration>0;
         Part<TextBlock>("Total").Text=player.Duration>0?Time(player.Duration):"--:--";
-        if(!seek.IsMouseCaptured)SetProgress(player.Seconds);
-        if(selected==seek)ShowSeekFocus();
+        double position=CurrentPosition();
+        if(!seek.IsMouseCaptured)SetProgress(position);
+        if(OnTimeline)ShowSeekFocus(position);
         if(selected==null && toggle.IsMouseOver)hintText.Text=(string)toggle.Tag;
     }
     void SetProgress(double seconds) {
@@ -249,26 +273,25 @@ internal sealed class PlayerView {
     void Select(FrameworkElement next) {
         if(selected!=null)Selector.SetIsSelected(selected,false);
         selected=next;
-        seekTarget=null;
+        if(next==null)seekAge.Reset();
         ClearHint();
         seekFocus.Visibility=Visibility.Hidden;
         Part<Border>("BackHint").Visibility=Show(next==back);
         Part<TextBlock>("SettingsHint").Visibility=Show(next==settings);
         if(next==null)return;
-        if(next==seek){ShowSeekFocus();return;}
+        if(next==seek){ShowSeekFocus(CurrentPosition());return;}
         Selector.SetIsSelected(next,true);
         if(panel.Visibility==Visibility.Visible){
             Root.UpdateLayout();
             next.BringIntoView();
         }
     }
-    void ShowSeekFocus() {
-        double seconds=seekTarget??player.Seconds;
+    void ShowSeekFocus(double seconds) {
         double x=(Root.Width-72)*Math.Min(1,seconds/Math.Max(1,player.Duration));
         played.Height=Part<Border>("Rail").Height=6;
         seekFocus.Visibility=Visibility.Visible;
         seekFocus.RenderTransform=new TranslateTransform(x-seekFocus.Width/2,0);
-        ShowHint(Time(seconds)+(seekTarget.HasValue?"   ·   OK to seek":""),36+x);
+        ShowHint(Time(seconds),36+x);
     }
     void SelectColumn(int index) {
         column=index;
@@ -297,7 +320,7 @@ internal sealed class PlayerView {
         int i=items.IndexOf(selected)+(key==RemoteKey.Up?-1:1);
         Select(i>=items.Count?advanced:(Button)items[Math.Max(0,i)]);
     }
-    public void Navigate(RemoteKey key) {
+    public void Navigate(RemoteKey key,long heldMilliseconds=0) {
         if(key==RemoteKey.None || seek.IsMouseCaptured)return;
         if(panel.Visibility==Visibility.Visible){NavigateTracks(key);return;}
         if(key==RemoteKey.Back){
@@ -306,10 +329,7 @@ internal sealed class PlayerView {
             return;
         }
         if(key==RemoteKey.OK){
-            if(selected==seek){
-                if(seekTarget.HasValue)player.Seek(seekTarget.Value);
-                Select(toggle);
-            }else Activate((Button)selected??toggle);
+            Activate(selected as Button??toggle);
             return;
         }
         if(key==RemoteKey.Down){Select(toggle);return;}
@@ -319,11 +339,7 @@ internal sealed class PlayerView {
         }
         int direction=key==RemoteKey.Right?1:-1;
         if(selected==null && seek.IsEnabled)Select(seek);
-        if(selected==seek){
-            seekTarget=Math.Max(0,Math.Min(player.Duration,(seekTarget??player.Seconds)+10*direction));
-            ShowSeekFocus();
-            return;
-        }
+        if(OnTimeline){StepTimeline(direction,heldMilliseconds);return;}
         int index=Array.IndexOf(row,selected as Button);
         do {index+=direction;} while(index>=0 && index<row.Length && !row[index].IsEnabled);
         if(index>=0 && index<row.Length)Select(row[index]);

@@ -87,7 +87,7 @@ internal sealed class Player : IDisposable {
         if(msg==0x312 && remote!=null){handled=true;remote.Hotkey(w.ToInt32(),clock.ElapsedMilliseconds);}
         return IntPtr.Zero;
     }
-    void Navigate(RemoteKey key) {
+    void Navigate(RemoteKey key,long heldMilliseconds) {
         Bounds bounds;
         if(!active || !session.Loaded || !session.Alive || !Fullscreen(out bounds))return;
         if(!window.IsVisible || fading){
@@ -95,7 +95,7 @@ internal sealed class Player : IDisposable {
             if(!session.ReadPosition())return;
         }
         Wake();
-        view.Navigate(key);
+        view.Navigate(key,heldMilliseconds);
     }
     // MPC can redisplay its toolbar as the overlay fades away beneath a
     // stationary pointer. React to the actual child window, even while idle.
@@ -221,7 +221,7 @@ internal sealed class Player : IDisposable {
         if(moved)view.Pointer();
         if(show){Wake();resumed=playingAgain;}
         remote.Bind(now);
-        remote.Poll(now);
+        remote.Poll(now,view.OnTimeline);
         if(fading && now>=hideAt)Hide();
         if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>IdleDelay(paused,resumed))Fade();
     }

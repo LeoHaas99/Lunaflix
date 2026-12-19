@@ -11,9 +11,30 @@ internal static class PlayerChecks {
         Check(view.Selected==view.Root.FindName(name),"expected "+name+" after "+key);
         if(view.Selected is Button)Check(Selector.GetIsSelected(view.Selected),"focus indicator for "+name);
     }
+    static void At(PlayerView view,string time){
+        Check(view.OnTimeline,"stay on the timeline");
+        Check(((TextBlock)view.Root.FindName("Elapsed")).Text==time,"elapsed time should be "+time);
+        Check(((TextBlock)view.Root.FindName("HintText")).Text==time,"show the new time without confirmation");
+    }
+    static void CheckRepeat(){
+        var repeat=new DirectionRepeat();
+        repeat.Press(PlayerRemote.Keyboard(39),100);
+        Check(repeat.Poll(true,true,499)==0,"a tap does not repeat");
+        Check(repeat.Poll(true,true,500)==400,"held keyboard arrow starts repeating");
+        Check(repeat.Poll(true,true,749)==0 && repeat.Poll(true,true,750)==650,"space out playback seeks");
+        Check(repeat.Poll(true,true,4000)==3900 && repeat.Poll(true,true,4001)==0,"no catch-up burst");
+        repeat.Press(PlayerRemote.Gamepad(4),4010);
+        Check(repeat.Key==RemoteKey.Left && repeat.Poll(true,true,4410)==400,"reversing resets speed");
+        Check(repeat.Poll(false,true,4700)==0 && repeat.Poll(true,true,5100)==0,"release stops repeating");
+        repeat.Press(RemoteKey.Left,5200);
+        Check(repeat.Poll(true,true,5600)==400,"fresh press starts slow");
+        repeat.Press(RemoteKey.OK,5650);
+        Check(repeat.Poll(true,true,6100)==0,"OK stops the hold and never repeats");
+    }
 
     [STAThread] static int Main() {
         try {
+            CheckRepeat();
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
                 session.Apply(0x50000003,@"A \| B|||C:\film.mkv|7300");
                 session.Apply(0x50000002,"1");
@@ -65,11 +86,21 @@ internal static class PlayerChecks {
                 Check(((Border)root.FindName("Hint")).Visibility!=Visibility.Visible,"no tooltip on focused Play");
                 Move(view,RemoteKey.Up,"Seek");
                 Move(view,PlayerRemote.Gamepad(8),"Seek");
-                Check(view.SeekTarget==3671.5 && session.Seconds==3661.5,"preview before committing seek");
+                At(view,"1:01:11");
+                view.Update(); // The player has not yet reported the new frame.
+                Move(view,RemoteKey.Right,"Seek");
+                At(view,"1:01:21");
                 Move(view,RemoteKey.Left,"Seek");
-                Move(view,RemoteKey.OK,"Toggle");
-                Check(view.SeekTarget==null && toggles==1,"seek confirmation does not toggle playback");
-                Move(view,RemoteKey.Up,"Seek");
+                At(view,"1:01:11");
+                session.Apply(0x50000008,"3671.500");
+                view.Navigate(RemoteKey.Right,1500);At(view,"1:01:31");
+                view.Navigate(RemoteKey.Right,3000);At(view,"1:02:01");
+                view.Navigate(RemoteKey.Right,6000);At(view,"1:03:01");
+                view.Navigate(RemoteKey.Right,60000);At(view,"1:04:01");
+                view.Navigate(RemoteKey.Left);At(view,"1:03:51");
+                view.Navigate(RemoteKey.Left,6000);At(view,"1:02:51");
+                Move(view,RemoteKey.OK,"Seek");
+                Check(toggles==2,"OK on the timeline toggles playback");
                 Move(view,RemoteKey.Up,"Back");
                 Move(view,RemoteKey.Down,"Toggle");
                 Move(view,RemoteKey.Right,"Rewind");
@@ -94,9 +125,17 @@ internal static class PlayerChecks {
                 Check(!view.Interacting && view.Selected==null,"hidden controls forget focus");
                 session.Apply(0x50000007,"7299");
                 Move(view,RemoteKey.Right,"Seek");
-                Check(view.SeekTarget==7300,"stay within the end of the file");
+                At(view,"2:01:40");
+                view.Update();
+                At(view,"2:01:40");
+                session.Apply(0x50000008,"7300");
                 Move(view,RemoteKey.Back,"Toggle");
-                Check(view.SeekTarget==null && session.Seconds==7299,"Back cancels a preview");
+                view.Update();
+                Check(((TextBlock)root.FindName("Elapsed")).Text=="2:01:40","Back leaves the new position intact");
+                session.Apply(0x50000007,"2");
+                Move(view,RemoteKey.Up,"Seek");
+                view.Navigate(RemoteKey.Left,9000);At(view,"0:00");
+                Move(view,RemoteKey.Down,"Toggle");
                 session.Apply(0x50000003,"|||stream|0");
                 view.Update();
                 Move(view,RemoteKey.Right,"Settings");
