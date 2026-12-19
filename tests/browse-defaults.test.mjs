@@ -9,7 +9,9 @@ test('each browsing view has its own draft, temporary filters and reset target',
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  const kinds=['all','movie','series'].map(value=>({value,setAttribute(key,state){this[key]=state;}}));
- globalThis.document={querySelector:get,querySelectorAll:s=>s==='#continueKind button'?kinds:[],addEventListener(){}};
+ const statusTabs=['','watched','unwatched'].map(status=>({dataset:{status},setAttribute(key,state){this[key]=state;}}));
+ const drawerTabs=statusTabs.map(button=>({...button}));
+ globalThis.document={querySelector:get,querySelectorAll:s=>s==='#continueKind button'?kinds:s==='[data-status]'?[...statusTabs,...drawerTabs]:[],addEventListener(){}};
  globalThis.ResizeObserver=class {observe(){}};
  globalThis.window=new EventTarget();
  t.after(()=>{delete globalThis.document;delete globalThis.ResizeObserver;delete globalThis.window;});
@@ -21,6 +23,10 @@ test('each browsing view has its own draft, temporary filters and reset target',
  const live=()=>[get('#status').value,get('#sort').value];
  const edit=key=>{fields.section.value=key;fields.section.onchange();};
  control.load('p',initial);control.enter(browseView('movie','movies'));assert.deepEqual(live(),['','newest']);
+ drawerTabs[1].onclick();get('#filterSort').value='title';get('#filterSort').onchange();
+ assert.deepEqual(live(),['watched','title']);assert.equal(statusTabs[1]['aria-pressed'],'true');
+ statusTabs[2].onclick();assert.equal(drawerTabs[2]['aria-pressed'],'true');
+ get('#clearFilters').onclick();assert.deepEqual(live(),['','newest']);assert.equal(drawerTabs[0]['aria-pressed'],'true');
  control.open();assert.equal(fields.section.value,'titles');assert.ok(get('#browseDirectorOption').hidden);
  fields.status.value='watched';fields.sort.value='oldest';edit('directors');assert.equal(get('#browseDirectorOption').hidden,false);
  assert.equal(fields.showMissingDirectorMovies.checked,false);assert.equal(fields.directorDiscoveryScope.value,'features');

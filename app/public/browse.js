@@ -95,6 +95,9 @@ function connectPreview(){
 export function connectBrowse(redraw,post){
  const tools=$('#toolsDialog'),filters=$('#filterDialog');
  const status=$('#status'),sort=$('#sort'),buttons=[...document.querySelectorAll('[data-status]')];
+ const filterSort=$('#filterSort');
+ filterSort.innerHTML=sort.innerHTML;
+ filterSort.onchange=()=>{sort.value=filterSort.value;redraw();};
  const form=$('#browseDefaultsForm'),fields=form.elements,message=$('#browseDefaultsMessage'),single=$('#singleMovieDirectors');
  const kinds=document.querySelectorAll('#continueKind button'),order=$('#continueSort');
  let continueKind='all';
@@ -139,7 +142,8 @@ export function connectBrowse(redraw,post){
   for(const option of select.querySelectorAll('[data-movie-sort]'))option.hidden=option.disabled=!movieView(key);
  }
  function applyView(){
-  movieSortOptions(sort,active);split.checked=active==='collections'&&!!saved.splitCollectionSeasons;
+  movieSortOptions(sort,active);movieSortOptions(filterSort,active);
+  split.checked=active==='collections'&&!!saved.splitCollectionSeasons;
   const defaults=active==='favorites'?{status:'',sort:'title'}:saved.views[active||'titles'];
   setStatus(defaults.status);sort.value=defaults.sort;
  }
@@ -211,7 +215,11 @@ export function connectBrowse(redraw,post){
   }catch(error){message.textContent=error.message;}
   finally{saving=false;for(const control of fields)control.disabled=false;}
  };
- $('#libraryTools').onclick=()=>tools.showModal();$('#showFilters').onclick=()=>filters.showModal();
+ $('#libraryTools').onclick=()=>tools.showModal();
+ $('#showFilters').onclick=()=>{
+  filters.showModal();
+  if(cinematic())filters.querySelector('.filter-body').scrollTop=0;
+ };
  $('#doneFilters').onclick=()=>filters.close();
  $('#clearFilters').onclick=()=>{$('#collection').value='';$('#missingCovers').checked=false;applyDefaults();redraw();};
  tools.addEventListener('click',e=>{if(e.target.closest('.tool-list :is(button,a)'))tools.close();},true);
@@ -242,10 +250,27 @@ export function connectBrowse(redraw,post){
   get defaultHideUnreleased(){return saved.hideUnreleasedDirectorMovies;}
  };
 }
+function featureImage(img,src){
+ if(src&&src===img.getAttribute('src'))return;
+ const art=img.parentElement;
+ art.querySelector('.previous-still')?.remove();
+ if(!src){img.hidden=true;img.removeAttribute('src');return;}
+ const fade=cinematic()&&!img.hidden&&img.naturalWidth&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(fade){
+  const still=img.cloneNode();
+  still.removeAttribute('id');still.className='previous-still';
+  img.after(still);
+  // Don't fade the outgoing still to an empty frame on a cold artwork cache.
+  img.src=src;
+  img.decode().catch(()=>{}).then(()=>{
+   if(still.isConnected)still.animate([{opacity:1},{opacity:0}],{duration:380,easing:'ease-out'}).onfinish=()=>still.remove();
+  });
+ }else img.src=src;
+ img.hidden=false;
+}
 function paintFeature(film,groups,library,progressFor,detail){
  const art=library.artwork?.[film?.id]||{},p=film&&progressFor(film),btn=$('#featureOpen'),img=$('#featureImage');
- const cached=art.backdrop;
- if(cached){if(img.getAttribute('src')!==cached)img.src=cached;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
+ featureImage(img,art.backdrop);
  $('#featureKicker').textContent=p?(p.nextUp?'Up next in your series':'In progress'):'From your library';
  const title=film?.title||'Your library';
  $('#featureTitle').textContent=title;$('#featureTitle').title=title;

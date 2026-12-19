@@ -73,12 +73,16 @@ document.querySelectorAll('[data-display]').forEach(b=>b.onclick=()=>mode(b.data
 document.querySelectorAll('[data-text-size]').forEach(b=>b.onclick=()=>{
  save('lunaflix.tvText',b.dataset.textSize);apply(root.dataset.screen,b.dataset.textSize);
 });
-export const pageSize=()=>parseInt(getComputedStyle(root).getPropertyValue('--shelf-page'),10)||8;
+export const pageSize=()=>{
+ const watch=cinema()&&$('main').dataset.row==='watch';
+ return parseInt(getComputedStyle(root).getPropertyValue(watch?'--resume-page':'--shelf-page'),10)||8;
+};
 export const isTV=tv;
 function topDialog(){return stack.filter(d=>d.open).at(-1)||document.activeElement?.closest('dialog[open]')||$('dialog[open]');}
 function destination(d){
  if(d.id==='details')return d.querySelector('.actions .play,.file-row .play')||d.querySelector('.close');
  if(d.id==='collectionsDialog')return visible($('#editCollection'))?$('#editCollection'):$('#collectionName');
+ if(cinema()&&d.id==='filterDialog')return d.querySelector('[data-status][aria-pressed=true]');
  if(d.id==='profilesDialog')return d.dataset.mode==='edit'?$('#viewerName'):d.querySelector('[data-viewer][aria-pressed="true"]')||d.querySelector('[data-viewer]');
  return all(d).find(el=>!el.matches('.close'))||d.querySelector('.close');
 }
@@ -210,6 +214,7 @@ function cinemaHome(el,key){
  const row=el.closest('#grid,#recentGrid');
  const selected=$('#grid .continue-page:not([inert]) .featured')||cards()[0];
  const tab=$('#homeRows [aria-pressed=true]');
+ const kind=$('#continueKind [aria-pressed=true]');
  if(row){
   if(horizontal){
    const next=left?el.previousElementSibling:el.nextElementSibling;
@@ -221,8 +226,8 @@ function cinemaHome(el,key){
     focus(left?list.at(-1):list[0],false);
    }else if(left)enterRail(el);
   }else if(up){
-   if(recent)focus(nearest(el,cards(),key)||selected||$('#watchFilter'));
-   else focus(tab)||focus($('#watchFilter'))||focus($('#featureOpen'))||focus($('#search'));
+   if(recent)focus(nearest(el,cards(),key)||selected||kind);
+   else focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
   }else if(!recent)focus(nearest(el,all($('#recentGrid')),key));
   return true;
  }
@@ -237,17 +242,32 @@ function cinemaHome(el,key){
   else if(!left&&i===controls.length-1&&el.closest('.feature-actions'))focus($('#featurePicks button'));
   else focus(controls[i+(left?-1:1)]);
  }else if(el.closest('.topbar')){
-  if(!up)focus($('#featureOpen'))||focus(tab)||focus(selected)||focus($('#watchFilter'));
+  if(!up)focus($('#featureOpen'))||focus(tab)||focus(selected)||focus(kind);
  }else if(el.closest('.hero')){
   if(up){if(tv())enterRail(el);else focus(activeNav());}
-  else focus(tab)||focus(selected)||focus($('#watchFilter'))||focus($('#recentGrid .continue-page:not([inert]) .card'));
+  else focus(tab)||focus(selected)||focus(kind)||focus($('#recentGrid .continue-page:not([inert]) .card'));
  }else if(up)focus(recent?selected:$('#featureOpen'))||focus(activeNav());
  else focus(recent?$('#recentGrid .continue-page:not([inert]) .card'):selected)||focus($('#recentGrid .continue-page:not([inert]) .card'));
  return true;
 }
+// A long filter list scrolls between a fixed heading and footer. Geometric
+// navigation can jump to the footer before the remaining rows come into view.
+function filterArrows(dialog,el,key){
+ const tabs=all($('#filterStatus')),actions=all(dialog.querySelector('.actions'));
+ if(key==='ArrowLeft'||key==='ArrowRight'){
+  const row=tabs.includes(el)?tabs:actions;
+  if(row.includes(el))focus(nearest(el,row,key));
+  return;
+ }
+ const rows=[dialog.querySelector('.close'),tabs.includes(el)?el:destination(dialog),
+  ...all(dialog.querySelector('.filter-body')).filter(control=>!tabs.includes(control)),
+  actions.includes(el)?el:$('#doneFilters')];
+ focus(rows[rows.indexOf(el)+(key==='ArrowUp'?-1:1)]);
+}
 function arrows(key){
  const el=document.activeElement, dialog=topDialog(), menu=$('#cardMenu');
  if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
+ if(cinema()&&dialog?.id==='filterDialog'&&dialog.contains(el)){filterArrows(dialog,el,key);return true;}
  if(dialog){if(!dialog.contains(el))focus(destination(dialog));else if(dialog.id!=='details'||!seasonArrows(el,key))focus(nearest(el,all(dialog),key));return true;}
  if(el.closest('aside')){
   const row=el.closest('.favorite-row');
@@ -304,7 +324,7 @@ export function connectTV(redraw){
  function fullLabel(){full.hidden=!document.fullscreenEnabled||(!document.fullscreenElement&&Math.abs(innerWidth-screen.width)<=2&&Math.abs(innerHeight-screen.height)<=2);full.textContent=document.fullscreenElement?'Leave fullscreen':'Enter fullscreen';}
  full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen({navigationUI:'hide'});}catch{const t=$('#toast');t.textContent='Use F11 to toggle fullscreen in this window.';t.style.display='block';setTimeout(()=>t.style.display='none',3500);}};
  fullLabel();window.addEventListener('resize',fullLabel);document.addEventListener('fullscreenchange',fullLabel);
- const sizes=()=>pageSize()+'|'+getComputedStyle(root).getPropertyValue('--posters');
+ const sizes=()=>['--shelf-page','--resume-page','--posters'].map(name=>getComputedStyle(root).getPropertyValue(name)).join('|');
  let size=sizes();window.addEventListener('resize',()=>{if(sizes()!==size){size=sizes();redraw();}});
  document.addEventListener('focusin',e=>{
   const el=e.target,d=el.closest('dialog[open]');
@@ -339,6 +359,9 @@ export function connectTV(redraw){
   const el=e.target;
   if(!el.matches)return;
   if(e.isTrusted)lastKey=performance.now();
+  // A customizable select sends key events to its focused option. Let the
+  // picker handle them so Down / OK cannot activate a title behind it.
+  if(el.matches('option'))return;
   if(['Home','PageUp'].includes(e.key)&&!topDialog()&&!el.matches('select,textarea,[contenteditable=true]')&&(!el.matches('input')||(e.key==='PageUp'&&editor!==el))){
    root.dataset.remote='on';if(toTop()){e.preventDefault();e.stopPropagation();}return;
   }
@@ -372,7 +395,14 @@ export function connectTV(redraw){
    root.dataset.remote='on';
    if(key==='Home'){if(!nativeSelect)toTop();}
    else if(!topDialog()&&!$('#cardMenu')?.hidden&&key!=='Enter'){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));}
-   else if(nativeSelect&&nativeSelect===document.activeElement){if(key.startsWith('Arrow')){const step=['ArrowUp','ArrowLeft'].includes(key)?-1:1;nativeSelect.selectedIndex=Math.max(0,Math.min(nativeSelect.options.length-1,nativeSelect.selectedIndex+step));}else{const el=nativeSelect;nativeSelect=null;el.dispatchEvent(new Event('change',{bubbles:true}));}}
+   else if(nativeSelect&&nativeSelect===document.activeElement){
+    if(key.startsWith('Arrow')){
+     const step=['ArrowUp','ArrowLeft'].includes(key)?-1:1;
+     const options=[...nativeSelect.options].filter(option=>!option.hidden&&!option.disabled);
+     const next=options[options.indexOf(nativeSelect.selectedOptions[0])+step];
+     if(next)nativeSelect.selectedIndex=next.index;
+    }else{const el=nativeSelect;nativeSelect=null;el.dispatchEvent(new Event('change',{bubbles:true}));}
+   }
    else if(key.startsWith('Arrow'))arrows(key);
    else if(key==='Enter'){const el=document.activeElement;if(el.matches('select'))nativeSelect=el;else if(el.matches('input,textarea')&&el.type!=='checkbox'){editor=el;el.focus();}else if(el===document.body){focus(mainFirst());}else el.click();}
    else {const dlg=topDialog();if(dlg){if(dlg.dispatchEvent(new Event('cancel',{cancelable:true})))dlg.close();}else back();}

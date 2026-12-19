@@ -47,13 +47,13 @@
     <div id="homeRows" class="cinema-only" role="group" aria-label="Browse Home">
      <button data-row="watch">Continue Watching</button><button data-row="recent">Recently Added</button><button data-row="favorites">Favorites</button>
     </div>
-    <button id="watchFilter" class="cinema-only" aria-label="Filter and sort Continue Watching" title="Filter and sort Continue Watching" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#filter"></use></svg></button>
     <div class="continue-filters">
      <div id="continueKind" class="watch-switch" role="group" aria-label="Filter Continue watching">
       <button type="button" value="all" aria-pressed="true">All</button>
       <button type="button" value="movie" aria-pressed="false">Movies</button>
       <button type="button" value="series" aria-pressed="false">TV shows</button>
      </div>
+     <label id="continueOrder" class="cinema-only select-control" title="Sort Continue Watching"><svg class="icon" aria-hidden="true"><use href="/icons.svg#sort"></use></svg></label>
      <select id="continueSort" aria-label="Sort Continue watching"><option value="recent">Last watched</option><option value="remaining">Fewest minutes left</option><option value="oldest">Least recently watched</option><option value="title">Title A–Z</option></select>
     </div>
     <div id="continueControls" hidden aria-label="Continue watching pages"><button id="continuePrev" class="secondary" aria-label="Previous titles">←</button><span id="continuePage" aria-live="polite"></span><button id="continueNext" class="secondary" aria-label="Next titles">→</button></div>
@@ -81,8 +81,17 @@
   </section>
  </div>
 </main>
-<dialog id="filterDialog" class="panel-dialog" aria-labelledby="filterHeading"><button class="close" aria-label="Close filters">×</button><h2 id="filterHeading">Filters &amp; sort</h2>
+<dialog id="filterDialog" class="panel-dialog" aria-labelledby="filterHeading">
+ <div class="filter-banner">
+  <img id="filterArt" class="cinema-only" alt="" loading="lazy" hidden>
+  <button class="close" aria-label="Close filters">×</button>
+  <div id="filterContext" class="cinema-only"></div>
+  <h2 id="filterHeading">Filters &amp; sort</h2>
+ </div>
+ <div class="filter-body">
+ <div id="filterStatus" class="cinema-only"></div>
  <div class="panel-fields">
+  <label id="filterOrder" class="cinema-only">Sort by<select id="filterSort"></select></label>
   <label id="collectionField"><span id="folderFilterLabel">Director</span><select id="collection" aria-labelledby="folderFilterLabel"><option value="">All directors</option></select></label>
   <label id="sortField">Sort by<select id="sort" aria-label="Sort"><option value="title">Title A–Z</option><option value="newest">Newest first</option><option value="oldest" selected>Oldest first</option><option data-movie-sort value="lastAdded">Last added</option><option data-movie-sort value="firstAdded">First added</option><option data-movie-sort value="shortest">Shortest first</option><option data-movie-sort value="longest">Longest first</option></select></label>
   <label id="splitSeasonsField" class="missing-filter" hidden><input type="checkbox" id="splitCollectionSeasons"> Show TV seasons separately</label>
@@ -114,12 +123,12 @@
   </div>
  </div>
  <label class="missing-filter cinema-only" id="previewSetting"><input type="checkbox" id="previewOnPause" checked> Preview titles on hover or focus</label>
- <div class="actions"><button id="doneFilters" class="primary">Done</button><button id="clearFilters" class="secondary">Reset filters</button></div></dialog>
+ </div>
+ <div class="actions"><button id="doneFilters" class="primary" aria-live="polite">Done</button><button id="clearFilters" class="secondary">Reset filters</button></div></dialog>
 <dialog id="toolsDialog" class="panel-dialog" aria-labelledby="toolsHeading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2>
  <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia">Import from Downloads</button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
  <div class="tool-label">Organize</div><button id="organizeDirectors">File loose movies by director</button><button id="manageCollections">Manage collections</button>
  <div class="tool-label">Display</div><button id="displaySwitch">TV layout</button><button id="fullscreenSwitch">Enter fullscreen</button><a class="cast-link" href="ms-settings-connectabledevices:devicediscovery">Cast to a wireless display</a><div id="smallLetterboxd"><div class="tool-label">Letterboxd</div><a href="https://letterboxd.com/films/" target="_blank" rel="noopener noreferrer">Browse films ↗</a><a data-letterboxd-profile hidden target="_blank" rel="noopener noreferrer">My profile ↗</a></div></div></dialog>
-<dialog id="watchDialog" class="panel-dialog" aria-label="Filter Continue Watching"><button class="close" aria-label="Close filters">×</button><h2>Continue Watching</h2></dialog>
 
 <dialog id="details"><button class="close" aria-label="Close details">×</button><div id="detailContent"></div></dialog>
 <dialog id="missingMovieDialog" aria-labelledby="missingMovieTitle"><button class="close" aria-label="Close details">×</button><div id="missingMovieContent"></div></dialog>

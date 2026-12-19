@@ -1,10 +1,14 @@
 /* Classic retains the original layout and the same live controls. */
 html:not([data-look=cinema]) .cinema-only { display:none !important }
+html:not([data-look=cinema]) :is(.filter-banner,.filter-body) {display:contents}
 .display-settings button[data-look][aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
 /* Type scales more slowly than the screen. Reserve the larger sizes for the TV layout. */
 html[data-look=cinema] {
   --gut:3.15vw;
   --shelf-page:7;
+  --resume-page:6;
+  --still-height:clamp(120px,8.7vw,350px);
+  --action-corner:clamp(2px,.14vw,5px);
   --posters:10;
   --cols:10;
   --scenes:5;
@@ -34,6 +38,8 @@ html[data-look=cinema][data-screen=tv] {
   --rail:5.65vw;
   --rail-type:clamp(16px,min(1.47vw,3.25vh),58px);
   --shelf-page:8;
+  --resume-page:5;
+  --still-height:clamp(135px,12.3vw,500px);
   --cols:8;
   --posters:8;
   --scenes:4;
@@ -56,6 +62,11 @@ html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
   --card-type:clamp(19px,1.37vw,54px);
   --cols:7;
   --shelf-page:7;
+}
+@media(min-width:1071px) {
+  html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
+    --resume-page:4;--still-height:clamp(146px,13.2vw,530px);
+  }
 }
 html[data-look=cinema] {
   body {font-family:inherit}
@@ -121,28 +132,25 @@ html[data-look=cinema] {
   }
   #libraryNav.on-directors [data-view=movie]::after,.rail #libraryNav.on-directors [data-view=movie]::before {display:none}
   dialog h2 {font-family:inherit;font-weight:650;letter-spacing:-.025em}
-  #watchDialog .continue-filters {margin:1em 0 0;display:grid;gap:1em}
-  #watchDialog .watch-switch {display:flex}
-  #watchDialog .watch-switch button {flex:1}
-  #watchFilter,#continueControls button,.page-arrows button {
-    color:inherit;opacity:.85;background:none;border:0;display:grid;place-items:center;
-    padding:0;width:1.68em;height:1.65em;min-width:30px;min-height:30px;
-    font-size:clamp(17px,1.24vw,46px);border-radius:var(--round);
+  main:not([data-row=watch]) .continue-filters {display:none}
+  #continueControls button,.page-arrows button {
+    color:inherit;opacity:.88;background:none;border:0;display:grid;place-items:center;
+    width:1.62em;height:1.65em;min-width:30px;min-height:30px;padding:0;
+    font-size:clamp(17px,1.24vw,46px);border-radius:var(--action-corner);
   }
-  #watchFilter {margin-left:auto}
-  #watchFilter .icon {width:1.02em;height:1.02em}
   #continueControls,#recentShelf .page-arrows {display:flex;align-items:center;gap:.44vw}
   #continueControls button:disabled,.page-arrows button:disabled {opacity:.28;cursor:default}
-  #continueControls button:hover:enabled,#watchFilter:hover,.page-arrows button:hover:enabled {background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}
+  #continueControls button:hover:enabled,.page-arrows button:hover:enabled {background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}
   #continueControls svg,.page-arrows svg {stroke-width:2.2}
   #continuePrev svg,#recentPrev svg {transform:rotate(180deg)}
-  #continuePage,#heading span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #heading span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #continuePage {font:500 var(--meta)/1 "Segoe UI",sans-serif;min-width:2.6em;font-variant-numeric:tabular-nums}
   .section-head {flex-direction:row;align-items:center;gap:.85vw;justify-content:space-between;margin:0 0 .64vw}
   .section-head h2 {font:650 var(--cinema-heading)/1.25 "Segoe UI",sans-serif;letter-spacing:-.025em;margin:0}
-  #homeRows {display:flex;gap:2.75vw;align-items:center}
+  #homeRows {display:flex;gap:2.2vw;align-items:center}
   #homeRows button {position:relative;font-size:var(--cinema-heading);font-weight:550;letter-spacing:-.025em;line-height:1.28;padding:.32em 0;opacity:.76}
   #homeRows :is(button:hover,[aria-pressed=true]) {opacity:1}
-  #homeRows [aria-pressed=true]::after {width:1.55em;bottom:0}
+  #homeRows [aria-pressed=true]::after {width:100%;bottom:0;border-radius:0}
   #empty {font-size:var(--cinema-type);padding:2em 0}
   #notice,#artworkProgress {font-size:var(--ui)}
   #recentShelf {margin-top:1.05vw}
@@ -151,29 +159,60 @@ html[data-look=cinema] {
   .continue-page {align-items:start}
   .continue-page .card,.poster-row .card {position:relative;line-height:1.3}
   .card .poster {border:0;border-radius:var(--round);box-shadow:inset 0 0 0 1px #8882}
-  /* Artwork fills the card. Reveal the title on stills and Home rows on demand. */
+  /* Keep the poster rows artwork-only until the title is highlighted. */
   .poster .film-name {
     position:absolute;inset:auto 0 0;padding:2.5em .68em .8em;z-index:3;
     color:#fff;background:linear-gradient(transparent,#020408e6 75%);opacity:0;
     font:600 var(--card-type)/1.2 "Segoe UI",sans-serif;overflow-wrap:anywhere;transition:opacity .18s;
   }
   .film-tile:is(:hover,:focus-visible) .has-art .film-name {opacity:1}
-  .film-tile:is(:hover,:focus-visible) .has-art .still-time {opacity:0}
   &[data-screen=tv] #grid .film-tile.featured .film-name {display:none}
   .card .poster-title {font-size:max(14px,1.12vw)}
   .poster .year {font-size:max(10px,.7vw)}
   .poster .stamp {font-size:max(8px,.54vw)}
   .card:hover .poster {transform:none;filter:brightness(1.12)}
-  .film-tile[data-play-file]:hover .poster::after {
-    content:"";display:block;inset:0;width:auto;height:auto;transform:none;border-radius:0;
-    background:#0004 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M5 2v20L22 12Z'/%3E%3C/svg%3E") center / auto 31% no-repeat;
+  /* Grow the selected still in its own row. A partial page keeps the same
+     base width, so even the last title stays aligned with the shelf. */
+  main[data-row=watch] #grid.continue-track {
+    --still-width:calc((100% + var(--gap)) / var(--page-size) - var(--gap));
+    --inset:clamp(10px,.82vw,32px);
+    .continue-page {display:flex}
+    .card {
+      flex:0 1 var(--still-width);width:auto;min-width:0;
+      transition:flex-basis .38s cubic-bezier(.22,.75,.2,1);
+    }
+    .card.featured {flex-basis:calc(var(--still-width) * 1.56);transform:none}
+    .card.featured::after {display:none}
+    .card .poster {
+      height:var(--still-height);aspect-ratio:auto;isolation:isolate;padding:0;
+      text-shadow:none;filter:none;border-radius:var(--action-corner);
+    }
+    .poster :is(.stamp,.year,.poster-title,.watched-eye,.tick) {display:none}
+    .cover {position:absolute;inset:0;transition:transform .58s ease;object-position:50% 40%}
+    .featured .cover {transform:scale(1.045)}
+    .resume-copy {
+      position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;
+      gap:.25em;z-index:1;text-align:left;padding:0 var(--inset) calc(var(--inset) + .68em);
+      background:linear-gradient(0deg,#020407f7,rgba(2,4,7,.68) 27%,transparent 80%);
+      color:white;font:600 var(--card-type)/1.16 "Segoe UI",sans-serif;text-shadow:0 1px .36em #000b;
+    }
+    .resume-copy strong {font-weight:650;letter-spacing:-.015em;text-wrap:balance;overflow-wrap:anywhere}
+    .resume-copy strong[data-long] {font-size:.88em}
+    .resume-copy span {
+      display:flex;align-items:center;gap:.36em;color:#e0e5ed;font-size:var(--meta);
+      font-weight:500;font-variant-numeric:tabular-nums;
+    }
+    .resume-copy .icon {width:0;height:1em;margin-right:-.36em;opacity:0;transition:width .3s,margin .3s,opacity .25s}
+    .featured .resume-copy .icon {width:1em;margin:0;opacity:1;color:white}
+    .film-progress {
+      bottom:var(--inset);left:var(--inset);width:calc(100% - 2 * var(--inset));
+      height:max(3px,.2vw);background:#ffffff54;border-radius:0;
+    }
+    .card:focus-visible .poster {outline:max(2px,.16vw) solid white;outline-offset:min(-2px,-.16vw)}
   }
-  .poster .still-time {
-    display:flex;gap:.64em;position:absolute;inset:auto 0 0;z-index:2;
-    padding:1.7vw .61vw .54vw;font-size:max(12px,.84vw);font-weight:550;line-height:1.28;
-    font-variant-numeric:tabular-nums;color:white;background:linear-gradient(transparent,#05070bee);
+  &[data-remote=on] main[data-row=watch] #grid.continue-track .featured:focus .poster {
+    outline:max(2px,.16vw) solid white;outline-offset:min(-2px,-.16vw);
   }
-  .still-time span:empty {display:none}
   .poster .film-progress {
     position:absolute;bottom:0;left:0;z-index:2;width:100%;height:max(3px,.22vw);
     border:none;appearance:none;background:#c5cddd60;
@@ -195,7 +234,6 @@ html[data-look=cinema] {
 }
 html[data-look=cinema][data-screen=desktop] {
   .rail {display:none}
-  main[data-section=home][data-row=watch] #grid .continue-page .poster {aspect-ratio:16/9}
   .continue-page .poster .stamp {display:none}
   .continue-page .poster:not(.has-art) .poster-title {font-size:1.02vw}
   .continue-viewport {padding-bottom:.2em}
@@ -247,17 +285,16 @@ html[data-look=cinema][data-screen=tv] {
   main[data-section=home]>.topbar {
     inset:.85vw var(--gut) auto auto;padding:0;min-height:0;max-width:70vw;background:none;
   }
-  main[data-section=home] .topbar .search:not(:focus-within):has(input:placeholder-shown) {width:0;opacity:0}
+  main[data-section=home] .topbar .search:not(:focus-within):has(input:placeholder-shown) {width:0;overflow:hidden;opacity:0}
   main[data-section=home] .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {width:clamp(220px,30vw,70vw)}
   .topbar .search {font-size:var(--ui)}
   main:not([data-section=home])>.topbar {min-height:0;border:none}
   main:not([data-section=home])>.topbar:has(#activeImports[hidden]) .search:not(:focus-within):has(input:placeholder-shown) {height:0;width:0;opacity:0}
   main:not([data-section=home])>.topbar:has(:focus-within,input:not(:placeholder-shown)) {padding-top:1em}
   .topbar .search {font-size:var(--ui)}
-  #homeRows:not([hidden])~#watchFilter {margin-left:auto}
   .section-head:has(#homeRows:not([hidden])) .section-heading {display:none}
   .section-head {margin-bottom:1.34vw}
-  .continue-page:has(.featured) .card:not(.featured) {opacity:.86}
+  main:not([data-row=watch]) .continue-page:has(.featured) .card:not(.featured) {opacity:.86}
   .continue-page .card.featured {transform:translateY(-.2vw) scale(1.02)}
   .continue-viewport {overflow:clip;padding-block:.68vw 1.5vw;margin-top:-.68vw}
   .continue-page .card.featured::after {
@@ -284,7 +321,7 @@ html[data-look=cinema] {
     mask-image:linear-gradient(to right,transparent,#000 40%);
   }
   .feature-art:after {
-    background:linear-gradient(to top,var(--shadow),transparent 41%),
+    background:linear-gradient(to top,var(--shadow) 5%,transparent 45%),
       linear-gradient(90deg,var(--shadow) 10%,color-mix(in srgb,var(--shadow) 70%,transparent) 35%,transparent 67%),
       linear-gradient(to bottom,#0007,transparent 25%);
   }
@@ -317,7 +354,7 @@ html[data-look=cinema] {
   }
   .feature-actions {gap:.72em;margin-top:1.05em;font-size:var(--cinema-type)}
   .feature-actions button,.heart {
-    height:2.62em;min-height:36px;border-radius:var(--round);padding:0 1.34em;
+    height:2.62em;min-height:36px;border-radius:var(--action-corner);padding:0 1.34em;
     background:#ebf1ff2a;color:white;backdrop-filter:blur(16px);border:none;
     font:650 1.06em/1.2 "Segoe UI",sans-serif;
   }
@@ -325,24 +362,21 @@ html[data-look=cinema] {
   .feature-actions .feature-play {background:#f8fafc;color:#0b0f16}
   .feature-actions .feature-play:hover {background:color-mix(in srgb,var(--highlight) 22%,white)}
   .feature-actions #featureInfo:hover {background:#e6f2ff52}
-  .feature-actions .heart,.feature-actions #surprise,.heart {
+  .feature-actions .heart,.feature-actions #surprise {
     width:2.62em;min-width:36px;display:grid;place-items:center;padding:0;
-    border:1px solid #eef3ff8c;border-radius:50%;background:#10161d44;
   }
-  .heart:hover {background:#829bbb60}
+  .feature-actions :is(.heart,#surprise):hover {background:#e6f2ff52}
   .heart[aria-pressed=true] {color:var(--highlight);border-color:currentColor}
   .heart[aria-pressed=true] .icon {fill:currentColor}
   #featurePicks {position:absolute;bottom:2.7vw;right:var(--gut);display:flex}
   #featurePicks button {width:max(18px,1.45vw);height:max(28px,2.65vw);display:grid;place-items:center;padding:0}
-  #featurePicks button::after {content:"";width:max(5px,.4vw);height:max(5px,.4vw);background:#eef4ff91;border-radius:.5em;box-shadow:0 1px 4px #0003}
+  #featurePicks button::after {content:"";width:82%;height:max(3px,.18vw);background:#eef4ff7d;box-shadow:0 1px 4px #0003;transition:background .24s}
   #featurePicks button:hover::after {background:white}
-  #featurePicks [aria-pressed=true] {width:max(25px,2.1vw)}
-  #featurePicks [aria-pressed=true]::after {width:75%;background:var(--highlight)}
+  #featurePicks [aria-pressed=true]::after {background:var(--highlight)}
   main[data-row=search] .hero {display:none}
   main[data-section=home][data-row=search] .content-stage {padding-top:calc(var(--nav-height) + 1.2vw)}
   main[data-section=home][data-row=search] .topbar {background:none;color:var(--base-text)}
   #surprise span {display:none}
-  .feature-actions #surprise:hover {background:#829bbb60}
   .feature-actions #surprise .icon {width:1.18em}
   .feature-copy h1:has(+ #featureMeta:empty) {margin:0}
   .feature-copy h1[data-long],#details .detail-copy h2[data-long] {font-size:calc(var(--cinema-title) * .77)}
@@ -355,7 +389,7 @@ html[data-look=cinema] {
   }
   #details>.close {
     position:absolute;z-index:2;left:var(--gut);top:1.8vw;right:auto;font-size:0;
-    width:clamp(36px,3vw,120px);aspect-ratio:1;color:inherit;background:var(--bg);border-radius:50%;
+    width:clamp(36px,3vw,120px);aspect-ratio:1;color:inherit;background:var(--bg);border-radius:var(--action-corner);
   }
   #details>.close::before {
     display:block;content:"";width:100%;height:100%;background:currentColor;
@@ -387,12 +421,12 @@ html[data-look=cinema] {
   #details .detail-copy .eyebrow {color:inherit;font-size:.94em;font-weight:500;line-height:1.5;letter-spacing:0;margin:.35em 0}
   #details .director-link {color:inherit}
   #details .detail-copy .actions {font-size:var(--cinema-type);gap:.75em;margin:.8em 0 .32em}
-  #details .detail-copy .actions button {display:flex;align-items:center;gap:.54em;font-size:1em;min-height:2.62em;padding:.62em 1.22em;border-radius:var(--round);font-weight:600}
+  #details .detail-copy .actions button {display:flex;align-items:center;gap:.54em;font-size:1em;min-height:2.62em;padding:.62em 1.22em;border-radius:var(--action-corner);font-weight:600}
   #details .detail-copy .actions .primary {background:var(--base-text);color:var(--bg)}
   #details .detail-copy .actions .secondary {background:color-mix(in srgb,var(--text) 13%,var(--bg));color:inherit;border:0}
   #details .detail-copy .actions :is(.heart,.seen) {
-    padding:0;border-radius:50%;display:grid;place-items:center;color:inherit;border:1px solid var(--muted);
-    width:2.62em;min-width:36px;height:2.62em;min-height:36px;background:var(--bg);
+    padding:0;border-radius:var(--action-corner);display:grid;place-items:center;color:inherit;border:0;
+    width:2.62em;min-width:36px;height:2.62em;min-height:36px;background:color-mix(in srgb,var(--text) 13%,var(--bg));
   }
   #details .detail-copy .actions [aria-pressed=true] {color:var(--focus-color);border-color:currentColor}
   #details .detail-copy .actions .seen[aria-pressed=true] {background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
@@ -401,7 +435,7 @@ html[data-look=cinema] {
   #details .title-options {margin:.15em 0;font-size:var(--ui);width:100%}
   #details .title-options summary {color:inherit}
   #details .file-row {gap:1em;padding:1em 0}
-  #details .file-row .primary {border-radius:var(--round);font-size:var(--ui)}
+  #details .file-row .primary {border-radius:var(--action-corner);font-size:var(--ui)}
   #details .file-row small {color:var(--muted)}
   #details .versions {display:grid;grid-template-columns:minmax(0,1fr);gap:.55em;margin-bottom:.8em}
   #details .versions .file-row {
@@ -424,6 +458,7 @@ html[data-look=cinema] {
 }
 html[data-look=cinema][data-screen=tv] {
   .hero.feature {padding-bottom:1.2vw}
+  main[data-row=watch] .hero.feature {min-height:max(var(--hero-size),min(32.6vw,100dvh - var(--still-height) - 9vw))}
   .feature-art {bottom:-7vw}
   .feature-copy #featureOverview {width:42vw;-webkit-line-clamp:2}
   .feature-copy h1 {max-width:45vw}
@@ -462,7 +497,7 @@ html[data-look=cinema][data-scheme=light] {
   .resume-time progress::-webkit-progress-value {background:var(--focus-color)}
 }
 @media(prefers-reduced-motion:reduce) {
-  html[data-look=cinema] * {transition:none!important}
+  html[data-look=cinema] { *,*::before,*::after {transition:none!important} }
 }
 /* Catalogue controls share one row, including when a shelf is open. */
 html[data-look=cinema] {
@@ -481,42 +516,70 @@ html[data-look=cinema] {
   #catalogueHeading:has(#sectionLocation:not([hidden])) #sectionLabel {display:none}
   #catalogueHeading #sectionLocation {font:inherit;color:inherit;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   #catalogueHeading #catalogueCount {font:400 var(--ui)/1.2 "Segoe UI",sans-serif;color:var(--muted);letter-spacing:0;border:0;padding:0;white-space:nowrap}
-  #catalogueToolbar .filters {margin:0 0 0 auto;display:flex;align-items:center;gap:1em}
-  #catalogueToolbar .watch-switch,#watchDialog .watch-switch {
-    display:flex;align-items:center;background:none;border:0;box-shadow:none;padding:0;gap:.22em;
+  /* One line of navigation. The underline tracks selection independently
+     of the keyboard focus, including inside the filter panel. */
+  #catalogueToolbar .filters,.continue-filters {
+    margin:0 0 0 auto;display:flex;align-items:center;gap:.78em;font-size:var(--ui);
   }
-  #catalogueToolbar :is(.watch-switch button,.header-button,.secondary),
-  #watchDialog .watch-switch button,#catalogueToolbar .select-control {
-    width:auto;min-height:2.2em;line-height:1.22;background:transparent;display:inline-flex;
-    align-items:center;justify-content:center;gap:.55em;padding:.38em .88em;
-    border:1px solid transparent;border-radius:1.45em;color:var(--muted);font-weight:500;
-    white-space:nowrap;font-size:var(--ui);
+  .continue-filters {flex:1;min-width:min(100%,19.6em);justify-content:end;container:resume-tools / inline-size}
+  .watch-switch {
+    --first:3.2em;--middle:7.65em;--last:6.45em;
+    position:relative;display:grid;grid-template-columns:var(--first) var(--middle) var(--last);
+    background:none;border:none;box-shadow:none;padding:0;gap:0;border-radius:0;
+    font-size:var(--ui);color:var(--text);
   }
-  #catalogueToolbar .watch-switch button[aria-pressed=true],#watchDialog .watch-switch button[aria-pressed=true] {
-    background:color-mix(in srgb,var(--focus-color) 24%,transparent);color:var(--text);font-weight:650;
+  #continueKind {--middle:5.4em;--last:6.3em}
+  .watch-switch button {
+    height:2.35em;display:grid;place-items:center;padding:0;border:0;border-radius:0;
+    background:none;white-space:nowrap;line-height:1.25;font-size:inherit;
+    color:var(--muted);font-weight:500;transition:color .16s;
   }
-  #catalogueToolbar :is(.header-button,.secondary,.select-control),#catalogueToolbar #showFilters {color:var(--text);border-color:var(--line)}
-  #catalogueToolbar #showFilters:has(small:not([hidden])) {border-color:var(--focus-color)}
-  #catalogueToolbar #filterCount {font-size:.86em;font-weight:700;color:var(--focus-color)}
-  #catalogueToolbar #favoriteShelf {padding:0;width:2.2em;flex:none}
+  .watch-switch button:is(:hover,[aria-pressed=true]) {color:var(--text);background:none}
+  .watch-switch button[aria-pressed=true] {font-weight:650}
+  .watch-switch::after {
+    content:"";position:absolute;bottom:0;left:.68em;width:calc(var(--first) - 1.36em);
+    height:max(2px,.14em);background:var(--focus-color);pointer-events:none;
+    transition:left .26s cubic-bezier(.2,.8,.25,1),width .26s ease;
+  }
+  .watch-switch:has(:nth-child(2)[aria-pressed=true])::after {left:calc(var(--first) + .68em);width:calc(var(--middle) - 1.36em)}
+  .watch-switch:has(:nth-child(3)[aria-pressed=true])::after {left:calc(var(--first) + var(--middle) + .68em);width:calc(var(--last) - 1.36em)}
+  .watch-switch:has(+ :not([hidden]))::before {
+    content:"";position:absolute;right:-.39em;top:26%;height:48%;border-right:1px solid var(--line);
+  }
+  #catalogueToolbar :is(.header-button,.secondary),.select-control {
+    display:inline-flex;align-items:center;justify-content:center;gap:.54em;
+    width:auto;min-height:2.35em;padding:.38em .87em;border:0;border-radius:var(--action-corner);
+    font:550 var(--ui)/1.22 "Segoe UI",sans-serif;white-space:nowrap;color:var(--text);background:none;
+  }
+  #catalogueToolbar #showFilters {
+    background:color-mix(in srgb,var(--text) 10%,transparent);padding-inline:1.08em;
+  }
+  #catalogueToolbar #showFilters:has(small:not([hidden])) {box-shadow:inset 0 -2px var(--focus-color)}
+  #catalogueToolbar #filterCount {font-size:1em;font-weight:700;color:var(--focus-color)}
+  #catalogueToolbar #favoriteShelf {padding:0;width:2.35em;flex:none}
   #catalogueToolbar #favoriteShelf[aria-pressed=true] {color:var(--focus-color)}
   #catalogueToolbar #newCollection {background:var(--text);color:var(--bg)}
   #catalogueToolbar #collectionActions:has(#newCollection:not([hidden])) {margin-left:auto}
-  #catalogueToolbar .filters:has(#sortControl:not([hidden])) {gap:.65em}
-  #catalogueToolbar .select-control {padding:0;position:relative}
+  .select-control {padding:0;position:relative}
   .select-control select {
     appearance:none;field-sizing:content;max-width:16em;width:auto;color:inherit;background:transparent;
-    padding:.33em 2.15em .33em .94em;height:2.2em;font:inherit;border:0;cursor:var(--paw-point,pointer);border-radius:1.45em;
+    padding:.33em 2.05em .33em .94em;height:2.35em;font:inherit;border:0;cursor:var(--paw-point,pointer);border-radius:inherit;
   }
-  #sortControl select {padding-left:2.55em}
+  :is(#sortControl,#continueOrder) select {padding-left:2.4em}
   .select-control option {color:var(--panel-text);background:var(--panel)}
-  .select-control .icon {position:absolute;left:.8em;pointer-events:none}
-  .select-control::after {
-    position:absolute;content:"";width:.42em;height:.42em;right:.98em;top:35%;pointer-events:none;
+  .select-control .icon {position:absolute;left:.7em;pointer-events:none}
+  .select-control::after,#filterDialog label:has(select)::after {
+    position:absolute;content:"";width:.42em;height:.42em;right:.9em;top:35%;pointer-events:none;
     border:solid currentColor;border-width:0 .12em .12em 0;transform:rotate(45deg);
   }
-  #catalogueToolbar :is(.select-control,button:not(#newCollection,[aria-pressed=true])):hover,#watchDialog button:not([aria-pressed=true]):hover {background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text)}
+  .select-control:hover,#catalogueToolbar :is(.header-button,.secondary,#showFilters):not(#newCollection):hover {
+    background:color-mix(in srgb,var(--text) 16%,transparent);
+  }
   #catalogueToolbar :is(button,select):focus-visible,&[data-remote=on] #catalogueToolbar :is(button,select):focus {outline:2px solid var(--focus-color);outline-offset:1px}
+  &[data-remote=on] :is(#catalogueToolbar,#filterDialog,.continue-filters) .watch-switch button:focus {
+    outline:none;background:var(--text);color:var(--bg);
+  }
+  &[data-remote=on] #filterDialog .watch-switch button:focus {color:var(--panel)}
   main:not([data-section=home]) #catalogueScroll {
     padding:3px var(--gut) 1.25em var(--left);margin-inline:calc(-1 * var(--left)) calc(-1 * var(--gut));
     scrollbar-gutter:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
@@ -542,7 +605,7 @@ html[data-look=cinema] {
   .media-cell .tile-save {
     position:absolute;top:.55em;right:.55em;z-index:3;background:#06090fbf;color:#fff;
     font-size:var(--ui);width:2.15em;aspect-ratio:1;display:grid;place-items:center;
-    padding:0;border:1px solid #ffffff3d;border-radius:50%;opacity:0;transition:opacity .14s;backdrop-filter:blur(6px);
+    padding:0;border:none;border-radius:var(--action-corner);opacity:0;transition:opacity .14s;backdrop-filter:blur(6px);
   }
   .media-cell:is(:hover,:focus-within) .tile-save,.scene-card + .tile-save[aria-pressed=true] {opacity:1}
   .tile-save[aria-pressed=true] .icon {fill:currentColor;color:var(--highlight)}
@@ -665,30 +728,95 @@ html[data-look=cinema] {
 }
 /* Secondary options sit at the edge of the library; the main grid stays visible. */
 html[data-look=cinema] {
-  :is(#filterDialog,#watchDialog,#toolsDialog) {
+  #toolsDialog {
     font-size:var(--ui);width:min(26em,92vw);min-width:0;max-width:none;max-height:88dvh;
-    padding:1.5em 1.6em;border:1px solid var(--line);border-radius:1em;
+    padding:1.5em 1.6em;border:1px solid var(--line);border-radius:var(--action-corner);
     background:var(--panel);color:var(--panel-text);box-shadow:0 1em 5em #0006;
   }
-  :is(#filterDialog,#watchDialog,#toolsDialog)::backdrop {background:#01040a66;backdrop-filter:none}
-  :is(#filterDialog,#watchDialog,#toolsDialog) h2 {font:650 1.35em/1.25 "Segoe UI",sans-serif;margin:0 2em 1em 0}
-  :is(#filterDialog,#watchDialog,#toolsDialog) .close {inset:1em 1em auto auto;display:grid;place-items:center;width:1.6em;height:1.6em;line-height:1;font-size:1.3em;border-radius:50%;padding:0;background:color-mix(in srgb,var(--text) 7%,transparent)}
-  #filterDialog .panel-fields {gap:.8em}
-  #filterDialog .panel-fields select,#watchDialog select {font:inherit;width:100%;padding:.7em .75em;background:color-mix(in srgb,var(--text) 5%,var(--panel));border:1px solid var(--line);border-radius:.55em}
-  #filterDialog .filter-checks {border:0;padding:0;margin:0}
-  #filterDialog .discovery-options {margin:.25em 0 .75em .3em;padding-left:1em;border-left:2px solid var(--line)}
-  #filterDialog .missing-filter {display:flex;font-size:1em;align-items:center;justify-content:space-between;gap:1em;padding:.76em 0;margin:0;color:var(--text);cursor:var(--paw-point,pointer)}
-  #filterDialog .missing-filter input {
-    order:1;appearance:none;position:relative;flex:none;width:2.25em;height:1.27em;margin:0;padding:0;border-radius:1em;cursor:inherit;
-    font-size:inherit;background:color-mix(in srgb,var(--text) 22%,transparent);color:var(--text);border:0;
+  #toolsDialog::backdrop {background:#01040a66;backdrop-filter:none}
+  #toolsDialog h2 {font:650 1.35em/1.25 "Segoe UI",sans-serif;margin:0 2em 1em 0}
+  :is(#filterDialog,#toolsDialog) .close {
+    inset:.68em .75em auto auto;display:grid;place-items:center;width:1.6em;height:1.6em;
+    line-height:1;font-size:1.4em;border-radius:var(--action-corner);padding:0;z-index:1;
   }
-  #filterDialog .missing-filter input::before {content:"";position:absolute;inset:.18em auto auto .18em;width:.91em;height:.91em;border-radius:50%;background:currentColor}
-  #filterDialog .missing-filter input:checked {background:var(--accent);color:var(--on-accent)}
-  #filterDialog .missing-filter input:checked::before {transform:translateX(.98em)}
-  #filterDialog #previewSetting {border-top:1px solid var(--line);margin-top:.4em}
-  #filterDialog .actions {display:flex;margin:1em 0 0;gap:.8em;flex-direction:row-reverse}
-  #filterDialog .actions button {font-size:inherit;padding:.66em 1em;border-radius:.55em;flex:1}
-  #filterDialog .primary {background:var(--text);color:var(--panel)}
+  :is(#filterDialog,#toolsDialog) .close:hover {background:color-mix(in srgb,currentColor 13%,transparent)}
+  #filterDialog {
+    --pad:1.8em;
+    --text:var(--panel-text);
+    --muted:color-mix(in srgb,var(--panel-text) 68%,var(--panel));
+    --line:color-mix(in srgb,var(--panel-text) 18%,transparent);
+    font:400 var(--ui)/1.35 "Segoe UI",sans-serif;position:fixed;inset:0 0 0 auto;
+    width:min(29em,100vw);min-width:0;max-width:none;height:100dvh;max-height:none;
+    margin:0;padding:0;border:0;border-radius:0;overflow:hidden;
+    background:var(--panel);color:var(--panel-text);box-shadow:-1.3em 0 5em #0004;
+  }
+  #filterDialog[open] {display:flex;flex-direction:column}
+  #filterDialog::backdrop {background:#01040a80;backdrop-filter:none}
+  #filterDialog .filter-banner {
+    position:relative;isolation:isolate;padding:2.6em 3.7em 1.45em var(--pad);overflow:hidden;flex:none;
+    background:linear-gradient(125deg,color-mix(in srgb,var(--focus-color) 8%,var(--panel)),var(--panel) 76%);
+  }
+  #filterArt {
+    position:absolute;inset:0 0 0 auto;width:90%;height:100%;object-fit:cover;object-position:50% 40%;z-index:-1;
+    mask-image:linear-gradient(90deg,transparent,#0009 68%,#0005),linear-gradient(#000,transparent);
+    mask-composite:intersect;
+  }
+  #filterContext {
+    font-weight:600;color:color-mix(in srgb,var(--focus-color) 60%,var(--panel-text));overflow-wrap:anywhere;margin-bottom:.3em;
+    max-height:2.7em;overflow:auto;
+  }
+  #filterDialog h2 {font:680 1.98em/1.14 "Segoe UI",sans-serif;margin:0;letter-spacing:-.04em}
+  #filterDialog .filter-body {
+    min-height:0;flex:auto;padding:0 var(--pad) 1em;overflow:auto;overscroll-behavior:contain;
+    scrollbar-width:thin;scrollbar-color:var(--line) transparent;scroll-padding-block:1.2em;
+  }
+  #filterStatus {margin:.5em 0 1.65em;border-bottom:1px solid var(--line)}
+  #filterStatus .watch-switch {width:max-content}
+  #filterStatus button {height:2.8em}
+  #filterDialog .panel-fields {gap:1.2em;grid-template-columns:minmax(0,1fr)}
+  #filterDialog .panel-fields label:has(select) {position:relative;font-weight:600;gap:.48em}
+  #filterDialog label:has(select)::after {top:auto;bottom:1.23em;right:1.16em}
+  #filterDialog select {
+    appearance:none;font:400 1em/1.35 "Segoe UI",sans-serif;width:100%;min-width:0;padding:0 2.4em 0 .94em;height:3em;
+    background:color-mix(in srgb,var(--panel-text) 6%,var(--panel));color:inherit;
+    cursor:var(--paw-point,pointer);border:0;border-radius:var(--action-corner);
+  }
+  #filterDialog select:hover {background:color-mix(in srgb,var(--panel-text) 10%,var(--panel))}
+  #filterDialog .filter-checks {border:0;padding:0;margin:0;gap:0;grid-template-columns:minmax(0,1fr)}
+  #filterDialog .discovery-options {margin:.3em 0 1em;padding-left:1em;border-left:2px solid var(--line)}
+  #filterDialog .discovery-options small {display:block;font-size:.87em;line-height:1.4;color:var(--muted);margin:.1em 0 .5em}
+  #filterDialog .missing-filter {
+    display:flex;font:400 1em/1.35 "Segoe UI",sans-serif;align-items:center;justify-content:space-between;
+    gap:1em;white-space:normal;padding:.86em 0;margin:0;color:inherit;cursor:var(--paw-point,pointer);
+  }
+  #filterDialog .missing-filter:hover {color:var(--focus-color)}
+  #filterDialog .missing-filter input {
+    order:1;appearance:none;display:grid;place-items:center;flex:none;width:1.25em;height:1.25em;
+    margin:0;padding:0;border-radius:var(--action-corner);cursor:inherit;font-size:inherit;
+    background:none;border:1px solid color-mix(in srgb,var(--panel-text) 45%,transparent);
+  }
+  #filterDialog .missing-filter input::before {
+    content:"";width:.35em;height:.66em;border:solid currentColor;border-width:0 .14em .14em 0;
+    transform:translateY(-.075em) rotate(45deg) scale(0);transition:transform .16s ease-out;
+  }
+  #filterDialog .missing-filter input:checked {background:var(--accent);color:var(--on-accent);border-color:transparent}
+  #filterDialog .missing-filter input:checked::before {transform:translateY(-.075em) rotate(45deg) scale(1)}
+  #filterDialog #previewSetting {border-top:1px solid var(--line);margin-top:.84em;padding-top:1.35em}
+  #filterDialog:has(#collectionDiscoveryFields:not([hidden])) {
+    .panel-fields {gap:.72em}
+    .missing-filter {padding-block:.63em}
+    .discovery-options {margin-bottom:.55em}
+    #previewSetting {margin-top:.6em;padding-top:.95em}
+  }
+  #filterDialog .actions {
+    flex:none;display:flex;align-items:center;margin:0;padding:1.2em var(--pad);gap:1em;
+    border-top:1px solid var(--line);flex-direction:row-reverse;background:var(--panel);
+  }
+  #filterDialog .actions button {font-size:inherit;padding:.82em 1em;border-radius:var(--action-corner);font-weight:600;border:0}
+  #filterDialog .primary {background:var(--panel-text);color:var(--panel);flex:1}
+  #filterDialog .secondary {color:var(--muted);background:transparent}
+  #filterDialog .primary:hover {background:var(--accent);color:var(--on-accent)}
+  #filterDialog .secondary:hover {color:var(--panel-text)}
   #toolsDialog .tool-label {margin:.9em .7em .3em}
   #toolsDialog #settings {display:flex;gap:.75em;align-items:center;background:color-mix(in srgb,var(--text) 7%,transparent)}
   #toolsDialog .tool-list :is(button,a) {padding:.52em .7em}
@@ -704,14 +832,54 @@ html[data-look=cinema] {
   .topbar #libraryNav button:focus-visible,&[data-remote=on] .topbar #libraryNav button:focus {opacity:1;color:var(--focus-color)}
 }
 html[data-look=cinema][data-screen=desktop] {
-  #filterDialog,#watchDialog,#toolsDialog {margin:0;inset:min(10vh,calc(var(--nav-height) + 3.4em)) var(--gut) auto auto}
-  #toolsDialog {inset:var(--nav-height) var(--gut) auto auto;max-height:calc(100dvh - var(--nav-height) - 1em);width:min(23em,92vw)}
-  #watchDialog {inset:clamp(1em,calc(var(--hero-size) - 4em),52vh) var(--gut) auto auto}
+  #toolsDialog {margin:0;inset:var(--nav-height) var(--gut) auto auto;max-height:calc(100dvh - var(--nav-height) - 1em);width:min(23em,92vw)}
 }
 html[data-look=cinema][data-screen=tv] {
-  #filterDialog,#watchDialog,#toolsDialog {width:min(27em,92vw)}
+  #toolsDialog {width:min(27em,92vw)}
   #toolsDialog #settings {display:none}
   #catalogueToolbar {padding-block:1.4em 1em}
+}
+@media(prefers-reduced-motion:no-preference) {
+  html[data-look=cinema] {
+    #filterDialog {
+      translate:100% 0;
+      transition:translate .26s cubic-bezier(.22,.8,.3,1),display .26s allow-discrete,overlay .26s allow-discrete;
+    }
+    #filterDialog[open] {translate:0 0}
+    #filterDialog::backdrop {opacity:0;transition:opacity .25s,display .26s allow-discrete,overlay .26s allow-discrete}
+    #filterDialog[open]::backdrop {opacity:1}
+    @starting-style {
+      #filterDialog[open] {translate:100% 0}
+      #filterDialog[open]::backdrop {opacity:0}
+    }
+  }
+}
+/* Use the browser's select semantics, including type-ahead on director names. */
+@supports (appearance:base-select) {
+  html[data-look=cinema] :is(.select-control,#filterDialog) select {
+    appearance:base-select;align-items:center;justify-content:flex-start;
+    &::picker-icon {display:none}
+    &::picker(select) {
+      appearance:base-select;margin-block:.35em;max-height:48dvh;width:anchor-size(width);min-width:fit-content;
+      background:var(--panel);color:var(--panel-text);font:400 var(--ui)/1.3 "Segoe UI",sans-serif;
+      border:1px solid var(--line);border-radius:var(--action-corner);
+      padding:.36em;box-shadow:0 .9em 2.6em #0006;scrollbar-width:thin;
+    }
+    option {
+      display:flex;justify-content:space-between;align-items:center;gap:1.1em;
+      padding:.68em .86em;background:transparent;color:inherit;cursor:var(--paw-point,pointer);
+    }
+    option:checked {font-weight:650}
+    option::checkmark {order:1;color:var(--focus-color);font-weight:700}
+    option:is(:hover,:focus-visible) {outline:none;background:color-mix(in srgb,currentColor 12%,transparent)}
+  }
+}
+/* Preserve space for the page arrows. The menu still shows all sort labels. */
+@container resume-tools (width < 31em) {
+  html[data-look=cinema] #continueOrder select {
+    width:3.25em;padding-inline:1.8em 1.45em;color:transparent;overflow:hidden;
+  }
+  html[data-look=cinema] #continueOrder::after {right:.52em}
 }
 @media(min-width:1200px) {
   html[data-look=cinema][data-screen=desktop] #catalogueToolbar,
@@ -719,7 +887,7 @@ html[data-look=cinema][data-screen=tv] {
 }
 @media(max-width:1650px) {
   html[data-look=cinema] #catalogueToolbar:has(#sectionLocation:not([hidden])) #catalogueCount {display:none}
-  html[data-look=cinema][data-screen=desktop] {--cols:9;--posters:9;--shelf-page:6;--scenes:5}
+  html[data-look=cinema][data-screen=desktop] {--cols:9;--shelf-page:6;--scenes:5;--resume-page:5;--still-height:9.65vw}
 }
 html[data-look=cinema] {
   #catalogueToolbar :is(#collectionActions,.layout-bar,.filters) {flex:none}
@@ -732,7 +900,7 @@ html[data-look=cinema] {
   html[data-look=cinema][data-screen=desktop] {--cols:11;--posters:11;--shelf-page:8;--scenes:6}
 }
 @media(max-width:1400px) {
-  html[data-look=cinema][data-screen=desktop] {--cols:8;--posters:10;--shelf-page:7;--scenes:4}
+  html[data-look=cinema][data-screen=desktop] {--cols:8;--posters:10;--shelf-page:7;--scenes:4;--still-height:clamp(120px,9.5vw,152px)}
 }
 @media(max-width:1200px) {
   html[data-look=cinema] {
@@ -740,10 +908,10 @@ html[data-look=cinema] {
     .topbar:has(#activeImports:not([hidden])) .brand span {display:none}
     .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {width:15vw}
     #catalogueToolbar {gap:.55em}
-    #catalogueToolbar :is(.watch-switch button,.header-button,.secondary) {padding-inline:.63em}
+    #catalogueToolbar :is(.header-button,.secondary) {padding-inline:.63em}
   }
-  html[data-look=cinema][data-screen=desktop] {--cols:7;--posters:7;--shelf-page:5}
-  html[data-look=cinema][data-screen=tv] {--shelf-page:7;--cols:7}
+  html[data-look=cinema][data-screen=desktop] {--cols:7;--posters:7;--shelf-page:5;--resume-page:4;--still-height:12vw}
+  html[data-look=cinema][data-screen=tv] {--shelf-page:7;--cols:7;--resume-page:4}
 }
 @media(max-width:1070px) {
   html[data-look=cinema] {
@@ -757,12 +925,14 @@ html[data-look=cinema] {
     #details .detail-copy {width:60vw}
     #catalogueHeading #catalogueCount {display:none}
   }
-  html[data-look=cinema][data-screen] {--cols:6;--posters:6;--scenes:3}
+  html[data-look=cinema][data-screen] {--cols:6;--posters:6;--scenes:3;--resume-page:4;--still-height:140px}
   html[data-look=cinema][data-screen=tv] .hero.feature {--hero-size:272px}
+  html[data-look=cinema][data-screen=tv] #homeRows {flex-basis:100%}
+  html[data-look=cinema][data-screen=tv] .continue-filters {justify-content:start}
 }
 @media(max-width:850px) {
   html[data-look=cinema][data-screen] {
-    --cols:5;--posters:5;--shelf-page:4;--gut:2.6vw;
+    --cols:5;--posters:5;--shelf-page:4;--gut:2.6vw;--resume-page:3;
     .topbar #libraryNav {gap:.6em;margin-left:0}
     .topbar .brand span {display:none}
     .topbar {gap:.55em}
@@ -778,7 +948,7 @@ html[data-look=cinema] {
 }
 @media(max-width:680px) {
   html[data-look=cinema][data-screen] {
-    --cols:3;--posters:3;--shelf-page:2;--scenes:2;
+    --cols:3;--posters:3;--shelf-page:2;--scenes:2;--resume-page:2;
     --nav-height:94px;--cinema-title:7vw;
     .topbar #libraryNav {order:10;flex-basis:100%;justify-content:space-around}
     .topbar {flex-wrap:wrap;gap:.3em!important}
@@ -786,7 +956,7 @@ html[data-look=cinema] {
     #catalogueToolbar .filters .watch-switch {margin-right:auto}
     #catalogueToolbar .filters :is(button,select) {font-size:12px}
     #catalogueToolbar #showFilters>span,.select-control .icon {display:none}
-    #catalogueToolbar #sortControl select {padding-left:.7em}
+    #sortControl select {padding-left:.7em}
     #catalogueToolbar #catalogueHeading {max-width:70vw}
     #catalogueToolbar #favoriteShelf {padding:0}
     #details .detail-copy {width:100%}
@@ -801,7 +971,9 @@ html[data-look=cinema] {
     #featurePicks {bottom:1vw}
     .section-head {flex-wrap:wrap}
     .section-head h2 {font-size:18px}
-    .poster .still-time {padding:6vw .65em .6em}
+    .continue-filters {flex-basis:100%;order:1;justify-content:space-between}
+    #continueOrder .icon {display:block}
+    #filterDialog {--pad:1.2em}
     .poster .stamp {display:none}
     #homeRows {flex-wrap:wrap;gap:12px}
     #homeRows button {font-size:16px}
@@ -820,5 +992,13 @@ html[data-look=cinema] {
     .feature-copy #featureOverview {width:100%}
     .feature-actions .heart {padding:0}
     main>.topbar {min-height:0!important;padding:0!important}
+  }
+}
+@media(max-width:520px) {
+  html[data-look=cinema][data-screen] {
+    .section-head {--ui:14px;--card-type:15px;--meta:12px}
+    #homeRows button {font-size:14px}
+    #grid.continue-track {--card-type:14px;--meta:12px}
+    #filterDialog {--ui:16px}
   }
 }

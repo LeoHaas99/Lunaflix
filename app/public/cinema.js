@@ -18,6 +18,14 @@ export function remaining(p) {
   return p.duration ? timeLabel(p.duration - p.position) + ' left' : timeLabel(p.position) + ' in';
 }
 
+function episodeLabel(file) {
+  return [file.season != null && 'S' + file.season, file.episode != null && 'E' + file.episode].filter(Boolean).join(' ');
+}
+
+export function resumeCaption(group, progress) {
+  return [group.kind === 'series' && episodeLabel(progress.file), remaining(progress)].filter(Boolean).join(' · ');
+}
+
 // Keep the complete credits in Details and the accessible poster label.
 function previewDirectors(names) {
   return names?.length > 2 ? names.length + ' directors' : names?.join(', ');
@@ -26,7 +34,7 @@ function previewDirectors(names) {
 export function featureMetadata(group, art, progress) {
   const show = group.kind === 'series', file = progress?.file || group.files[0];
   const seconds = progress?.duration || file.duration;
-  const episode = show && progress ? [file.season != null && 'S' + file.season, file.episode != null && 'E' + file.episode].filter(Boolean).join(' ') : '';
+  const episode = show && progress ? episodeLabel(file) : '';
   const count = show && !episode ? group.files.length + (group.files.length === 1 ? ' episode' : ' episodes') : '';
   return [yearLabel(group, art), episode || count, progress ? remaining(progress) : seconds && timeLabel(seconds),
     show ? file.episodeTitle : previewDirectors(group.directors)].filter(Boolean).join('  ·  ');
@@ -170,7 +178,7 @@ function arrangeControls() {
     $(parent).insertBefore(control, before && $(before));
     restore.push(() => slot.replaceWith(control));
   }
-  move('.continue-filters', '#watchDialog');
+  move('#continueSort', '#continueOrder');
   move('#catalogueHeading', '#catalogueToolbar', '.layout-bar');
   move('#sort', '#sortControl');
   move('#navDirectors', '#libraryNav', '#libraryNav [data-view=collections]');
@@ -238,7 +246,10 @@ export function connectCinema({post, redraw, toast, favorite}) {
     tools.title = $('#toolsHeading').textContent = desktop ? 'Settings & tools' : 'Library tools';
     tools.setAttribute('aria-label', tools.title);
     tools.querySelector('use').setAttribute('href','/icons.svg#' + (desktop ? 'settings' : 'tools'));
-    $('#filterHeading').textContent = cinematic() ? 'Filters' : 'Filters & sort';
+    if (!cinematic()) {
+      $('#filterHeading').textContent = 'Filters & sort';
+      $('#doneFilters').textContent = 'Done';
+    }
     $('#favoriteShelf use').setAttribute('href','/icons.svg#' + (cinematic() ? 'heart' : 'star'));
   }
   for (const button of designs) button.onclick = async () => {
@@ -252,8 +263,9 @@ export function connectCinema({post, redraw, toast, favorite}) {
     finally { saving = false; }
   };
   $('#navSearch').onclick = () => search.focus();
-  $('#watchFilter').onclick = () => $('#watchDialog').showModal();
-  for (const dialog of [$('#toolsDialog'),$('#watchDialog'),$('#filterDialog')]) {
+  const filterArt = $('#filterArt');
+  filterArt.onerror = () => { filterArt.hidden = true; };
+  for (const dialog of [$('#toolsDialog'),$('#filterDialog')]) {
     dialog.addEventListener('click', event => {
       if (!cinematic() || event.target !== dialog) return;
       const rect = dialog.getBoundingClientRect();
@@ -302,9 +314,22 @@ export function connectCinema({post, redraw, toast, favorite}) {
       const searching = !!search.value.trim();
       const active = searching ? 'search' : row;
       for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.row === active));
-      $('#watchFilter').hidden = active !== 'watch';
       $('#homeRows').hidden = !tv() || searching;
       return active;
+    },
+    filters(context, results, list, library) {
+      const sort = !$('#sortControl').hidden;
+      $('#filterContext').textContent = context;
+      $('#filterHeading').textContent = sort ? 'Filters & sort' : 'Filters';
+      $('#filterOrder').hidden = !sort;
+      $('#filterSort').value = $('#sort').value;
+      const done = $('#doneFilters'), label = 'Show ' + results;
+      if (done.textContent !== label) done.textContent = label;
+      // Keep the opening still while the results behind the panel change.
+      if ($('#filterDialog').open) return;
+      const first = list.find(g => library.artwork?.[g.id]?.backdrop);
+      filterArt.hidden = !first;
+      if (first && filterArt.getAttribute('src') !== library.artwork[first.id].backdrop) filterArt.src = library.artwork[first.id].backdrop;
     },
     recent(list, card) {
       if (tv() || !list.length) return;

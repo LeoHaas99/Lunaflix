@@ -17,7 +17,7 @@ import {continueFor,continueList} from './continue.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
-import {buildPages,showPage,cinematic,connectCinema,decorateDetails,decorateTiles,homeTitles,posterInfo,remaining} from './cinema.js';
+import {buildPages,showPage,cinematic,connectCinema,decorateDetails,decorateTiles,homeTitles,posterInfo,resumeCaption} from './cinema.js';
 
 watchUpdates();
 const appearance=createAppearance(post);
@@ -74,16 +74,15 @@ function poster(g,showMissingLabel=false,hidden=false,overlay='',wide=false){
  return `<div class="poster ${image?'has-art':''}" style="--h:${hue(g.title)}">${image?`<img class="cover" src="${esc(image)}" alt="${esc(g.title)} poster" loading="lazy">${g.missing||cinematic()?`<template>${placeholder}</template>`:''}`:placeholder}${mark}${label}${badge}${overlay}</div>`;
 }
 function cinemaCard(g,direct=false,related=false){
- const p=progressFor(g),wide=related||direct&&document.documentElement.dataset.screen==='desktop';
- const episode=g.kind==='series'&&p?[p.file.season!=null&&'S'+p.file.season,p.file.episode!=null&&'E'+p.file.episode].filter(Boolean).join(' '):'';
- const time=p?remaining(p):'';
- const caption=direct&&wide?`<span class="still-time"><span>${esc(episode)}</span>${esc(time)}</span>`:'';
+ const p=progressFor(g),caption=p?resumeCaption(g,p):'';
  const bar=p?.duration&&!p.nextUp?`<progress class="film-progress" value="${p.position}" max="${p.duration}" aria-label="Playback progress"></progress>`:'';
  const play=direct&&p&&library.online?.[g.kind]?` data-play-file="${esc(p.file.id)}"`:'';
  const action=play?(p.nextUp?'Play next episode of':'Resume'):'Open';
- const label=[action+' '+g.title,episode,time,watched(g)&&'watched'].filter(Boolean).join(', ');
- const name=`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
- return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,caption+bar+name,wide)}</button>`;
+ const label=[action+' '+g.title,caption,watched(g)&&'watched'].filter(Boolean).join(', ');
+ const name=direct?`<span class="resume-copy" aria-hidden="true"><strong${g.title.length>24?' data-long':''}>${esc(g.title)}</strong>
+   <span>${play?'<svg class="icon"><use href="/icons.svg#play"></use></svg>':''}${esc(caption)}</span></span>`
+   :`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
+ return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,bar+name,direct||related)}</button>`;
 }
 const posterCard=g=>cinemaCard(g);
 document.addEventListener('error',e=>{
@@ -135,6 +134,8 @@ function filtered(discoverShelves=false,splitSeasons=false){
   &&(discoverShelves||home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
  return home?continueList(list,progressFor,browse.continueKind,$('#continueSort').value):sortCatalogue(list,library.artwork,$('#sort').value);
 }
+// The drawer and the inline tabs use the same status handlers and reset path.
+$('#filterStatus').append($('.filters .watch-switch').cloneNode(true));
 const browse=connectBrowse(()=>{if(library){collections();render();}},post);
 const filmography=createFilmography((shelf,options)=>post('directors/filmography',{shelf,...options}),render);
 const collectionFilms=createFilmography((id,options,signal)=>post('collections/filmography',{id,...options,tvFilter:browse.collectionTV,showHidden:$('#showHiddenTitles').checked},signal),render,(id,result)=>{
@@ -334,7 +335,13 @@ function render(){
    const all=library.customCollections||[],visible=paintCollections({collections:all,groups,artwork:library.artwork,query:$('#search').value,esc,cinema:cinematic()});
    showPageHeading('Collections',visible===all.length?countLabel(visible,'collection'):`${visible} of ${countLabel(all.length,'collection')}`);return;
   }
-  if(folderOverview){showPageHeading(cinematic()?'Directors':'Movies',countLabel(renderFolders(list),'director'));return;}
+  const folderCount=folderOverview?renderFolders(list):null;
+  if(cinematic()&&!home&&!saved){
+   const context=record?.name||(folderMode?folder||'Directors':movie?'Movies':'TV Shows');
+   const results=folderOverview?countLabel(folderCount,'director'):countLabel(list.length,split?'item':'title');
+   cinema.filters(context,results,list,shelfLibrary);
+  }
+  if(folderOverview){showPageHeading(cinematic()?'Directors':'Movies',countLabel(folderCount,'director'));return;}
   const lengthOrder=movie&&runtimeSort($('#sort').value)?$('#sort').value:null;
   const reading=lengthOrder&&readMovieDurations(list);
   if(home){

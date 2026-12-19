@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,relatedTitles,remaining,showPage} from '../app/public/cinema.js';
+import {featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,relatedTitles,remaining,resumeCaption,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -87,6 +87,12 @@ test('Home searches across all sections by director, year and title',()=>{
 test('related titles prefer shared collections, deduplicate titles and exclude the current film',()=>{
  assert.deepEqual(relatedTitles(movie,titles,[{members:['one','tv']},{members:['one','tv']}]),[show,sequel]);
  assert.deepEqual(relatedTitles(show,titles,[]),[]);
+});
+test('Continue Watching describes the resume file, including specials and queued episodes',()=>{
+ assert.equal(resumeCaption(movie,{file:movie.files[0],position:1200,duration:5100}),'1h 5m left');
+ assert.equal(resumeCaption(show,{file:show.files[0],nextUp:true}),'S1 E2 · Up next');
+ assert.equal(resumeCaption(show,{file:{season:0,episode:4},position:480}),'S0 E4 · 8m in');
+ assert.equal(resumeCaption(show,{file:{},position:120,duration:600}),'8m left');
 });
 test('feature metadata handles episodes, up next, total runtime and unknown durations',()=>{
  assert.equal(featureMetadata(movie,{releaseDate:'2009-02-28'}),'2009  ·  1h 25m  ·  A. Director');
