@@ -46,20 +46,29 @@ export function addMovieLogo(frame,{title,art}){
  text.textContent=title.title;
  caption.append(text);
  frame.append(caption);
- if(!art.logo)return;
- const logo=document.createElement('img');
- logo.alt='';
- logo.loading='lazy';
- logo.decoding='async';
- logo.crossOrigin='anonymous';
- logo.onload=()=>{
-  try{logo.dataset.tone=logoTone(logo);}catch{}
-  text.remove();
-  logo.classList.add('loaded');
- };
- logo.onerror=()=>logo.remove();
- logo.src=art.logo;
- caption.append(logo);
+ if(art.logo)loadLogo(true);
+ function loadLogo(sample){
+  const logo=document.createElement('img');
+  logo.alt='';
+  logo.loading='lazy';
+  logo.decoding='async';
+  if(sample)logo.crossOrigin='anonymous';
+  logo.onload=()=>{
+   if(sample){
+    try{logo.dataset.tone=logoTone(logo);}catch{}
+   }
+   text.remove();
+   logo.classList.add('loaded');
+  };
+  logo.onerror=()=>{
+   logo.remove();
+   if(sample)loadLogo(false);
+  };
+  // TMDB can cache ordinary images without the CORS header needed by canvas.
+  // Give sampling its own stable URL and allow display even if sampling fails.
+  logo.src=sample?art.logo+'?lunaflix=contrast':art.logo;
+  caption.append(logo);
+ }
 }
 
 // Refresh only on Home. A sleeping client checks the PC's day again on return.

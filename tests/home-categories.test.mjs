@@ -2,9 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
 import {dailyThemes,homeCategories,fitsTheme,movieLogo} from '../app/home-categories.mjs';
-import {categoryTitles} from '../app/public/home-categories.js';
+import {addMovieLogo,categoryTitles} from '../app/public/home-categories.js';
 
 const day='2026-12-20';
+
+test('a blocked contrast request retries the ordinary logo before falling back to text',t=>{
+ const images=[],labels=[];
+ globalThis.document={createElement(tag){
+  const node={setAttribute(){},append(){},remove(){this.removed=true;},classList:new Set()};
+  if(tag==='img')images.push(node);
+  if(tag==='strong')labels.push(node);
+  return node;
+ }};
+ t.after(()=>delete globalThis.document);
+ const logo='https://image.tmdb.org/t/p/w500/title.png';
+ const draw=()=>addMovieLogo({append(){}},{title:{title:'Movie'},art:{logo}});
+ draw();
+ assert.equal(images[0].crossOrigin,'anonymous');
+ assert.notEqual(images[0].src,logo);
+ images[0].onerror();
+ assert.equal(images[1].src,logo);
+ assert.equal(images[1].crossOrigin,undefined);
+ assert.ok(!labels[0].removed);
+ images[1].onload();
+ assert.ok(images[1].classList.has('loaded')&&labels[0].removed);
+ draw();
+ assert.equal(images[2].src,images[0].src);
+ images[2].onerror();
+ images[3].onerror();
+ assert.equal(images.length,4);
+ assert.ok(!labels[1].removed);
+});
 
 test('the five themes are stable within a day and all change the next day',()=>{
  const today=dailyThemes(day),next=dailyThemes('2026-12-21');
