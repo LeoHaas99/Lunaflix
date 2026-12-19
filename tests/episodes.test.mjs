@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {episodeGuide} from '../app/episode-guide.mjs';
-import {episodeHeading,episodeRow,episodeTitle,initialSeason} from '../app/public/episodes.js';
+import {episodeHeading,episodeRow,episodeScrollTop,episodeTitle,initialSeason} from '../app/public/episodes.js';
 
 const file = {kind:'series',id:'ep',groupId:'show',season:2,episode:1,episodeTitle:'Pilot (',relative:'Show/Pilot.mkv',size:640000000};
 const seasons = new Map([['0',[{id:'special'}]],['1',[{id:'old'}]],['2',[file]],['other',[{id:'extra'}]]]);
@@ -27,17 +27,26 @@ test('opening a show starts with its resume or next-up file, even after a skippe
   const second = {...file,id:'two',episode:2}, third = {...file,id:'three',episode:3};
   const show = new Map([['2',[file,second,third]]]), states = {ep:{watched:true}};
   const choices = new Map();
-  episodeHeading(show,third,states,choices);
+  const heading = episodeHeading(show,third,states,choices);
+  assert.doesNotMatch(heading,/earlierEpisodes|Earlier episodes/);
   assert.equal(choices.get('start'),'three');
-  // A refresh must keep the open list in place, including after revealing earlier rows.
+  // A refresh must keep the open list in place after scrolling to earlier rows.
+  choices.set('episodeScroll',{earlier:200});
   episodeHeading(show,second,states,choices);
   assert.equal(choices.get('start'),'three');
-  choices.set('start',null);
-  episodeHeading(show,third,states,choices);
-  assert.equal(choices.get('start'),null);
+  assert.deepEqual(choices.get('episodeScroll'),{earlier:200});
   choices.clear();
   episodeHeading(show,second,states,choices);
   assert.equal(choices.get('start'),'two');
+});
+
+test('episode scrolling accounts for a taller banner and keeps earlier rows in place when content loads',()=>{
+  assert.equal(episodeScrollTop(600,0),600);
+  assert.equal(episodeScrollTop(420,109,{later:0}),529);
+  assert.equal(episodeScrollTop(580,0,{later:200}),780);
+  assert.equal(episodeScrollTop(720,0,{earlier:400}),400);
+  assert.equal(episodeScrollTop(360,0,{earlier:400}),360);
+  assert.equal(episodeScrollTop(580,0,{earlier:0}),0);
 });
 
 test('without playback the selected season starts at its first unwatched episode or shows every episode',()=>{

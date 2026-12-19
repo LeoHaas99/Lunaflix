@@ -651,8 +651,8 @@ function detail(id,wholeShow=false){
  content.dataset.kind=g.kind;
  if(cinematic()&&!selection)decorateDetails(content,g,library,p,groups,cinemaCard,watched(g));
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
- updateEpisodes(files,library,seasonChoices);
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
+ updateEpisodes(files,library,seasonChoices);
  addDirectorActions(content.querySelector('.detail-copy .eyebrow'),g);
  updateShowSeasons(fullSeries?g:null,library.artwork||{},ownedSeasons);
  if(!wasOpen)return;

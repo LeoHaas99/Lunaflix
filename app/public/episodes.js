@@ -28,7 +28,6 @@ export function episodeHeading(seasons, current, states, choices) {
   ).join('');
   return `<div class="episode-tools"><h2>Episodes</h2>
     <span class="episode-count"><progress aria-label="Episodes watched"></progress><span></span></span>
-    <button type="button" id="earlierEpisodes" hidden>${icon('arrow')}Earlier episodes</button>
     ${seasons.size === 1 ? `<span class="single-season">${seasonLabel(selected)}</span>` :
       `<label class="select-control"><select id="episodeSeason" aria-label="Season">${options}</select></label>`}
   </div>`;
@@ -67,26 +66,19 @@ export function episodeRow(file, seen, position, esc) {
 
 function selectSeason(browser, choices, states) {
   const picker = browser.querySelector('select');
-  const earlier = browser.querySelector('#earlierEpisodes');
-  earlier.hidden = true;
   const blocks = [...browser.querySelectorAll('.season-block:not(.season-missing)')];
   const key = picker?.value ?? blocks[0].dataset.season;
   choices.set('selected', key);
   const all = key === 'all';
   browser.classList.toggle('one-season', !all);
-  let total = 0, watched = 0;
+  let total = 0, watched = 0, start;
   for (const block of blocks) {
     const season = block.dataset.season;
     block.hidden = !all && season !== key;
     if (block.hidden) continue;
-    const rows = block.querySelectorAll('.episode-row');
-    const start = all ? -1 : [...rows].findIndex(row => row.dataset.file === choices.get('start'));
-    if (start > 0) earlier.hidden = false;
-    let seen = 0;
-    rows.forEach((row, i) => {
-      row.hidden = i < start;
-      if (states[row.dataset.file]?.watched) seen++;
-    });
+    const rows = [...block.querySelectorAll('.episode-row')];
+    if (!all) start = rows.find(row => row.dataset.file === choices.get('start'));
+    const seen = rows.filter(row => states[row.dataset.file]?.watched).length;
     total += rows.length;
     watched += seen;
     const open = !all || (choices.get(season) ?? seen < rows.length);
@@ -97,6 +89,65 @@ function selectSeason(browser, choices, states) {
   meter.max = total;
   meter.value = watched;
   meter.nextElementSibling.textContent = watched + ' of ' + total + ' watched';
+  return start;
+}
+
+// Measure later scrolling from the resume row. While looking at earlier
+// episodes, keep the distance from episode one as summaries expand below it.
+export function episodeScrollTop(before, inset, saved) {
+  const position = saved?.earlier != null ? Math.min(saved.earlier, before) : before + (saved?.later ?? 0);
+  return Math.max(0, inset + position);
+}
+
+// The dialog owns the only scrollbar. Until the opening episode reaches the
+// top of the list, shift the banner down by the same amount the rows move up.
+// Below that point the whole page scrolls as usual.
+function anchorEpisodes(dialog, start, choices) {
+  if (!start?.previousElementSibling) return () => {};
+  const list = start.parentElement, first = list.firstElementChild;
+  let distance = 0, inset = 0;
+  const top = el => el.getBoundingClientRect().top;
+  function sync() {
+    const position = Math.round(dialog.scrollTop) - inset;
+    choices.set('episodeScroll', position < distance ? {earlier:position} : {later:position - distance});
+    const shift = Math.min(distance, Math.max(0, position));
+    dialog.style.setProperty('--episode-shift', shift + 'px');
+  }
+  function measure() {
+    const before = Math.round(top(start) - top(first));
+    // Keep at least one episode in view even with a tall synopsis or large TV text.
+    const header = top(first) - top(dialog) + dialog.scrollTop;
+    const extra = Math.max(0, Math.ceil(header + start.offsetHeight - dialog.clientHeight));
+    if (before === distance && extra === inset) return;
+    distance = before;
+    inset = extra;
+    dialog.style.setProperty('--episode-before', distance + 'px');
+    dialog.scrollTop = episodeScrollTop(distance, inset, choices.get('episodeScroll'));
+    sync();
+  }
+  function reveal(event) {
+    const row = event.target.closest('.episode-row');
+    if (row && top(row) < top(list) - 1) {
+      dialog.scrollTop = inset + top(row) - top(first);
+      sync();
+    }
+  }
+  dialog.classList.add('anchored-episodes');
+  measure();
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(dialog);
+  sizes.observe(dialog.querySelector('.detail-top'));
+  for (let row = start; row; row = row.previousElementSibling) sizes.observe(row);
+  dialog.addEventListener('scroll', sync);
+  list.addEventListener('focusin', reveal);
+  return () => {
+    sizes.disconnect();
+    dialog.removeEventListener('scroll', sync);
+    list.removeEventListener('focusin', reveal);
+    dialog.classList.remove('anchored-episodes');
+    dialog.style.removeProperty('--episode-before');
+    dialog.style.removeProperty('--episode-shift');
+  };
 }
 
 // One season lookup supplies the names and descriptions for its local files.
@@ -122,19 +173,15 @@ export function connectEpisodes(dialog, post) {
     const browser = dialog.querySelector('.episode-browser');
     if (!browser) return;
     const picker = browser.querySelector('select');
-    selectSeason(browser, choices, library.states);
-    const showSeason = () => {
+    const showSeason = () => anchorEpisodes(dialog, selectSeason(browser, choices, library.states), choices);
+    let release = showSeason();
+    if (picker) picker.onchange = () => {
       const scrolled = browser.getBoundingClientRect().top < dialog.getBoundingClientRect().top;
-      selectSeason(browser, choices, library.states);
+      release();
+      choices.delete('episodeScroll');
+      dialog.scrollTop = 0;
+      release = showSeason();
       if (scrolled) browser.scrollIntoView({block:'start',behavior:'instant'});
-    };
-    if (picker) picker.onchange = showSeason;
-    browser.querySelector('#earlierEpisodes').onclick = () => {
-      choices.set('start', null);
-      showSeason();
-      const first = browser.querySelector('.season-block:not([hidden]) .episode-play');
-      first.focus({preventScroll:true});
-      first.scrollIntoView({block:'nearest',behavior:'instant'});
     };
 
     const byId = new Map(files.map(file => [file.id, file]));
@@ -212,6 +259,7 @@ export function connectEpisodes(dialog, post) {
     }, {root:dialog, rootMargin:'160px 0px'});
     for (const row of browser.querySelectorAll('.episode-row')) observer.observe(row);
     clear = () => {
+      release();
       observer.disconnect();
       controller.abort();
       for (const request of requests.values()) request.abort();
