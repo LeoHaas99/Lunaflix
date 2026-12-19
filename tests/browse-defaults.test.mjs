@@ -11,7 +11,8 @@ test('each browsing view has its own draft, temporary filters and reset target',
  const kinds=['all','movie','series'].map(value=>({value,setAttribute(key,state){this[key]=state;}}));
  globalThis.document={querySelector:get,querySelectorAll:s=>s==='#continueKind button'?kinds:[],addEventListener(){}};
  globalThis.ResizeObserver=class {observe(){}};
- t.after(()=>{delete globalThis.document;delete globalThis.ResizeObserver;});
+ globalThis.window=new EventTarget();
+ t.after(()=>{delete globalThis.document;delete globalThis.ResizeObserver;delete globalThis.window;});
  const {connectBrowse}=await import('../app/public/browse.js');
  let stored={status:'',sort:'newest',showSingleMovieDirectors:true,splitSeriesSeasons:true,showMissingSeriesSeasons:true};
  const initial=readBrowseDefaults(stored),control=connectBrowse(()=>{},async(route,body)=>{
@@ -59,6 +60,10 @@ test('each browsing view has its own draft, temporary filters and reset target',
  get('#collectionTVScope').value='scripted';control.enter('series');control.enter('collections');assert.deepEqual(control.collectionTV,{enabled:true,scope:'noTalk'});
  control.open();edit('titles');fields.sort.value='newest';control.open();assert.equal(fields.section.value,'collections');
  edit('titles');assert.equal(fields.sort.value,'oldest','closing and reopening discards unsaved changes');
+ control.enter('favorites');control.open();assert.equal(fields.section.value,'titles');
+ assert.deepEqual(live(),['','title']);
+ control.restoreFilters({status:'watched',order:'newest'});assert.deepEqual(live(),['watched','newest']);
+ control.enter('titles');assert.deepEqual(live(),['watched','oldest']);
  control.enter(browseView('home'));control.open();assert.equal(fields.section.value,'home');
  const home=()=>{
   assert.deepEqual(kinds.filter(b=>b['aria-pressed']==='true').map(b=>b.value),[control.continueKind]);

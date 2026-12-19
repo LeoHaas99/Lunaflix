@@ -1,18 +1,21 @@
 /* Classic retains the original layout and the same live controls. */
 html:not([data-look=cinema]) .cinema-only { display:none !important }
 .display-settings button[data-look][aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+/* Type scales more slowly than the screen. Reserve the larger sizes for the TV layout. */
 html[data-look=cinema] {
-  --gut:4.6vw;
-  --shelf-page:5;
-  --posters:7;
-  --cols:7;
-  --gap:1.25vw;
-  --nav-height:clamp(68px,7vw,230px);
-  --nav-font:clamp(14px,1.34vw,48px);
-  --cinema-type:clamp(15px,1.46vw,52px);
-  --cinema-title:clamp(38px,4.95vw,182px);
-  --cinema-heading:clamp(21px,2.1vw,80px);
-  --round:clamp(6px,.62vw,20px);
+  --gut:3.15vw;
+  --shelf-page:7;
+  --posters:10;
+  --cols:10;
+  --scenes:5;
+  --shows:5;
+  --gap:clamp(10px,.84vw,32px);
+  --nav-height:clamp(56px,3.9vw,120px);
+  --nav-font:clamp(14px,.94vw,30px);
+  --cinema-type:clamp(15px,1.06vw,36px);
+  --cinema-title:clamp(34px,3.28vw,108px);
+  --cinema-heading:clamp(20px,1.4vw,46px);
+  --round:clamp(6px,.4vw,16px);
   --base-text:var(--text);
   --muted-text:var(--muted);
   --highlight:var(--overlay-accent);
@@ -20,127 +23,113 @@ html[data-look=cinema] {
   --shadow:color-mix(in srgb,var(--overlay-bg) 90%,#000);
   --space-top:var(--nav-height);
   --left:var(--gut);
-  --hero-size:clamp(340px,35vw,1400px);
-  --ui:clamp(14px,1vw,36px);
-  --card-type:clamp(15px,1.26vw,43px);
-  --meta:clamp(13px,1vw,34px);
+  --hero-size:clamp(318px,23.7vw,850px);
+  --ui:clamp(14px,.86vw,28px);
+  --card-type:clamp(14px,.92vw,30px);
+  --meta:clamp(12px,.76vw,25px);
   font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;
 }
 html[data-look=cinema][data-screen=tv] {
-  --left:10.3vw;
-  --gut:4vw;
-  --rail:7vw;
-  --rail-type:clamp(16px,min(1.85vw,3.3vh),76px);
-  --shelf-page:7;
-  --gap:1.38vw;
-  --space-top:1.2vw;
-  --hero-size:clamp(285px,31.25vw,1400px);
-  --cinema-type:clamp(16px,1.61vw,60px);
-  --cinema-title:clamp(34px,4.05vw,160px);
-  --cinema-heading:clamp(19px,1.85vw,76px);
-  --ui:clamp(17px,1.19vw,44px);
-  --meta:clamp(15px,1.06vw,38px);
-  --card-type:clamp(18px,1.28vw,48px);
+  --left:8.2vw;
+  --gut:3vw;
+  --rail:5.65vw;
+  --rail-type:clamp(16px,min(1.47vw,3.25vh),58px);
+  --shelf-page:8;
+  --cols:8;
+  --posters:8;
+  --scenes:4;
+  --shows:4;
+  --gap:1.15vw;
+  --space-top:1.5vw;
+  --hero-size:clamp(245px,27.8vw,1170px);
+  --cinema-type:clamp(17px,1.33vw,51px);
+  --cinema-title:clamp(34px,3.58vw,132px);
+  --cinema-heading:clamp(20px,1.62vw,64px);
+  --ui:clamp(17px,1.09vw,43px);
+  --meta:clamp(14px,.94vw,36px);
+  --card-type:clamp(17px,1.1vw,42px);
 }
 html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
-  --rail-type:clamp(17px,min(2vw,3.6vh),85px);
-  --cinema-type:clamp(19px,1.87vw,76px);
-  --cinema-heading:clamp(22px,2.05vw,82px);
-  --ui:clamp(20px,1.4vw,52px);
-  --meta:clamp(17px,1.22vw,46px);
-  --card-type:clamp(21px,1.48vw,56px);
-  --cols:6;
+  --rail-type:clamp(17px,min(1.76vw,3.45vh),72px);
+  --cinema-type:clamp(19px,1.58vw,62px);
+  --cinema-heading:clamp(22px,1.88vw,74px);
+  --ui:clamp(19px,1.36vw,52px);
+  --meta:clamp(16px,1.15vw,45px);
+  --card-type:clamp(19px,1.37vw,54px);
+  --cols:7;
+  --shelf-page:7;
 }
 html[data-look=cinema] {
   body {font-family:inherit}
   main {margin:0;padding-inline:var(--left) var(--gut)}
   main[data-section=home] .content-stage {max-width:none}
-  main[data-section=home] {position:relative;padding-bottom:2.2vw}
-  main[data-section=home] .library {position:relative;padding-top:0}
-  main[data-section=home] #catalogueHeading,
-  #smallLetterboxd ~ #closeApp .icon,
-  #blackScreen .icon:first-child,
-  .rail-caption,.letterboxd-links,.crumb-dash,
-  #libraryNav b,.profile-chip #chipName,.search kbd {display:none}
+  main[data-section=home] {position:relative;padding-bottom:1.5vw}
+  main .library,main[data-section=home] .library {position:relative;padding-top:0}
+  #blackScreen .icon:first-child,.rail .window-close,.topbar #closeApp .icon:first-child,
+  .rail-caption,.letterboxd-links,.crumb-dash,#favoriteSection,.catalogue-hint,
+  #libraryNav b,.profile-chip #chipName,.profile-chip>.icon,.search kbd {display:none}
   #smallLetterboxd {display:contents}
   #closeApp {color:inherit}
-  #catalogueHeading {
-    display:flex;gap:.45em;flex:none;align-items:center;letter-spacing:-.026em;
-    margin:0 0 .48em;font:700 var(--cinema-heading)/1.19 "Segoe UI",sans-serif;
-  }
-  #catalogueHeading #sectionLabel {text-transform:none;color:inherit;margin:0}
-  #catalogueHeading #sectionLocation {font:inherit}
-  #catalogueHeading #catalogueCount {font-size:var(--meta);color:var(--muted);letter-spacing:0}
-  main>.topbar {
-    position:relative;z-index:4;min-height:var(--nav-height);padding:0;margin:0 0 .8vw;
-    gap:1.1vw;border:0;color:var(--base-text);font-size:var(--nav-font);
+  main>.topbar,main:not([data-section=home])>.topbar {
+    position:relative;z-index:4;min-height:var(--nav-height);padding:0;margin:0;
+    gap:.8em;border:0;color:var(--base-text);font-size:var(--nav-font);
   }
   main[data-section=home]>.topbar {
     position:absolute;inset:0 0 auto;padding-inline:var(--left) var(--gut);
-    background:linear-gradient(to bottom,#0006,transparent);color:#fff;--focus-color:var(--highlight);
+    background:linear-gradient(to bottom,#0007,transparent);color:#fff;--focus-color:var(--highlight);
   }
   main[data-section=home] #update-notice:not([hidden]) {position:relative;z-index:3;top:var(--nav-height);margin:0}
-  .brand {display:inline-flex;gap:.48em;align-items:center;color:inherit;font:inherit;letter-spacing:normal}
-  .brand img {width:3.05em;height:3.05em;object-fit:contain;flex:none;filter:drop-shadow(0 1px 4px #0003)}
-  .brand span {color:inherit;font:800 1.46em/1 "Segoe UI",sans-serif;letter-spacing:.01em;text-transform:uppercase}
-  .topbar :is(.header-button,.rail-settings,.feature-shuffle,#quickLayout,.profile-chip),.topbar .search {
-    background:transparent;color:inherit;min-height:0;flex:none;border:0;padding:0;
-    width:2.17em;height:2.7em;display:flex;align-items:center;justify-content:center;
+  .brand {display:inline-flex;gap:.46em;align-items:center;color:inherit;font:inherit;letter-spacing:normal}
+  .brand img {width:2.4em;height:2.4em;object-fit:contain;flex:none;filter:drop-shadow(0 1px 3px #0003)}
+  .brand span {color:inherit;font:800 1.32em/1 "Segoe UI",sans-serif;letter-spacing:.02em;text-transform:uppercase}
+  .topbar :is(.header-button,.rail-settings,.profile-chip),.topbar .search {
+    position:relative;background:transparent;color:inherit;min-height:0;flex:none;border:0;padding:0;
+    width:2.15em;height:2.15em;display:flex;align-items:center;justify-content:center;
     gap:0;border-radius:var(--round);font:inherit;
   }
-  .topbar :is(button,.search) .icon {width:1.54em;height:1.54em;filter:drop-shadow(0 1px 3px #0003)}
+  .topbar :is(button,.search) .icon {width:1.31em;height:1.31em;filter:drop-shadow(0 1px 3px #0002)}
   .topbar :is(button,.search):hover {color:var(--focus-color)}
-  .topbar .search {margin-left:auto;position:relative;min-width:0;max-width:none}
+  .topbar .search {margin-left:auto;min-width:0;max-width:none}
   .topbar .search input {position:absolute;inset:0;opacity:0;cursor:var(--paw-point,pointer)}
-  .topbar .search:where(:focus-within,:has(input:not(:placeholder-shown))) {
-    width:min(25vw,21em);background:var(--panel);color:var(--panel-text);
-    padding:0 .7em;gap:.65em;outline:1px solid var(--line);font-size:var(--nav-font);
+  .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {
+    width:16em;background:var(--panel);color:var(--panel-text);border:1px solid var(--line);
+    padding-inline:.72em;gap:.58em;flex-shrink:1;min-width:8em;
   }
   .topbar .search:focus-within {outline:2px solid var(--focus-color)}
-  .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) input {
-    position:static;opacity:1;color:inherit;cursor:text;outline:none;
-  }
+  .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) input {position:static;opacity:1;color:inherit;cursor:text;outline:none}
   .topbar .search input::placeholder {color:inherit;opacity:.72}
-  .topbar :is(.rail-settings,#surprise,#libraryTools,#quickLayout)>span {display:none}
-  main>.topbar .profile-chip {width:auto;gap:.58em}
-  .topbar .profile-chip>.icon {width:1.05em;color:inherit}
-  .profile-chip #chipAvatar {height:2.45em;width:2.45em}
+  .topbar :is(.rail-settings,#libraryTools)>span {display:none}
+  .topbar .profile-chip #chipAvatar {height:1.99em;width:1.99em}
   #chipAvatar .avatar-tile {border-radius:var(--round)}
+  .topbar #closeApp {margin-left:.7em}
+  .topbar #closeApp::before {content:"";position:absolute;left:-.78em;height:1.25em;width:1px;background:currentColor;opacity:.26}
+  .topbar #closeApp:hover {background:#c53146;color:#fff}
   .topbar #activeImports {width:auto;font-size:var(--ui);gap:.35em}
   #libraryNav {margin:0}
-  #libraryNav button {color:inherit;position:relative;opacity:.82;background:transparent;white-space:nowrap}
+  #libraryNav button {color:inherit;position:relative;opacity:.74;background:transparent;white-space:nowrap}
   #libraryNav button.active,#libraryNav button:hover {color:inherit;opacity:1}
-  #libraryNav.on-directors [data-view=movie] {opacity:.82;font-weight:500}
+  #libraryNav.on-directors [data-view=movie] {opacity:.74;font-weight:500}
   #libraryNav button .icon {color:inherit}
-  .topbar #libraryNav {display:flex;align-items:center;gap:1.8vw;margin-left:1.5vw}
+  .topbar #libraryNav {display:flex;align-items:center;gap:1.7em;margin-left:1.75em}
   .topbar #libraryNav button {
-    padding:0;height:2.7em;min-width:0;flex:none;line-height:1.25;font-size:inherit;font-weight:500;
+    padding:0;height:2.36em;min-width:0;flex:none;line-height:1.25;font-size:inherit;font-weight:500;
   }
   .topbar #libraryNav button.active {font-weight:650}
-  .topbar:has(#activeImports:not([hidden])) #libraryNav {gap:1.15vw;margin-left:.5vw}
-  .topbar:has(#activeImports:not([hidden])) .brand span {display:none}
   .topbar #libraryNav.on-directors [data-view=movie] {font-weight:500}
   .topbar #libraryNav .icon,.topbar #navSearch {display:none}
   .topbar #libraryNav button.active::after,#homeRows [aria-pressed=true]::after {
-    position:absolute;content:"";bottom:.1em;height:max(2px,.16em);background:var(--focus-color);
-    width:min(2.2em,65%);left:50%;border-radius:6px;transform:translateX(-50%);
+    position:absolute;content:"";bottom:.04em;height:max(2px,.14em);background:var(--focus-color);
+    width:min(1.65em,65%);left:50%;border-radius:6px;transform:translateX(-50%);
   }
-  #libraryNav.on-directors [data-view=movie]::after {display:none}
-  #watchDialog .continue-filters {margin:1.2em 0 0;display:grid;gap:1em}
+  #libraryNav.on-directors [data-view=movie]::after,.rail #libraryNav.on-directors [data-view=movie]::before {display:none}
+  dialog h2 {font-family:inherit;font-weight:650;letter-spacing:-.025em}
+  #watchDialog .continue-filters {margin:1em 0 0;display:grid;gap:1em}
   #watchDialog .watch-switch {display:flex}
   #watchDialog .watch-switch button {flex:1}
-  #favoriteSection {margin:0;min-height:0}
-  #favoritesDialog:has(#favoriteSection:not([hidden])) p {display:none}
-  #favoriteList {padding:0;margin:1em 0 0;display:grid;gap:.34em}
-  #favoriteList button {min-width:0;padding:.8em;gap:.72em;font-size:var(--ui);color:var(--panel-text)}
-  #favoriteList .favorite-remove {font-size:1.3em;justify-content:center}
-  #favoriteList button:hover {background:color-mix(in srgb,currentColor 8%,transparent)}
-  #favoritesDialog h2,#watchDialog h2,dialog h2 {font-family:inherit;font-weight:650;letter-spacing:-.025em}
-  #favoriteList .favorite-row {border-bottom:1px solid var(--line)}
   #watchFilter,#continueControls button,.page-arrows button {
     color:inherit;opacity:.85;background:none;border:0;display:grid;place-items:center;
     padding:0;width:1.68em;height:1.65em;min-width:30px;min-height:30px;
-    font-size:max(17px,1.72vw);border-radius:var(--round);
+    font-size:clamp(17px,1.24vw,46px);border-radius:var(--round);
   }
   #watchFilter {margin-left:auto}
   #watchFilter .icon {width:1.02em;height:1.02em}
@@ -150,7 +139,7 @@ html[data-look=cinema] {
   #continueControls svg,.page-arrows svg {stroke-width:2.2}
   #continuePrev svg,#recentPrev svg {transform:rotate(180deg)}
   #continuePage,#heading span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .section-head {flex-direction:row;align-items:center;gap:.85vw;justify-content:space-between;margin:0 0 1.05vw}
+  .section-head {flex-direction:row;align-items:center;gap:.85vw;justify-content:space-between;margin:0 0 .64vw}
   .section-head h2 {font:650 var(--cinema-heading)/1.25 "Segoe UI",sans-serif;letter-spacing:-.025em;margin:0}
   #homeRows {display:flex;gap:2.75vw;align-items:center}
   #homeRows button {position:relative;font-size:var(--cinema-heading);font-weight:550;letter-spacing:-.025em;line-height:1.28;padding:.32em 0;opacity:.76}
@@ -158,14 +147,14 @@ html[data-look=cinema] {
   #homeRows [aria-pressed=true]::after {width:1.55em;bottom:0}
   #empty {font-size:var(--cinema-type);padding:2em 0}
   #notice,#artworkProgress {font-size:var(--ui)}
-  #recentShelf {margin-top:2.25vw}
+  #recentShelf {margin-top:1.42vw}
   .poster-row {display:grid;grid-template-columns:repeat(var(--posters),minmax(0,1fr));gap:var(--gap)}
   .continue-viewport {padding:0 0 1.15vw;overflow:clip}
   .continue-page {align-items:start}
   .continue-page .card,.poster-row .card {position:relative;line-height:1.3}
   .card .poster {border:0;border-radius:var(--round);box-shadow:inset 0 0 0 1px #8882}
   .film-tile h3 {display:none}
-  .card .poster-title {font-size:max(14px,1.55vw)}
+  .card .poster-title {font-size:max(14px,1.12vw)}
   .poster .year {font-size:max(10px,.7vw)}
   .poster .stamp {font-size:max(8px,.54vw)}
   .card:hover .poster {transform:none;filter:brightness(1.12)}
@@ -175,12 +164,12 @@ html[data-look=cinema] {
   }
   .poster .still-time {
     display:flex;gap:.64em;position:absolute;inset:auto 0 0;z-index:2;
-    padding:2vw .87vw .85vw;font-size:max(12px,1.22vw);font-weight:550;line-height:1.28;
+    padding:1.7vw .61vw .54vw;font-size:max(12px,.84vw);font-weight:550;line-height:1.28;
     font-variant-numeric:tabular-nums;color:white;background:linear-gradient(transparent,#05070bee);
   }
   .still-time span:empty {display:none}
   .poster .film-progress {
-    position:absolute;bottom:0;left:0;z-index:2;width:100%;height:max(3px,.34vw);
+    position:absolute;bottom:0;left:0;z-index:2;width:100%;height:max(3px,.22vw);
     border:none;appearance:none;background:#c5cddd60;
   }
   .film-progress::-webkit-progress-bar,.resume-time progress::-webkit-progress-bar {background:transparent}
@@ -200,14 +189,10 @@ html[data-look=cinema] {
 }
 html[data-look=cinema][data-screen=desktop] {
   .rail {display:none}
-  .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) #libraryNav {gap:1.25vw;margin-left:.4vw}
-  .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) #libraryNav button {font-size:.9em}
-  .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) .brand span {display:none}
-  .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {flex-shrink:1;min-width:8em}
   main[data-section=home][data-row=watch] .continue-page .poster {aspect-ratio:16/9}
   .continue-page .poster .stamp {display:none}
   .continue-page .poster:not(.has-art) .poster-title {font-size:1.02vw}
-  .continue-page .card h3 {display:-webkit-box;font-size:max(14px,1.39vw);margin:.65vw 0 0;line-height:1.27}
+  .continue-page .card h3 {display:-webkit-box;font-size:var(--card-type);margin:.44vw 0 0;line-height:1.27}
   .continue-viewport {padding-bottom:.2em}
   :is(.topbar,#libraryNav) button.active:hover {color:inherit}
 }
@@ -220,7 +205,7 @@ html[data-look=cinema][data-screen=tv] {
     background:linear-gradient(90deg,var(--bg) 8%,transparent);transition:width .18s;
   }
   .rail .brand {margin:0;align-self:auto;gap:0;flex:none}
-  .rail .brand img {width:var(--rail);height:min(5.4vw,8.5vh);object-fit:contain}
+  .rail .brand img {width:var(--rail);height:min(4.15vw,8.5vh);object-fit:contain}
   .rail .brand span {font:800 1.24em/1 "Segoe UI",sans-serif;letter-spacing:.025em}
   .rail #libraryNav,.rail .rail-bottom {display:grid;margin:0;gap:.12vh;padding:0;border:0;flex:none;grid-template-columns:minmax(0,1fr)}
   .rail #libraryNav {margin-block:auto}
@@ -239,7 +224,7 @@ html[data-look=cinema][data-screen=tv] {
   .rail .profile-chip #chipName {display:block;max-width:9em}
   .rail .profile-chip .avatar-tile {width:1.72em;height:1.72em}
   .rail .profile-chip>.icon {display:none}
-  &:not([data-remote=on]) .rail:hover,&[data-remote=on] .rail:focus-within,.rail:has(:focus-visible) {
+  &:not([data-remote=on]) .rail:hover,&[data-remote=on] .rail:focus-within {
     width:min(88vw,max(28vw,15em));color:var(--base-text);
     background:linear-gradient(90deg,var(--bg) 0% 75%,transparent);
     :is(.brand span,button>span:not(#chipAvatar)) {opacity:1}
@@ -260,8 +245,10 @@ html[data-look=cinema][data-screen=tv] {
   main[data-section=home] .topbar .search:not(:focus-within):has(input:placeholder-shown) {width:0;opacity:0}
   main[data-section=home] .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {width:clamp(220px,30vw,70vw)}
   .topbar .search {font-size:var(--ui)}
-  main:not([data-section=home])>.topbar {min-height:0;position:absolute;right:var(--gut);top:1.2vw}
-  #catalogueHeading {padding-top:1.3vw;padding-right:34vw;min-height:3em}
+  main:not([data-section=home])>.topbar {min-height:0;border:none}
+  main:not([data-section=home])>.topbar:has(#activeImports[hidden]) .search:not(:focus-within):has(input:placeholder-shown) {height:0;width:0;opacity:0}
+  main:not([data-section=home])>.topbar:has(:focus-within,input:not(:placeholder-shown)) {padding-top:1em}
+  .topbar .search {font-size:var(--ui)}
   #homeRows:not([hidden])~#watchFilter {margin-left:auto}
   .section-head:has(#homeRows:not([hidden])) .section-heading {display:none}
   .section-head {margin-bottom:1.34vw}
@@ -284,11 +271,11 @@ html[data-look=cinema] {
     border:0;border-radius:0;background:none;color:white;--focus-color:var(--highlight);
   }
   .feature-art {
-    inset:0 0 -5.8vw;overflow:hidden;background:var(--shadow);
+    inset:0 0 -4.55vw;overflow:hidden;background:var(--shadow);
     mask-image:linear-gradient(0deg,transparent,#000 18%);
   }
   .feature-art img {
-    width:72%;object-fit:cover;object-position:50% 43%;
+    width:69%;object-fit:cover;object-position:50% 43%;
     mask-image:linear-gradient(to right,transparent,#000 40%);
   }
   .feature-art:after {
@@ -302,7 +289,7 @@ html[data-look=cinema] {
   }
   #featureKicker {display:none}
   .feature-copy {
-    width:min(48vw,100%);height:auto;max-height:100%;padding:0;gap:0;
+    width:min(48vw,100%);height:auto;max-height:none;padding:0;gap:0;
     justify-content:center;align-items:start;
   }
   .feature-copy h1 {
@@ -318,10 +305,10 @@ html[data-look=cinema] {
   }
   .feature-copy #featureOverview {
     width:40vw;max-width:100%;font-size:var(--cinema-type);line-height:1.49;
-    color:#e6e9f1;margin-top:.64em;flex:0 1 auto;min-height:0;text-shadow:0 2px 6px #0004;
+    color:#e6e9f1;margin-top:.46em;flex:0 1 auto;min-height:0;text-shadow:0 2px 6px #0004;
     -webkit-line-clamp:2;
   }
-  .feature-actions {gap:1vw;margin-top:1.95vw;font-size:var(--cinema-type)}
+  .feature-actions {gap:.72em;margin-top:1.05em;font-size:var(--cinema-type)}
   .feature-actions button,.heart {
     height:2.62em;min-height:36px;border-radius:var(--round);padding:0 1.34em;
     background:#ebf1ff2a;color:white;backdrop-filter:blur(16px);border:none;
@@ -331,22 +318,27 @@ html[data-look=cinema] {
   .feature-actions .feature-play {background:#f8fafc;color:#0b0f16}
   .feature-actions .feature-play:hover {background:color-mix(in srgb,var(--highlight) 22%,white)}
   .feature-actions #featureInfo:hover {background:#e6f2ff52}
-  .feature-actions .heart,.heart {
+  .feature-actions .heart,.feature-actions #surprise,.heart {
     width:2.62em;min-width:36px;display:grid;place-items:center;padding:0;
     border:1px solid #eef3ff8c;border-radius:50%;background:#10161d44;
   }
   .heart:hover {background:#829bbb60}
   .heart[aria-pressed=true] {color:var(--highlight);border-color:currentColor}
   .heart[aria-pressed=true] .icon {fill:currentColor}
-  #featurePicks {position:absolute;bottom:4.3vw;right:var(--gut);display:flex}
-  #featurePicks button {width:max(22px,1.85vw);height:max(28px,2.65vw);display:grid;place-items:center;padding:0}
-  #featurePicks button::after {content:"";width:max(6px,.55vw);height:max(6px,.55vw);background:#eef4ff91;border-radius:.5em;box-shadow:0 1px 4px #0003}
+  #featurePicks {position:absolute;bottom:2.7vw;right:var(--gut);display:flex}
+  #featurePicks button {width:max(18px,1.45vw);height:max(28px,2.65vw);display:grid;place-items:center;padding:0}
+  #featurePicks button::after {content:"";width:max(5px,.4vw);height:max(5px,.4vw);background:#eef4ff91;border-radius:.5em;box-shadow:0 1px 4px #0003}
   #featurePicks button:hover::after {background:white}
-  #featurePicks [aria-pressed=true] {width:max(29px,2.75vw)}
+  #featurePicks [aria-pressed=true] {width:max(25px,2.1vw)}
   #featurePicks [aria-pressed=true]::after {width:75%;background:var(--highlight)}
   main[data-row=search] .hero {display:none}
   main[data-section=home][data-row=search] .content-stage {padding-top:calc(var(--nav-height) + 1.2vw)}
   main[data-section=home][data-row=search] .topbar {background:none;color:var(--base-text)}
+  #surprise span {display:none}
+  .feature-actions #surprise:hover {background:#829bbb60}
+  .feature-actions #surprise .icon {width:1.18em}
+  .feature-copy h1:has(+ #featureMeta:empty) {margin:0}
+  .feature-copy h1[data-long] {font-size:calc(var(--cinema-title) * .77)}
   #details {
     position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;
     margin:0;padding:0 var(--gut) 3vw;background:var(--bg);color:var(--base-text);border:none;
@@ -369,7 +361,7 @@ html[data-look=cinema] {
     mask-image:linear-gradient(90deg,transparent,#0003 23%,#000 62%),linear-gradient(0deg,transparent,#000 33%);
     mask-composite:intersect;
   }
-  #details .detail-top {min-height:min(35vw,70vh);padding-top:clamp(66px,6vw,215px);margin-bottom:2vw;align-items:center}
+  #details .detail-top {min-height:min(29vw,65vh);padding-top:clamp(56px,4.4vw,165px);margin-bottom:2vw;align-items:center}
   #details .detail-top .poster {width:clamp(120px,15vw,590px)}
   #details .detail-top .poster-title {font-size:clamp(15px,1.55vw,58px)}
   #detailContent:has(.detail-backdrop:not([hidden])) .detail-top .poster {display:none}
@@ -418,7 +410,7 @@ html[data-look=cinema] {
 }
 html[data-look=cinema][data-screen=tv] {
   .hero.feature {padding-bottom:1.2vw}
-  .feature-art {bottom:-8vw}
+  .feature-art {bottom:-7vw}
   .feature-copy #featureOverview {width:42vw;-webkit-line-clamp:2}
   .feature-copy h1 {max-width:45vw}
   .feature-actions {margin-top:1.72vw}
@@ -447,82 +439,307 @@ html[data-look=cinema][data-scheme=light] {
 @media(prefers-reduced-motion:reduce) {
   html[data-look=cinema] * {transition:none!important}
 }
-@media (max-width:1250px) {
-  html[data-look=cinema] {
-    --posters:6;--cols:6;
-    .topbar #libraryNav {gap:1.6vw;margin-left:.8vw}
-    .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) .search {width:17vw}
+/* Catalogue controls share one row, including when a shelf is open. */
+html[data-look=cinema] {
+  main:not([data-section=home]) {display:flex;flex-direction:column;height:100dvh;min-height:0;padding-bottom:0}
+  main:not([data-section=home])>.topbar {border-bottom:1px solid var(--line)}
+  #catalogueToolbar {
+    display:flex;align-items:center;justify-content:flex-start;gap:.8em;min-height:0;
+    padding:.83em 0;margin:0;font-size:var(--ui);
   }
-  html[data-look=cinema][data-screen=tv] {--shelf-page:6}
+  #catalogueToolbar .catalogue-hint,#catalogueToolbar #movieLayouts,.layout-bar:has(#folderBack[hidden]),#favoriteSection {display:none}
+  #catalogueHeading {
+    display:flex;gap:.65em;min-width:0;align-items:baseline;letter-spacing:-.028em;
+    margin:0;font:650 var(--cinema-heading)/1.22 "Segoe UI",sans-serif;
+  }
+  #catalogueHeading #sectionLabel {text-transform:none;color:inherit;font:inherit;letter-spacing:inherit;margin:0}
+  #catalogueHeading:has(#sectionLocation:not([hidden])) #sectionLabel {display:none}
+  #catalogueHeading #sectionLocation {font:inherit;color:inherit;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #catalogueHeading #catalogueCount {font:400 var(--ui)/1.2 "Segoe UI",sans-serif;color:var(--muted);letter-spacing:0;border:0;padding:0;white-space:nowrap}
+  #catalogueToolbar .filters {margin:0 0 0 auto;display:flex;align-items:center;gap:1em}
+  #catalogueToolbar .watch-switch,#watchDialog .watch-switch {
+    display:flex;align-items:center;background:none;border:0;box-shadow:none;padding:0;gap:.22em;
+  }
+  #catalogueToolbar :is(.watch-switch button,.header-button,.secondary),
+  #watchDialog .watch-switch button,#catalogueToolbar .select-control {
+    width:auto;min-height:2.2em;line-height:1.22;background:transparent;display:inline-flex;
+    align-items:center;justify-content:center;gap:.55em;padding:.38em .88em;
+    border:1px solid transparent;border-radius:1.45em;color:var(--muted);font-weight:500;
+    white-space:nowrap;font-size:var(--ui);
+  }
+  #catalogueToolbar .watch-switch button[aria-pressed=true],#watchDialog .watch-switch button[aria-pressed=true] {
+    background:color-mix(in srgb,var(--focus-color) 24%,transparent);color:var(--text);font-weight:650;
+  }
+  #catalogueToolbar :is(.header-button,.secondary,.select-control),#catalogueToolbar #showFilters {color:var(--text);border-color:var(--line)}
+  #catalogueToolbar #showFilters:has(small:not([hidden])) {border-color:var(--focus-color)}
+  #catalogueToolbar #filterCount {font-size:.86em;font-weight:700;color:var(--focus-color)}
+  #catalogueToolbar #favoriteShelf {padding:0;width:2.2em;flex:none}
+  #catalogueToolbar #favoriteShelf[aria-pressed=true] {color:var(--focus-color)}
+  #catalogueToolbar #newCollection {background:var(--text);color:var(--bg)}
+  #catalogueToolbar #collectionActions:has(#newCollection:not([hidden])) {margin-left:auto}
+  #catalogueToolbar .filters:has(#sortControl:not([hidden])) {gap:.65em}
+  #catalogueToolbar .select-control {padding:0;position:relative}
+  .select-control select {
+    appearance:none;field-sizing:content;max-width:16em;width:auto;color:inherit;background:transparent;
+    padding:.33em 2.15em .33em .94em;height:2.2em;font:inherit;border:0;cursor:var(--paw-point,pointer);border-radius:1.45em;
+  }
+  #sortControl select {padding-left:2.55em}
+  .select-control option {color:var(--panel-text);background:var(--panel)}
+  .select-control .icon {position:absolute;left:.8em;pointer-events:none}
+  .select-control::after {
+    position:absolute;content:"";width:.42em;height:.42em;right:.98em;top:35%;pointer-events:none;
+    border:solid currentColor;border-width:0 .12em .12em 0;transform:rotate(45deg);
+  }
+  #catalogueToolbar :is(.select-control,button:not(#newCollection,[aria-pressed=true])):hover,#watchDialog button:not([aria-pressed=true]):hover {background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text)}
+  #catalogueToolbar :is(button,select):focus-visible,&[data-remote=on] #catalogueToolbar :is(button,select):focus {outline:2px solid var(--focus-color);outline-offset:1px}
+  main:not([data-section=home]) #catalogueScroll {
+    padding:3px var(--gut) 1.25em var(--left);margin-inline:calc(-1 * var(--left)) calc(-1 * var(--gut));
+    scrollbar-gutter:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
+  }
+  #grid:not(.continue-track),#savedShelves {
+    display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));
+    align-items:start;gap:calc(var(--gap) * 1.3) var(--gap);
+  }
+  main[data-section=series] #grid {grid-template-columns:repeat(var(--shows),minmax(0,1fr))}
+  #grid.folder-grid,#savedShelves {grid-template-columns:repeat(var(--scenes),minmax(0,1fr))}
+  #savedSection h2 {font:650 var(--cinema-heading)/1.25 "Segoe UI",sans-serif;letter-spacing:-.025em;margin:1.25em 0 .63em}
+  #savedSection {padding-bottom:.12em}
+  .media-cell {position:relative;min-width:0;isolation:isolate}
+  .media-cell>button:first-child {width:100%}
+  .media-cell .tile-save {
+    position:absolute;top:.55em;right:.55em;z-index:3;background:#06090fbf;color:#fff;
+    font-size:var(--ui);width:2.15em;aspect-ratio:1;display:grid;place-items:center;
+    padding:0;border:1px solid #ffffff3d;border-radius:50%;opacity:0;transition:opacity .14s;backdrop-filter:blur(6px);
+  }
+  .media-cell:is(:hover,:focus-within) .tile-save,.media-cell .tile-save[aria-pressed=true] {opacity:1}
+  .tile-save[aria-pressed=true] .icon {fill:currentColor;color:var(--highlight)}
+  .media-cell .tile-save:hover {background:#191c24;color:var(--highlight)}
+  .media-cell .tile-save:focus-visible {outline:2px solid white}
+  #grid .catalogue-tile,#grid .missing-title {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
+  #grid .catalogue-tile .poster,#grid .missing-title .poster {border:none;border-radius:var(--round);box-shadow:none;aspect-ratio:2/3}
+  main[data-section=series] #grid .catalogue-tile .poster {aspect-ratio:16/9}
+  .catalogue-tile .show-badge {
+    position:absolute;bottom:.72em;left:.75em;padding:.25em .56em;z-index:2;background:#040810b8;
+    font-size:var(--meta);font-weight:500;line-height:1.3;color:white;border-radius:.32em;
+  }
+  .catalogue-tile .tile-caption {min-width:0;display:flex;align-items:baseline;justify-content:space-between;gap:.48em;font-size:var(--card-type);margin-top:.48em}
+  .catalogue-tile .tile-caption strong {min-width:0;font-weight:550;letter-spacing:-.012em;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .catalogue-tile .tile-caption small {flex:none;font-weight:400;line-height:1.3;font-size:var(--meta);color:var(--muted)}
+  #grid .missing-title h3 {font-size:var(--card-type);margin:.48em 0 0;line-height:1.3;-webkit-line-clamp:1}
+  #grid .missing-title p {font-size:var(--meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #grid .catalogue-tile .poster :is(.watched-eye,.tick),#grid .missing-title .availability {inset:.62em auto auto .62em;font-size:var(--meta)}
+  .catalogue-tile .poster img,.scene-card .shelf-frame img {transition:transform .27s ease}
+  :is(.catalogue-tile,.scene-card):is(:hover,:focus-visible) img {transform:scale(1.04)}
+  #catalogueScroll :is(.card,.scene-card):focus {outline:none}
+  #catalogueScroll :is(.card,.scene-card):focus-visible,
+  &[data-remote=on] #catalogueScroll :is(.card,.scene-card):focus {outline:none;color:var(--focus-color)}
+  #catalogueScroll .card:focus-visible .poster,&[data-remote=on] #catalogueScroll .card:focus .poster,
+  #catalogueScroll .scene-card:focus-visible,&[data-remote=on] #catalogueScroll .scene-card:focus {
+    outline:2px solid var(--focus-color);outline-offset:2px;box-shadow:none;border:none;
+  }
+  /* Director stills and collection panoramas use art from their own titles. */
+  #catalogueScroll .scene-card {
+    position:relative;border:none;padding:0;aspect-ratio:2.1;width:100%;border-radius:calc(1.2 * var(--round));
+    background:linear-gradient(125deg,var(--overlay-panel),var(--shadow));color:#fff;text-align:left;isolation:isolate;
+  }
+  #catalogueScroll .scene-card::after {
+    content:"";position:absolute;inset:0;pointer-events:none;border:0;
+    background:linear-gradient(0deg,#02050bf0,transparent 83%),linear-gradient(65deg,#080b134f,transparent 80%);z-index:0;
+  }
+  #catalogueScroll .scene-card .shelf-art {position:absolute;inset:0;width:100%;height:100%;display:flex;background:none;gap:2px}
+  .scene-card .shelf-frame {flex:1;min-width:0;overflow:hidden}
+  .scene-card .shelf-frame img {width:100%;height:100%;object-fit:cover;object-position:center 38%}
+  #catalogueScroll .collection-card.scene-card,#catalogueScroll #savedShelves .scene-card {aspect-ratio:1.92}
+  .collection-card.scene-card .shelf-frame:first-child {flex:1.4}
+  .scene-card .scene-caption {position:relative;z-index:1;display:flex;flex-direction:column;gap:.2em;padding:.94em 1.05em;margin-top:auto;font-size:var(--card-type);width:100%;color:#fff}
+  .scene-caption strong {font-weight:650;font-size:1.28em;letter-spacing:-.027em;line-height:1.23}
+  .scene-caption :is(strong,.scene-count) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #savedShelves .scene-caption strong {font-size:1.15em}
+  .scene-caption .scene-kind {font-size:.68em;text-transform:uppercase;font-weight:650;letter-spacing:.13em;color:#f0f4fbdb}
+  .scene-count {font-size:var(--meta);color:#fff;opacity:.83}
+  .scene-card .shelf-empty {justify-content:flex-end;align-items:start;padding:1em;font-size:var(--ui);opacity:.6}
+  .scene-card .shelf-empty .icon {font-size:inherit;color:white}
+  #browsePreview {display:none}
+  #browsePreview.floating {
+    position:fixed;inset:var(--preview-top) auto auto var(--preview-left);display:flex;flex-direction:column-reverse;
+    width:clamp(280px,19vw,620px);height:auto;max-height:90vh;padding:0;margin:0;
+    border:1px solid var(--line);box-shadow:0 12px 52px #000a;pointer-events:none;z-index:8;
+  }
+  #browsePreview.floating img {position:static;width:100%;aspect-ratio:2.35;height:auto;mask:none}
+  #browsePreview.floating>div {width:100%;padding:1em;font-size:var(--ui);gap:.45em}
+  #browsePreview.floating #previewTitle {font:650 1.22em/1.24 "Segoe UI",sans-serif;order:-1}
+  #browsePreview.floating #previewBlurb {font-size:.94em;line-height:1.42;-webkit-line-clamp:5}
 }
-@media (max-width:1050px) {
-  html[data-look=cinema] {--posters:5;--cols:5;--shelf-page:4}
-  html[data-look=cinema] .topbar #libraryNav button span {display:none}
-  html[data-look=cinema] .topbar #libraryNav .icon {display:block}
-  html[data-look=cinema] .topbar #libraryNav {gap:2.45vw}
-  html[data-look=cinema] .topbar #libraryNav button {min-width:24px}
-  html[data-look=cinema] .topbar #libraryNav button.active::after {bottom:0}
-  html[data-look=cinema] #details .detail-copy {width:60vw}
-  html[data-look=cinema] .hero.feature {--hero-size:340px}
-  html[data-look=cinema] .feature-copy {width:54vw}
-  html[data-look=cinema] .feature-copy #featureOverview {width:50vw}
-  html[data-look=cinema][data-screen=tv] .hero.feature {--hero-size:295px}
+/* Secondary options sit at the edge of the library; the main grid stays visible. */
+html[data-look=cinema] {
+  :is(#filterDialog,#watchDialog,#toolsDialog) {
+    font-size:var(--ui);width:min(26em,92vw);min-width:0;max-width:none;max-height:88dvh;
+    padding:1.5em 1.6em;border:1px solid var(--line);border-radius:1em;
+    background:var(--panel);color:var(--panel-text);box-shadow:0 1em 5em #0006;
+  }
+  :is(#filterDialog,#watchDialog,#toolsDialog)::backdrop {background:#01040a66;backdrop-filter:none}
+  :is(#filterDialog,#watchDialog,#toolsDialog) h2 {font:650 1.35em/1.25 "Segoe UI",sans-serif;margin:0 2em 1em 0}
+  :is(#filterDialog,#watchDialog,#toolsDialog) .close {inset:1em 1em auto auto;display:grid;place-items:center;width:1.6em;height:1.6em;line-height:1;font-size:1.3em;border-radius:50%;padding:0;background:color-mix(in srgb,var(--text) 7%,transparent)}
+  #filterDialog .panel-fields {gap:.8em}
+  #filterDialog .panel-fields select,#watchDialog select {font:inherit;width:100%;padding:.7em .75em;background:color-mix(in srgb,var(--text) 5%,var(--panel));border:1px solid var(--line);border-radius:.55em}
+  #filterDialog .filter-checks {border:0;padding:0;margin:0}
+  #filterDialog .discovery-options {margin:.25em 0 .75em .3em;padding-left:1em;border-left:2px solid var(--line)}
+  #filterDialog .missing-filter {display:flex;font-size:1em;align-items:center;justify-content:space-between;gap:1em;padding:.76em 0;margin:0;color:var(--text);cursor:var(--paw-point,pointer)}
+  #filterDialog .missing-filter input {
+    order:1;appearance:none;position:relative;flex:none;width:2.25em;height:1.27em;margin:0;padding:0;border-radius:1em;cursor:inherit;
+    font-size:inherit;background:color-mix(in srgb,var(--text) 22%,transparent);color:var(--text);border:0;
+  }
+  #filterDialog .missing-filter input::before {content:"";position:absolute;inset:.18em auto auto .18em;width:.91em;height:.91em;border-radius:50%;background:currentColor}
+  #filterDialog .missing-filter input:checked {background:var(--accent);color:var(--on-accent)}
+  #filterDialog .missing-filter input:checked::before {transform:translateX(.98em)}
+  #filterDialog #previewSetting {border-top:1px solid var(--line);margin-top:.4em}
+  #filterDialog .actions {display:flex;margin:1em 0 0;gap:.8em;flex-direction:row-reverse}
+  #filterDialog .actions button {font-size:inherit;padding:.66em 1em;border-radius:.55em;flex:1}
+  #filterDialog .primary {background:var(--text);color:var(--panel)}
+  #toolsDialog .tool-label {margin:.9em .7em .3em}
+  #toolsDialog #settings {display:flex;gap:.75em;align-items:center;background:color-mix(in srgb,var(--text) 7%,transparent)}
+  #toolsDialog .tool-list :is(button,a) {padding:.52em .7em}
+  .topbar :is(button,a):focus,.rail :is(button,a):focus,.topbar :is(button,a):focus-visible {outline:none;box-shadow:none}
+  .topbar .brand {position:relative}
+  .topbar :is(button,a):focus-visible::after,&[data-remote=on] .topbar :is(button,a):focus::after,
+  .rail .brand:focus-visible::after {
+    content:"";position:absolute;left:50%;bottom:-.26em;transform:translateX(-50%);width:1.42em;
+    height:max(2px,.13em);background:currentColor;border-radius:.2em;
+  }
+  .rail .brand {position:relative}
+  .rail .brand:focus-visible::after {left:calc(var(--rail)/2)}
+  .topbar #libraryNav button:focus-visible,&[data-remote=on] .topbar #libraryNav button:focus {opacity:1;color:var(--focus-color)}
 }
-@media (max-width:820px) {
+html[data-look=cinema][data-screen=desktop] {
+  #filterDialog,#watchDialog,#toolsDialog {margin:0;inset:min(10vh,calc(var(--nav-height) + 3.4em)) var(--gut) auto auto}
+  #toolsDialog {inset:var(--nav-height) var(--gut) auto auto;max-height:calc(100dvh - var(--nav-height) - 1em);width:min(23em,92vw)}
+  #watchDialog {inset:clamp(1em,calc(var(--hero-size) - 4em),52vh) var(--gut) auto auto}
+}
+html[data-look=cinema][data-screen=tv] {
+  #filterDialog,#watchDialog,#toolsDialog {width:min(27em,92vw)}
+  #toolsDialog #settings {display:none}
+  #catalogueToolbar {padding-block:1.4em 1em}
+}
+@media(min-width:1200px) {
+  html[data-look=cinema][data-screen=tv] #catalogueScroll #savedShelves {
+    --scenes:5;
+    .scene-card {aspect-ratio:1.65}
+    .scene-caption {padding:.75em}
+  }
+  html[data-look=cinema][data-screen=desktop] #catalogueToolbar,
+  html[data-look=cinema][data-screen=tv][data-tv-text=large] #catalogueToolbar {flex-wrap:nowrap}
+}
+@media(max-width:1650px) {
+  html[data-look=cinema] #catalogueToolbar:has(#sectionLocation:not([hidden])) #catalogueCount {display:none}
+  html[data-look=cinema][data-screen=desktop] {--cols:9;--posters:9;--shelf-page:6;--scenes:5}
+}
+html[data-look=cinema] {
+  #catalogueToolbar :is(#collectionActions,.layout-bar,.filters) {flex:none}
+  #catalogueToolbar :is(#editOpenCollection,#refreshFilmography,#refreshCollectionMovies) {
+    width:2.2em;padding:0;color:var(--text);border-color:var(--line);
+  }
+  #catalogueToolbar :is(#editOpenCollection,#refreshFilmography,#refreshCollectionMovies) span {display:none}
+}
+@media(min-width:2260px) {
+  html[data-look=cinema][data-screen=desktop] {--cols:11;--posters:11;--shelf-page:8;--scenes:6;--shows:6}
+}
+@media(min-width:970px) and (max-width:1400px) {
+  html[data-look=cinema][data-screen=desktop] #catalogueScroll #savedShelves {
+    --scenes:5;
+    .scene-card {aspect-ratio:1.65}
+    .scene-caption {padding:.75em}
+  }
+}
+@media(max-width:1400px) {
+  html[data-look=cinema][data-screen=desktop] {--cols:8;--posters:8;--scenes:4;--shows:4}
+}
+@media(max-width:1200px) {
   html[data-look=cinema] {
-    --posters:4;--cols:4;--shelf-page:3;--gut:3vw;--nav-height:104px;
-    .topbar #libraryNav {flex-basis:100%;order:10;justify-content:space-evenly;margin:0}
-    .topbar #libraryNav button span {display:block}
-    .topbar #libraryNav .icon {display:none}
-    .feature-copy {width:67vw}
-    .feature-copy #featureOverview {width:58vw;-webkit-line-clamp:2}
+    .topbar #libraryNav {gap:1.15em;margin-left:.7em}
+    .topbar:has(#activeImports:not([hidden])) .brand span {display:none}
+    .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {width:15vw}
+    #catalogueToolbar {gap:.55em}
+    #catalogueToolbar :is(.watch-switch button,.header-button,.secondary) {padding-inline:.63em}
+  }
+  html[data-look=cinema][data-screen=desktop] {--cols:7;--posters:7;--shelf-page:5}
+  html[data-look=cinema][data-screen=tv] {--shelf-page:7;--cols:7}
+}
+@media(max-width:1070px) {
+  html[data-look=cinema] {
+    .topbar #libraryNav button span,.topbar #libraryNav button b {display:none}
+    .topbar #libraryNav .icon {display:block}
+    .topbar #libraryNav {gap:1.65em}
+    .topbar #libraryNav button {min-width:22px}
+    .feature-copy {width:60vw}
+    .feature-copy #featureOverview {width:52vw}
+    .hero.feature {--hero-size:330px}
+    #details .detail-copy {width:60vw}
+    #catalogueHeading #catalogueCount {display:none}
+  }
+  html[data-look=cinema][data-screen] {--cols:6;--posters:6;--shows:3;--scenes:3}
+  html[data-look=cinema][data-screen=tv] .hero.feature {--hero-size:272px}
+}
+@media(max-width:850px) {
+  html[data-look=cinema][data-screen] {
+    --cols:5;--posters:5;--shelf-page:4;--gut:2.6vw;
+    .topbar #libraryNav {gap:.6em;margin-left:0}
+    .topbar .brand span {display:none}
+    .topbar {gap:.55em}
+    #catalogueToolbar .filters {gap:.4em}
+    #catalogueToolbar .layout-bar:has(#folderBack:not([hidden])) {order:-1}
+    #catalogueToolbar .filters {flex-wrap:wrap;flex-shrink:1;max-width:100%}
+    #catalogueToolbar #catalogueHeading {max-width:44vw}
+    .feature-copy {width:78vw}
+    .feature-copy #featureOverview {width:70vw}
     #details .detail-copy {width:70vw}
     #details .detail-backdrop {min-height:320px}
   }
-  html[data-look=cinema][data-screen=desktop] main>.topbar {flex-wrap:wrap;padding-block:.42em!important}
-  html[data-look=cinema][data-screen=tv] {--shelf-page:5;--nav-height:74px}
 }
-@media (max-width:655px) {
-  html[data-look=cinema] {
-    --posters:3;--cols:3;--shelf-page:2;--nav-height:105px;--cinema-title:7vw;
-    .brand span,.topbar #libraryNav button span,.topbar .profile-chip>.icon {display:none}
-    .topbar #libraryNav .icon {display:block}
-    .topbar {gap:.25em!important}
-    .topbar :is(button,.search) .icon {width:1.35em;height:1.35em}
-    .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) {flex-wrap:wrap}
-    .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) .search {width:34vw}
-    .topbar:has(.search:focus-within,.search input:not(:placeholder-shown)) #surprise {display:none}
-    #catalogueHeading {flex-wrap:wrap;gap:.3em;font-size:19px}
+@media(max-width:680px) {
+  html[data-look=cinema][data-screen] {
+    --cols:3;--posters:3;--shelf-page:2;--shows:2;--scenes:2;
+    --nav-height:94px;--cinema-title:7vw;
+    .topbar #libraryNav {order:10;flex-basis:100%;justify-content:space-around}
+    .topbar {flex-wrap:wrap;gap:.3em!important}
+    #catalogueToolbar .filters {flex-basis:100%;margin:0}
+    #catalogueToolbar .filters .watch-switch {margin-right:auto}
+    #catalogueToolbar .filters :is(button,select) {font-size:12px}
+    #catalogueToolbar #showFilters>span,.select-control .icon {display:none}
+    #catalogueToolbar #sortControl select {padding-left:.7em}
+    #catalogueToolbar #catalogueHeading {max-width:70vw}
+    #catalogueToolbar #favoriteShelf {padding:0}
     #details .detail-copy {width:100%}
     #details .detail-copy .muted:last-child {color:var(--base-text)}
     #details .detail-backdrop {opacity:.3;width:100vw}
     .feature-copy {width:100%}
     .feature-copy #featureOverview {display:-webkit-box;width:80vw}
     .feature-art:after {background:linear-gradient(90deg,var(--shadow),#05070b5c),linear-gradient(0deg,var(--shadow),transparent 45%)}
-    .feature-actions {flex-wrap:wrap;gap:8px;margin-top:15px}
-    .feature-actions button {font-size:14px;padding-inline:1em}
-    .hero.feature {--hero-size:390px}
+    .feature-actions {flex-wrap:wrap;gap:6px;margin-top:15px}
+    .feature-actions button {font-size:13px;padding-inline:.85em}
+    .hero.feature {--hero-size:342px}
     #featurePicks {bottom:1vw}
     .section-head {flex-wrap:wrap}
     .section-head h2 {font-size:18px}
     .poster .still-time {padding:6vw .65em .6em}
-    .poster .stamp {display:none}
-    .continue-page .card h3 {line-height:1.3}
+    .poster .stamp,.tile-caption small {display:none}
     #homeRows {flex-wrap:wrap;gap:12px}
     #homeRows button {font-size:16px}
+    .scene-caption strong {font-size:1em}
+    .scene-card .scene-caption {padding:.6em}
+    .scene-caption .scene-kind {display:none}
+    #catalogueScroll .scene-card,#catalogueScroll .collection-card.scene-card {aspect-ratio:1.42}
+    #browsePreview.floating {display:none}
   }
   html[data-look=cinema][data-screen=desktop] main>.topbar {min-height:var(--nav-height)!important;padding-inline:var(--gut)!important}
   html[data-look=cinema][data-screen=tv] {
-    --left:14vw;--rail:11vw;--shelf-page:3;--cols:2;
+    --left:14vw;--rail:11vw;--shelf-page:3;--cols:3;
     .rail {position:fixed;min-width:38px}
     .rail .brand img {width:var(--rail);height:12vw}
     .rail .brand span {display:block}
-    .hero.feature {--hero-size:350px}
-    .feature-copy {width:100%}
+    .hero.feature {--hero-size:304px}
     .feature-copy h1 {max-width:100%}
     .feature-copy #featureOverview {width:100%}
     .feature-actions .heart {padding:0}
-    main[data-section=home] .topbar {min-height:0!important}
-    #catalogueHeading {padding-right:0;padding-top:52px}
+    main>.topbar {min-height:0!important;padding:0!important}
   }
 }

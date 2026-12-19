@@ -8,7 +8,7 @@ const tvLaunch = url.searchParams.get('layout') === 'tv';
 const tv = () => root.dataset.screen === 'tv';
 const visible = el => !!el && !!el.getClientRects().length && !el.closest('[inert],[hidden]') && !el.disabled && (!el.closest('details:not([open])') || el.matches('summary'));
 const all = el => [...el.querySelectorAll(controls)].filter(visible);
-const activeNav = () => $('.rail #favoriteList [aria-current=page]')||$('#navDirectors.active')||$('nav [data-view].active');
+const activeNav = () => (cinema()?$('#navDirectors.active'):$('.rail #favoriteList [aria-current=page]'))||$('nav [data-view].active');
 const cards = () => [...document.querySelectorAll('#grid .card,#grid .folder-card')].filter(visible);
 let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
 let editor=null, nativeSelect=null, lastKey=0;
@@ -18,7 +18,7 @@ const cinema=()=>root.dataset.look==='cinema';
 const describe = el => {
  if (!el || el === document.body) return null;
  if (el.id) return '#' + CSS.escape(el.id);
- const attrs = ['id','folder','collectionId','view','status','layout','viewer','avatar','addViewer','downloadPick','action','display','textSize','downloadCheck'];
+ const attrs = ['id','folder','collectionId','saved','view','status','layout','viewer','avatar','addViewer','downloadPick','action','display','textSize','downloadCheck'];
  for (const a of attrs) if (Object.hasOwn(el.dataset,a)) {
   const attr = a.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
   return el.localName + (el.classList[0] ? '.'+CSS.escape(el.classList[0]) : '') + '[data-'+attr+'="'+CSS.escape(el.dataset[a])+'"]';
@@ -106,10 +106,15 @@ function mainFirst(){
  return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||(visible(tab)&&tab)||$('#search');
 }
 function viewControl(){
- for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
+ for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('#favoriteKind'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
  return null;
 }
-function enterGrid(){const last=lastMain&&$('#grid '+lastMain);return focus(visible(last)?last:$('#grid .card,#grid .folder-card'));}
+const tileSelector='.card,.folder-card';
+const tileOf=el=>el?.matches(tileSelector)?el:el?.querySelector(tileSelector);
+function enterGrid(){
+ const last=lastMain&&$('#catalogueScroll '+lastMain);
+ return focus(visible(last)?last:tileOf($('#catalogueScroll')));
+}
 function enterRail(el){railReturn=describe(el);return focus(activeNav(),false);}
 function across(el,list,key){
  const index=list.indexOf(el),left=key==='ArrowLeft';
@@ -131,22 +136,26 @@ function catalogueArrows(el,key){
   return true;
  }
  if(el===$('#backToTop')){
-  if(key==='ArrowUp')focus($('#grid').lastElementChild);
+  if(key==='ArrowUp')focus(tileOf($('#grid').lastElementChild));
   else if(key==='ArrowLeft')enterRail(el);
   return true;
  }
- const grid=$('#grid'),cell=el.closest('.card,.folder-card');
- if(!cell||cell.parentElement!==grid)return false;
+ const grid=el.closest('#grid,#savedShelves'),cell=el.closest('.media-cell')||el.closest(tileSelector);
+ if(!grid||!cell||cell.parentElement!==grid)return false;
  const cols=Math.max(1,getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length);
  const list=grid.children,i=Array.prototype.indexOf.call(list,cell),col=i%cols,row=i-col;
  if(key==='ArrowLeft'||key==='ArrowRight'){
   verticalFrom=null;
-  if(key==='ArrowLeft'){if(col)focus(list[i-1]);else enterRail(cell);}
-  else if(col+1<cols&&i+1<list.length)focus(list[i+1]);
+  if(key==='ArrowLeft'){if(col)focus(tileOf(list[i-1]));else enterRail(el);}
+  else if(col+1<cols&&i+1<list.length)focus(tileOf(list[i+1]));
  }else{
   const preferred=verticalFrom===cell?verticalColumn:col, next=row+(key==='ArrowUp'?-cols:cols);
-  if(next<0){focus(viewControl(),false);verticalFrom=null;}
-  else if(next<list.length){const target=list[Math.min(next+preferred,list.length-1)];focus(target);verticalFrom=target;verticalColumn=preferred;}
+  if(next<0){
+   const shelves=grid.id==='grid'&&visible($('#savedShelves'))?all($('#savedShelves')).filter(b=>b.matches(tileSelector)):[];
+   focus(nearest(el,shelves,key))||focus(viewControl(),false);verticalFrom=null;
+  }
+  else if(next<list.length){const target=list[Math.min(next+preferred,list.length-1)];focus(tileOf(target));verticalFrom=target;verticalColumn=preferred;}
+  else if(grid.id==='savedShelves')focus(nearest(el,cards(),key)||cards()[0]);
   else if(visible($('#backToTop'))){focus($('#backToTop'));verticalFrom=null;}
  }
  return true;
@@ -298,7 +307,7 @@ export function connectTV(redraw){
   if(!d&&el.closest('.topbar')){lastHeader=el;window.scrollTo({top:0,left:0,behavior:'instant'});}
   if(editor!==el)editor=null;if(nativeSelect!==el)nativeSelect=null;
   if(d&&!stack.includes(d)){const prev=e.relatedTarget||lastFocused;opener.set(d,{el:prev,selector:describe(prev)});stack.push(d);}
-  const mark=describe(el);if(el.closest('#grid')&&mark)lastMain=mark;
+  const mark=describe(el);if(el.closest('#grid,#savedShelves')&&mark)lastMain=mark;
   lastFocused=el;
  });
  for(const d of document.querySelectorAll('dialog')){
@@ -321,6 +330,7 @@ export function connectTV(redraw){
  document.addEventListener('input',e=>{if(e.target.matches('input,textarea'))editor=e.target;},true);
  document.addEventListener('change',e=>{if(nativeSelect===e.target)nativeSelect=null;},true);
  document.addEventListener('keydown',e=>{
+  if(e.key==='Tab'&&cinema()&&tv())root.dataset.remote='on';
   if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||e.defaultPrevented)return;
   const el=e.target;
   if(!el.matches)return;

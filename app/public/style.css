@@ -1,4 +1,3 @@
-@import url('data:text/css,');
 /* Cursor shapes stay local to the library. Keep the native caret on text fields. */
 html,dialog,dialog::backdrop,.download-duplicate {cursor:var(--paw-arrow,default)}
 button,a[href],summary,select,[role=button],input:is([type=checkbox],[type=radio],[type=color],[type=file]),

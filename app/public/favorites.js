@@ -34,6 +34,32 @@ export function updateFavorites(previous,change,catalog){
  return previous.some(entry=>same(entry,target)||same(catalog.resolve(entry),target))?previous:[...previous,target];
 }
 
+// A saved shelf stays live as the user adds films or edits a collection.
+// The film grid is a union of its members and individually saved titles.
+export function favoriteContents(entries,groups,collections,scope='all',query=''){
+ const q=query.trim().toLocaleLowerCase();
+ const match=text=>!q||text.toLocaleLowerCase().includes(q);
+ const matches=g=>match([g.title,g.year,...(g.directors||[])].join(' '));
+ const byId=new Map(groups.map(g=>[g.id,g])),members=new Map(collections.map(c=>[c.id,c.members]));
+ const selected=new Set(),shelves=[];
+ for(const entry of entries){
+  if(scope!=='all'&&scope!==entry.type)continue;
+  if(entry.unavailable){
+   if(match(entry.name))shelves.push({entry,titles:[]});
+  }else if(entry.type==='title'){
+   const title=byId.get(entry.id);
+   if(title&&matches(title))selected.add(title);
+  }else{
+   const titles=entry.type==='director'?groups.filter(g=>g.kind==='movie'&&g.collections.includes(entry.name)):
+    (members.get(entry.id)||[]).map(id=>byId.get(id)).filter(Boolean);
+   const hits=match(entry.name)?titles:titles.filter(matches);
+   if(hits.length||match(entry.name))shelves.push({entry,titles});
+   for(const title of hits)selected.add(title);
+  }
+ }
+ return {shelves,titles:[...selected]};
+}
+
 export function connectFavorites({save,open,toast}){
  const star=document.querySelector('#favoriteShelf'),section=document.querySelector('#favoriteSection'),list=document.querySelector('#favoriteList');
  let rows=[],current=null,profile=null,pending=false,lastList='';
@@ -69,7 +95,7 @@ export function connectFavorites({save,open,toast}){
    if(rows[i]===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
   const parent=document.querySelector('nav [data-view].active');
-  if(active||document.querySelector('#navDirectors.active'))parent?.removeAttribute('aria-current');else parent?.setAttribute('aria-current','page');
+  if((active&&!document.querySelector('html[data-look=cinema]'))||document.querySelector('#navDirectors.active'))parent?.removeAttribute('aria-current');else parent?.setAttribute('aria-current','page');
  }
  async function change(entry,starred){
   if(pending||!entry)return;const owner=profile;pending=true;draw();
@@ -85,9 +111,11 @@ export function connectFavorites({save,open,toast}){
   else if(row.target)open(row.target);
   else toast('This '+row.entry.type+' is currently unavailable.');
  };
- return {toggleTitle(id){
-  const saved=rows.find(r=>r.entry.type==='title'&&r.entry.id===id);
-  return change(saved?.entry||{type:'title',id},!saved);
+ return {toggle(type,id){
+  const saved=rows.find(r=>same(r.target,{type,id})||same(r.entry,{type,id}));
+  return change(saved?.entry||{type,id},!saved);
+ },get targets(){
+  return rows.map(r=>r.target||{...r.entry,unavailable:true});
  },show(entries,catalog,target,owner){
   rows=entries.map(entry=>{const target=catalog.resolve(entry);return {entry,target,name:target?.name||entry.name};});
   current=target;profile=owner;draw();

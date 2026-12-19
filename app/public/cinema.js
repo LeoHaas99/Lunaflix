@@ -44,13 +44,9 @@ function addBadges(container, group, progress) {
   }
 }
 
-export function homeTitles(groups, favorites, row, query = '') {
+export function homeTitles(groups, query = '') {
   const q = query.trim().toLocaleLowerCase();
   if (q) return groups.filter(g => [g.title, g.year, ...g.collections, ...(g.directors || [])].join(' ').toLocaleLowerCase().includes(q));
-  if (row === 'favorites') {
-    const index = new Map(groups.map(g => [g.id, g]));
-    return favorites.filter(f => f.type === 'title').map(f => index.get(f.id)).filter(Boolean);
-  }
   // Scans track addition dates per film, shared across its editions.
   return sortCatalogue(groups.filter(g => g.kind === 'movie'), {}, 'lastAdded');
 }
@@ -107,20 +103,44 @@ function arrangeControls() {
     restore.push(() => slot.replaceWith(control));
   }
   move('.continue-filters', '#watchDialog');
-  move('#favoriteSection', '#favoritesDialog');
-  move('#closeApp', '#toolsDialog .tool-list');
-  move('#catalogueHeading', 'main', '.content-stage');
+  move('#catalogueHeading', '#catalogueToolbar', '.layout-bar');
+  move('#sort', '#sortControl');
+  move('#navDirectors', '#libraryNav', '#libraryNav [data-view=collections]');
+  move('#favoriteShelf', '#catalogueToolbar', '#favoriteScope');
   if (tv()) {
-    for (const selector of ['#chooseProfile', '#surprise', '#libraryTools']) move(selector, '.rail-bottom', '#blackScreen');
-    move('#quickLayout', '.rail-bottom');
+    for (const selector of ['#chooseProfile', '#libraryTools']) move(selector, '.rail-bottom', '#blackScreen');
   } else {
     move('.rail .brand', '.topbar', '.search');
     move('#libraryNav', '.topbar', '.search');
-    move('#surprise', '.topbar', '#quickLayout');
     move('#blackScreen', '.topbar', '#libraryTools');
-    move('#settings', '.topbar', '#chooseProfile');
+    move('#settings', '#toolsDialog .tool-list', '#toolsDialog .tool-label');
+    move('#closeApp', '.topbar');
   }
   return () => restore.forEach(undo => undo());
+}
+
+// Keep the heart a separate button so opening a title never changes a favorite.
+export function decorateTiles(grid, catalog, entries) {
+  const saved = new Set(entries.map(f => f.type + ':' + f.id));
+  for (const tile of [...grid.children]) {
+    const {folder,collectionId,id,kind,saved:shortcut} = tile.dataset;
+    const target = shortcut ? entries.find(f => f.type === kind && f.id === shortcut)
+      : folder ? catalog.director(folder)
+      : collectionId ? catalog.find('collection',collectionId) : catalog.find('title',id);
+    if (!target) continue;
+    const wrap = document.createElement('div'), button = document.createElement('button');
+    const on = saved.has(target.type + ':' + target.id);
+    wrap.className = 'media-cell';
+    button.className = 'tile-save';
+    button.dataset.saveType = target.type;
+    button.dataset.id = target.id;
+    button.innerHTML = icon('heart');
+    button.title = on ? 'Remove from favorites' : 'Add to favorites';
+    button.setAttribute('aria-label',button.title + ' · ' + target.name);
+    button.setAttribute('aria-pressed',String(on));
+    tile.replaceWith(wrap);
+    wrap.append(tile,button);
+  }
 }
 
 export function connectCinema({post, redraw, toast, favorite}) {
@@ -138,15 +158,20 @@ export function connectCinema({post, redraw, toast, favorite}) {
     row = 'watch';
     recentPage = 0;
     undo = cinematic() ? arrangeControls() : null;
-    $('#seriesLabel').textContent = cinematic() ? 'TV Shows' : 'Series';
+    const series = $('#seriesLabel'), name = cinematic() ? 'TV Shows' : 'Series';
+    series.textContent = name;
+    series.closest('button').title = name;
+    series.closest('button').setAttribute('aria-label',name);
     $('#continuePrev').innerHTML = cinematic() ? icon('arrow') : '←';
     $('#continueNext').innerHTML = cinematic() ? icon('arrow') : '→';
     for (const button of designs) button.setAttribute('aria-pressed', String(button.dataset.look === look));
-    const swap = $('#quickLayout');
-    swap.title = tv() ? 'Desktop layout' : 'TV layout';
-    swap.setAttribute('aria-label', swap.title);
-    swap.querySelector('use').setAttribute('href', '/icons.svg#' + (tv() ? 'monitor' : 'series'));
-    swap.querySelector('span').textContent = swap.title;
+    const desktop = cinematic() && !tv();
+    const tools = $('#libraryTools');
+    tools.title = $('#toolsHeading').textContent = desktop ? 'Settings & tools' : 'Library tools';
+    tools.setAttribute('aria-label', tools.title);
+    tools.querySelector('use').setAttribute('href','/icons.svg#' + (desktop ? 'settings' : 'tools'));
+    $('#filterHeading').textContent = cinematic() ? 'Filters' : 'Filters & sort';
+    $('#favoriteShelf use').setAttribute('href','/icons.svg#' + (cinematic() ? 'heart' : 'star'));
   }
   for (const button of designs) button.onclick = async () => {
     if (saving || look === button.dataset.look) return;
@@ -158,15 +183,25 @@ export function connectCinema({post, redraw, toast, favorite}) {
     } catch (error) { toast(error.message); }
     finally { saving = false; }
   };
-  $('#quickLayout').onclick = () => $('#displaySwitch').click();
   $('#navSearch').onclick = () => search.focus();
   $('#watchFilter').onclick = () => $('#watchDialog').showModal();
-  $('#openFavorites').onclick = () => $('#favoritesDialog').showModal();
+  for (const dialog of [$('#toolsDialog'),$('#watchDialog'),$('#filterDialog')]) {
+    dialog.addEventListener('click', event => {
+      if (!cinematic() || event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+    });
+  }
   document.addEventListener('click', event => {
-    const button = event.target.closest('[data-favorite-title]');
-    if (button) favorite(button.dataset.favoriteTitle);
+    const button = event.target.closest('[data-favorite-title],[data-save-type]');
+    if (button) favorite(button.dataset.saveType || 'title',button.dataset.favoriteTitle || button.dataset.id);
   });
   for (const button of tabs) button.onclick = () => {
+    if (button.dataset.row === 'favorites') {
+      $('#openFavorites').click();
+      ($('#savedShelves .scene-card') || $('#grid .card') || $('#favoriteKind')).focus({preventScroll:true});
+      return;
+    }
     row = button.dataset.row;
     search.value = '';
     redraw();
@@ -193,13 +228,15 @@ export function connectCinema({post, redraw, toast, favorite}) {
       if (view !== 'home') row = 'watch';
       if (search.value !== lastQuery) { recentPage = 0; lastQuery = search.value; }
       $('#recentShelf').hidden = true;
+      $('#savedSection').hidden = true;
+      $('#favoriteScope').hidden = view !== 'favorites';
+      $('#surprise').hidden = view !== 'home';
       if (!cinematic()) return 'watch';
       const searching = !!search.value.trim();
       const active = searching ? 'search' : row;
       for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.row === active));
       $('#watchFilter').hidden = active !== 'watch';
       $('#homeRows').hidden = !tv() || searching;
-      $('#surprise').hidden = view !== 'home';
       return active;
     },
     recent(list, card) {

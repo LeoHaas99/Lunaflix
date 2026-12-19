@@ -6,7 +6,6 @@ const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Sh
 const sequel={id:'two',title:'Another film',kind:'movie',collections:['Shared'],files:[{addedAt:200}]};
 const show={id:'tv',title:'A series',kind:'series',collections:['TV'],files:[{season:1,episode:2,episodeTitle:'Day two'}]};
 const titles=[movie,sequel,show];
-const favorites=[{type:'collection',id:'one'},{type:'title',id:'tv'},{type:'title',id:'absent'},{type:'title',id:'two'}];
 
 test('format badges describe the specific edition to be played',()=>{
  const file={edition:'Extended · 4K · HDR10+ · TrueHD Atmos'};
@@ -17,14 +16,13 @@ test('format badges describe the specific edition to be played',()=>{
 });
 
 test('Recently Added follows the original addition date across editions and leaves the library order intact',()=>{
- assert.deepEqual(homeTitles(titles,favorites,'recent'),[sequel,movie]);
+ assert.deepEqual(homeTitles(titles),[sequel,movie]);
  assert.deepEqual(titles,[movie,sequel,show]);
 });
-test('Home shows available favorite titles in profile order and searches all sections',()=>{
- assert.deepEqual(homeTitles(titles,favorites,'favorites'),[show,sequel]);
- assert.deepEqual(homeTitles(titles,favorites,'watch',' DIRECTOR '),[movie]);
- assert.deepEqual(homeTitles(titles,favorites,'recent','2008'),[movie]);
- assert.deepEqual(homeTitles(titles,favorites,'watch','series'),[show]);
+test('Home searches across all sections by director, year and title',()=>{
+ assert.deepEqual(homeTitles(titles,' DIRECTOR '),[movie]);
+ assert.deepEqual(homeTitles(titles,'2008'),[movie]);
+ assert.deepEqual(homeTitles(titles,'series'),[show]);
 });
 test('related titles prefer shared collections, deduplicate titles and exclude the current film',()=>{
  assert.deepEqual(relatedTitles(movie,titles,[{members:['one','tv']},{members:['one','tv']}]),[show,sequel]);

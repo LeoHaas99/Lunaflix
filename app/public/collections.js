@@ -32,7 +32,19 @@ export function cardPictures(titles,artwork,collection,key,visit=sampler){
  return picked;
 }
 
-function shelfCard({collection=false,id,name,summary,titles,artwork,esc}){
+function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=false,saved}){
+ if(cinema){
+  const pictures=cardPictures(titles,artwork,true,(collection?'collection:':'folder:')+id);
+  const images=pictures.slice(0,collection?3:1).map(p=>
+   `<span class="shelf-frame"><img data-shelf-image src="${esc(p.src)}"${p.still&&p.poster?` data-fallback="${esc(p.poster)}"`:''} loading="lazy" decoding="async" alt=""></span>`).join('');
+  const kind=saved?.type||(collection?'collection':'director');
+  const key=saved?'data-saved':collection?'data-collection-id':'data-folder';
+  const missing=saved?.unavailable;
+  return `<button type="button" class="folder-card scene-card${collection?' collection-card':''}" data-kind="${kind}" ${key}="${esc(id)}" ${missing?'aria-disabled="true"':''} aria-label="${esc(name)}, ${esc(summary)}">
+    <span class="shelf-art" data-count="${pictures.length}" aria-hidden="true">${images}<span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span></span>
+    <span class="scene-caption">${saved?`<span class="scene-kind">${esc(saved.type)}</span>`:''}<strong>${esc(name)}</strong><span class="scene-count">${esc(summary)}</span></span>
+  </button>`;
+ }
  const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id);
  const treatment=collection?(pictures.some(p=>p.still)?'stills':'posters'):'folder';
  const tones=[212,156,34,262,192,14,326,223];
@@ -46,9 +58,14 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc}){
  </button>`;
 }
 
-export function folderCard(name,movies,artwork,esc,total=movies.length){
+export function savedCard({entry,titles},artwork,esc){
+ return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,
+  summary:entry.unavailable?'Unavailable':collectionSummary(titles),titles,artwork,esc});
+}
+
+export function folderCard(name,movies,artwork,esc,total=movies.length,cinema=false){
  const visible=new Set(movies.map(g=>artwork?.[g.id]?.tmdbId||g.id)).size;
- return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:movies,artwork,esc});
+ return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:movies,artwork,esc,cinema});
 }
 
 export function bindShelfArtwork(grid){
@@ -68,7 +85,7 @@ function collectionSummary(titles){
  return [movies&&`${movies} movie${movies===1?'':'s'}`,shows&&`${shows} TV show${shows===1?'':'s'}`].filter(Boolean).join(' · ')||'Empty collection';
 }
 
-export function paintCollections({collections,groups,artwork,query,esc}){
+export function paintCollections({collections,groups,artwork,query,esc,cinema=false}){
  const byId=new Map(groups.map(g=>[g.id,g])), q=query.trim().toLocaleLowerCase();
  const entries=collections.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
   .filter(({c,titles})=>!q||c.name.toLocaleLowerCase().includes(q)||titles.some(g=>g.title.toLocaleLowerCase().includes(q))||c.tmdbMovies?.some(f=>f.title.toLocaleLowerCase().includes(q)))
@@ -77,7 +94,7 @@ export function paintCollections({collections,groups,artwork,query,esc}){
   const unavailable=c.members.length-titles.length,picks=c.tmdbMovies||[];
   const summary=[linkSummary(c),titles.length||!unavailable&&!picks.length?collectionSummary(titles):'',picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
   const previews=!titles.length?picks.filter(f=>f.poster||f.backdrop).map(f=>({id:'tmdb:'+f.tmdbId,kind:'movie',art:f})):[];
-  return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews.length?previews:titles,artwork,esc});
+  return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews.length?previews:titles,artwork,esc,cinema});
  }).join('');
  $('#empty').hidden=!!entries.length;
  $('#empty').textContent=collections.length?'No collections match this search. Try a collection name or a title.':'Create your first collection to keep movies and TV shows together.';
