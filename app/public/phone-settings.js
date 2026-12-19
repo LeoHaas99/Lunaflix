@@ -1,5 +1,6 @@
 import {glyph} from './avatar-presets.js';
 import {watchUpdates} from './updates.js';
+import {presets,applyColors,playbackColors} from './theme.js';
 
 export function setupInstall(win,button,help){
  const {navigator}=win;
@@ -49,7 +50,15 @@ export function phoneSettings(){
  setupInstall(window,$('install-phone'),$('install-help'));
  let watching=false;
  const groups=['themes','posters','captions'];
- const defaults={themes:'forest',posters:'medium',captions:'medium',language:'',quality:'auto'};
+ const defaults={themes:'abyss',posters:'medium',captions:'medium',language:'',quality:'auto'};
+ const themes={...presets,black:{name:'Black',bg:'#000000',panel:'#141414',accent:'#ffffff'}};
+ for(const [id,theme] of Object.entries(themes)){
+  const button=document.createElement('button');
+  button.dataset.theme=id;
+  button.textContent=theme.name.split(' · ')[0];
+  for(const key of ['bg','panel','accent'])button.style.setProperty('--sample-'+key,theme[key]);
+  $('themes').append(button);
+ }
  const quality=$('quality'),playerQuality=$('play-quality');
  for(const option of quality.options)playerQuality.append(option.cloneNode(true));
  let viewer,key,values;
@@ -71,6 +80,9 @@ export function phoneSettings(){
    :values.quality==='original'?'Plays the original file or converts at up to 4K. Needs fast Wi-Fi.'
    :'Limits playback to '+values.quality+'p. Smaller videos keep their resolution.';
   root.dataset.theme=values.themes;
+  const theme=themes[values.themes];
+  applyColors(theme);
+  for(const [key,color] of Object.entries(playbackColors(theme)))root.style.setProperty('--overlay-'+key,color);
   root.dataset.posters=values.posters;
   root.dataset.captions=values.captions;
   document.querySelector('meta[name="theme-color"]').content=getComputedStyle(root).getPropertyValue('--bg').trim();

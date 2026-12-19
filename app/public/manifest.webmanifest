@@ -3,8 +3,8 @@
   "short_name": "Lunaflix",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#111411",
-  "theme_color": "#18221a",
+  "background_color": "#03060c",
+  "theme_color": "#03060c",
   "icons": [
     {
       "src": "/icon-192.png",

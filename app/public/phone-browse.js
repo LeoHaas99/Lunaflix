@@ -1,0 +1,366 @@
+import {glyph} from './avatar-presets.js';
+import {continueFor} from './continue.js';
+import {movieRuntime} from './phone-movies.js';
+import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,titleSorts,shelfSorts,resumeSorts} from './phone-library.js';
+
+const $=id=>document.getElementById(id);
+const count=(n,word='title')=>n+' '+word+(n===1?'':'s');
+const names={favorites:'Favorites',search:'Search',recent:'Recently Added',continue:'Continue Watching',movie:'Movies',series:'TV Shows',director:'Directors',collection:'Collections'};
+const directory=view=>view==='director'||view==='collection';
+const resultCount=({titles,shelves},view)=>count(titles.length+shelves.length,directory(view)?view:shelves.length?'result':'title');
+
+function el(tag,cls,text){
+ const node=document.createElement(tag);
+ if(cls)node.className=cls;
+ if(text!=null)node.textContent=text;
+ return node;
+}
+function image(src,cls){
+ const img=el('img',cls);
+ img.alt='';img.loading='lazy';img.decoding='async';
+ img.onerror=()=>img.remove();
+ img.src=src;
+ return img;
+}
+function progress(entry){
+ const bar=el('progress');
+ bar.max=entry.duration;bar.value=entry.position;
+ bar.setAttribute('aria-label','Playback progress');
+ return bar;
+}
+function chip(icon){
+ const badge=el('span','badge');
+ badge.append(glyph(icon));
+ return badge;
+}
+
+export function phoneBrowse({openGroup,change}){
+ const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
+ const fields=form.elements,order=$('order'),section=$('section');
+ const screens=new Map();
+ let library,history,conversion,screen,parent,featured,choices=[],items=[],viewer;
+ for(const node of document.querySelectorAll('[data-glyph]'))node.prepend(glyph(node.dataset.glyph));
+ function favorite(button,target){
+  const saved=savedEntry(target,history);
+  button.setAttribute('aria-pressed',String(!!saved));
+  button.setAttribute('aria-label',saved?'Remove from favorites':'Add to favorites');
+  button.onclick=()=>change(button,{type:target.type,id:saved?.id||target.id,starred:!saved},'/api/favorites');
+ }
+ function poster(group){
+  const card=el('button','card');
+  const seen=isWatched(group,history);
+  card.setAttribute('aria-label',[group.title,group.year,seen&&'Watched'].filter(Boolean).join(', '));
+  const cover=el('span','cover');
+  cover.append(el('span','fallback',group.title));
+  if(group.poster)cover.append(image(group.poster));
+  if(seen)cover.append(chip('check'));
+  if(savedEntry(group,history))cover.append(chip('heart'));
+  const entry=continueFor(group,history.positions);
+  if(entry?.inProgress&&entry.duration)cover.append(progress(entry));
+  card.append(cover);
+  card.onclick=()=>openGroup(group.files);
+  return card;
+ }
+ function searchResult(group){
+  const row=el('article','search-result'),open=el('button','search-title');
+  const art=el('span','frame'),copy=el('span','result-copy');
+  const src=group.backdrop||group.poster;
+  if(src)art.append(image(src));
+  const entry=playbackTarget(group,history,conversion);
+  if(entry?.inProgress&&entry.duration)art.append(progress(entry));
+  const info=group.kind==='series'?count(group.files.length,'episode'):group.directors.slice(0,2).join(', ');
+  const meta=[group.year,info,isWatched(group,history)&&'Watched'].filter(Boolean).join(' · ');
+  copy.append(el('strong','',group.title),el('small','',meta));
+  open.append(art,copy);
+  open.onclick=()=>openGroup(group.files);
+  row.append(open);
+  if(entry){
+   const play=el('button','quick-play');
+   play.setAttribute('aria-label',(entry.inProgress?'Resume ':'Play ')+group.title);
+   play.append(glyph('play'));
+   play.onclick=()=>openGroup(group.files,entry.file);
+   row.append(play);
+  }
+  return row;
+ }
+ function resumeCard(group){
+  const entry=continueFor(group,history.positions),{file,position,duration,nextUp}=entry;
+  const card=el('article','resume-card'),play=el('button','resume-play'),art=el('span','frame');
+  const src=group.backdrop||group.poster;
+  if(src)art.append(image(src));
+  art.append(chip('play'));
+  if(!nextUp&&duration>0)art.append(progress(entry));
+  const code=file.episode!=null?(file.season==null?'':'S'+file.season+' ')+'E'+file.episode:'';
+  const left=nextUp?'Up next':duration>position?Math.ceil((duration-position)/60)+' min left':Math.floor(position/60)+' min in';
+  play.append(art,el('strong','',group.title),el('small','',[code,left].filter(Boolean).join(' · ')));
+  play.onclick=()=>openGroup(group.files,file);
+  const info=el('button','resume-info');
+  info.append(glyph('info'));
+  info.setAttribute('aria-label','Details for '+group.title);
+  info.onclick=()=>openGroup(group.files);
+  card.append(play,info);
+  return card;
+ }
+ function shelfCard(shelf){
+  const card=el('button','shelf '+shelf.type),art=el('span','montage');
+  const scenes=[...new Set(shelf.titles.map(g=>g.backdrop||g.poster).filter(Boolean))].slice(0,3);
+  for(const src of scenes)art.append(image(src));
+  card.append(art,el('strong','',shelf.name),el('small','',count(shelf.count,shelf.type==='director'?'movie':'title')));
+  if(savedEntry(shelf,history))card.append(chip('heart'));
+  card.onclick=()=>go('shelf',shelf);
+  return card;
+ }
+ function rail(view,groups,make,cls=''){
+  if(!groups.length)return;
+  const row=el('section','rail'),heading=el('h2'),link=el('button','row-link',names[view]);
+  link.append(glyph('arrow'));
+  link.onclick=()=>go(view);
+  heading.append(link);
+  const cards=el('div','scroll-row '+cls);
+  cards.dataset.row=view;
+  cards.append(...groups.slice(0,16).map(make));
+  row.append(heading,cards);
+  $('rails').append(row);
+ }
+ function results(filters=screen.filters){
+  return filterLibrary(library,history,{...screen,filters,conversion},screen.ranks);
+ }
+ function homeList(view){
+  return filterLibrary(library,history,{view,filters:defaults(view),conversion},screen.ranks);
+ }
+ function feature(group){
+  featured=group;
+  $('feature').hidden=!group;
+  $('surprise').hidden=choices.length<2;
+  if(!group)return;
+  const art=$('feature-art'),src=group.backdrop||group.poster;
+  art.hidden=!src;
+  if(src&&art.getAttribute('src')!==src){
+   art.onerror=()=>{art.hidden=true;};
+   art.src=src;
+   if(!matchMedia('(prefers-reduced-motion: reduce)').matches)art.animate([{opacity:0},{opacity:1}],{duration:340});
+  }
+  const entry=playbackTarget(group,history,conversion),file=entry?.file||group.files[0];
+  $('feature-title').textContent=group.title;
+  const meta=group.kind==='series'?['TV Show',group.year,count(new Set(group.files.map(f=>f.season)).size,'season')]:
+   [group.year,movieRuntime(file.duration),group.directors.length<=2?group.directors.join(', '):count(group.directors.length,'director')];
+  $('feature-meta').textContent=meta.filter(Boolean).join('  ·  ')||'Movie';
+  $('feature-play').hidden=!entry;
+  const play=entry?.inProgress?'Resume':entry?.nextUp?'Up next':'Play';
+  $('feature-play').replaceChildren(glyph('play'),play);
+  $('feature-play').onclick=()=>openGroup(group.files,file);
+  $('feature-info').onclick=()=>openGroup(group.files);
+ }
+ $('surprise').onclick=()=>{
+  const pool=choices.filter(g=>g!==featured);
+  feature(pool[Math.floor(Math.random()*pool.length)]);
+ };
+ function home(){
+  const offsets=new Map([...$('rails').querySelectorAll('[data-row]')].map(row=>[row.dataset.row,row.scrollLeft]));
+  $('rails').replaceChildren();
+  const resume=homeList('continue'),recent=homeList('recent'),saved=homeList('favorites');
+  const candidates=library.groups.filter(g=>g.backdrop&&playbackTarget(g,history,conversion));
+  choices=candidates.length?candidates:library.groups;
+  feature(featured||resume.titles.find(g=>g.backdrop)||recent.titles.find(g=>g.backdrop)||choices[0]);
+  rail('continue',resume.titles,resumeCard,'wide');
+  rail('recent',recent.titles,poster);
+  if(saved.titles.length)rail('favorites',saved.titles,poster);
+  else rail('favorites',saved.shelves,shelfCard,'panoramas');
+  rail('series',homeList('series').titles,poster);
+  rail('collection',homeList('collection').shelves,shelfCard,'panoramas');
+  rail('movie',homeList('movie').titles,poster);
+  rail('director',homeList('director').shelves,shelfCard,'panoramas');
+  if(!library.groups.length)$('rails').append(el('p','empty','Your library is empty. Add movies or TV shows on the PC to see them here.'));
+  for(const row of $('rails').querySelectorAll('[data-row]'))row.scrollLeft=offsets.get(row.dataset.row)||0;
+ }
+
+ function more(){
+  const offset=grid.childElementCount;
+  grid.append(...items.slice(offset,offset+36).map(screen.make));
+  $('more').hidden=grid.childElementCount>=items.length;
+ }
+ $('more').onclick=more;
+ if('IntersectionObserver' in window){
+  new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.isIntersecting)&&!$('more').hidden)more();
+  },{rootMargin:'500px'}).observe($('more'));
+ }
+ function category(label,list,make,cls){
+  if(!list.length)return;
+  const cards=el('div',cls);
+  cards.append(...list.map(make));
+  $('results').append(el('h3','',label),cards);
+ }
+ function draw(keep=false){
+  const {view,filters,shelf}=screen;
+  if(view==='home')return home();
+  const {titles,shelves}=results();
+  if(shelf)favorite($('save-shelf'),shelf);
+  for(const button of $('watch').children)button.setAttribute('aria-pressed',String(button.value===filters.status));
+  const active=Object.keys(filters).filter(key=>!['status','sort'].includes(key)&&filters[key]).length;
+  $('filter-count').textContent=active;
+  $('filter-count').hidden=!active;
+  order.value=filters.sort;
+  $('order-name').textContent=order.selectedOptions[0].text;
+  $('reshuffle').hidden=filters.sort!=='random';
+  $('count').textContent=resultCount({titles,shelves},view);
+  $('results').replaceChildren();
+  const empty=!titles.length&&!shelves.length;
+  $('empty').hidden=!empty;
+  if(empty){
+   const none=view==='favorites'&&!history.favorites?.length;
+   $('empty').querySelector('h3').textContent=none?'No favorites yet':shelf&&!shelf.count?'No titles on this PC':'No matches';
+   $('empty').querySelector('p').textContent=none?'Tap the heart on a title, director or collection to save it here.':shelf&&!shelf.count?'This collection has no titles in your library.':'Try another search or change your filters.';
+   $('reset').hidden=none||!!shelf&&!shelf.count;
+  }
+  if(view==='favorites'){
+   for(const kind of ['movie','series'])category(names[kind],titles.filter(g=>g.kind===kind),poster,'posters');
+   for(const kind of ['director','collection'])category(names[kind],shelves.filter(g=>g.type===kind),shelfCard,'banners');
+  }
+  if(view==='search')category('Directors & collections',shelves,shelfCard,'scroll-row panoramas');
+  items=view==='favorites'?[]:directory(view)?shelves:titles;
+  screen.make=directory(view)?shelfCard:view==='continue'?resumeCard:view==='search'?searchResult:poster;
+  grid.className=directory(view)?'banners':view==='continue'?'resumes':view==='search'?'matches':'posters';
+  const limit=keep?Math.max(grid.childElementCount,screen.limit||0):0;
+  grid.replaceChildren();
+  do{more();}while(grid.childElementCount<limit&&!$('more').hidden);
+  if(!keep)window.scrollTo(0,0);
+ }
+ function orders(view){
+  if(directory(view))return shelfSorts;
+  if(view==='continue')return resumeSorts;
+  if(view==='series')return {title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:'Random'};
+  return titleSorts;
+ }
+ function defaults(view){
+  const filters=initialFilters(view);
+  try{
+   const stored=JSON.parse(localStorage.getItem('lunaflix-browse.'+viewer+'.'+view));
+   if(Object.hasOwn(orders(view),stored?.sort))filters.sort=stored.sort;
+   if(['','watched','unwatched','progress'].includes(stored?.status))filters.status=stored.status;
+   if(stored?.singles===true)filters.singles=true;
+   if(view==='continue'&&['movie','series'].includes(stored?.kind))filters.kind=stored.kind;
+  }catch{}
+  return filters;
+ }
+ function go(view,shelf,returning=false){
+  if(!library||$('library').hidden||!screen&&view!=='home')return;
+  if(shelf)parent={screen,top:window.scrollY,limit:grid.childElementCount};
+  else if(!returning)parent=null;
+  if(!screens.has(view)||shelf){
+   const filters=defaults(view);
+   if(shelf&&directory(parent.screen.view)){
+    const {kind,status,year,length,missing}=parent.screen.filters;
+    Object.assign(filters,{kind,status,year,length,missing});
+   }
+   screens.set(view,{view,shelf,query:'',filters,ranks:new Map()});
+  }
+  screen=screens.get(view);
+  const onHome=view==='home';
+  $('home').hidden=!onHome;$('browse').hidden=onHome;
+  $('surprise').hidden=!onHome||choices.length<2;
+  document.body.classList.toggle('at-home',onHome);
+  const tab=parent?.screen.view||view;
+  for(const button of $('navigation').children){
+   if(button.dataset.view===(['home','favorites','search'].includes(tab)?tab:'all'))button.setAttribute('aria-current','page');
+   else button.removeAttribute('aria-current');
+  }
+  if(!onHome){
+   section.value=view;
+   $('category').hidden=!section.value;
+   $('category-name').textContent=section.selectedOptions[0]?.text||'';
+   $('page-title').hidden=!!section.value;
+   $('page-title').textContent=shelf?.name||names[view]||'';
+   $('save-shelf').hidden=!shelf;
+   $('return').hidden=!parent;
+   search.value=screen.query;
+   search.placeholder=directory(view)?'Search '+names[view].toLowerCase():'Title, year or director';
+   order.replaceChildren(...Object.entries(orders(view)).map(([id,text])=>new Option(text,id)));
+  }
+  if(returning)screen.limit=parent.limit;
+  draw(returning);
+  window.scrollTo(0,returning?parent.top:0);
+  if(returning){parent=null;screen.limit=0;}
+  if(view==='search'&&!returning)search.focus({preventScroll:true});
+ }
+ $('return').onclick=()=>parent?go(parent.screen.view,null,true):go('home');
+ for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>go(button.dataset.view);
+ $('brand').onclick=()=>go('home');
+ section.onchange=()=>go(section.value);
+ search.oninput=()=>{screen.query=search.value;draw();};
+ search.onkeydown=event=>{if(event.key==='Enter')search.blur();};
+ order.onchange=()=>{screen.filters.sort=order.value;draw();};
+ $('reshuffle').onclick=()=>{screen.ranks.clear();draw();};
+ for(const button of $('watch').children)button.onclick=()=>{screen.filters.status=button.value;draw();};
+ $('reset').onclick=()=>{
+  screen.filters=initialFilters(screen.view);
+  screen.query=search.value='';
+  draw();
+ };
+
+ function preview(){
+  const {view,shelf}=screen;
+  const fixed=['movie','series','recent','director'].includes(view)||shelf?.type==='director';
+  const tv=view==='series'||!fixed&&fields.kind.value==='series';
+  const show={kind:!fixed,singles:view==='director',starred:view!=='favorites',
+   director:!tv&&!directory(view)&&shelf?.type!=='director',collection:!directory(view)&&shelf?.type!=='collection',
+   length:!tv};
+  const draft=initialFilters(view);
+  for(const key of Object.keys(draft)){
+   const field=fields.namedItem(key);
+   field.parentElement.hidden=show[key]===false;
+   if(!field.parentElement.hidden)draft[key]=field.type==='checkbox'?field.checked:field.value;
+  }
+  $('apply-filters').textContent='Show '+resultCount(results(draft),view);
+  return draft;
+ }
+ function fill(values){
+  for(const [key,value] of Object.entries(values)){
+   const field=fields.namedItem(key);
+   if(field.type==='checkbox')field.checked=value;
+   else field.value=value;
+  }
+  preview();
+ }
+ $('filters').onclick=()=>{
+  fields.sort.replaceChildren(...Array.from(order.options,o=>o.cloneNode(true)));
+  fields.remember.checked=false;
+  $('remember-label').textContent=screen.view==='continue'?'Save order, status and type for this phone':'Save order and status for this phone';
+  fill(screen.filters);
+  dialog.showModal();
+  dialog.scrollTop=0;
+ };
+ form.onchange=preview;
+ $('clear-filters').onclick=()=>fill(initialFilters(screen.view));
+ $('dismiss-filters').onclick=()=>dialog.close();
+ form.onsubmit=event=>{
+  event.preventDefault();
+  screen.filters=preview();
+  if(fields.remember.checked){
+   const {status,sort,singles,kind}=screen.filters;
+   try{localStorage.setItem('lunaflix-browse.'+viewer+'.'+screen.view,JSON.stringify({status,sort,singles,kind}));}
+   catch{$('status').textContent='These preferences will last until you reload.';}
+  }
+  dialog.close();draw();
+ };
+
+ return {
+  start(data,canConvert,profile,latest){
+   library=data;conversion=canConvert;viewer=profile;
+   history=latest;featured=null;screens.clear();
+   $('rails').replaceChildren();
+   for(const kind of ['director','collection']){
+    fields[kind].replaceChildren(new Option('All '+names[kind].toLowerCase(),''),...library.shelves.filter(s=>s.type===kind).map(s=>new Option(s.name,s.id)));
+   }
+   const years=[...new Set(library.groups.map(g=>g.year).filter(Boolean))].sort().reverse();
+   fields.year.replaceChildren(new Option('Any year',''),...years.map(year=>new Option(year,year)));
+   go('home');
+  },
+  update(latest){
+   history=latest;
+   if(screen)draw(true);
+  },
+  favorite,
+  makeCard:file=>poster(library.byId.get(file.groupId))
+ };
+}

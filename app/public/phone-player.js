@@ -24,6 +24,8 @@ export function playbackTime(value){
 export function phonePlayer(play){
  const player=$('player'),video=$('video'),controls=$('player-controls');
  const seek=$('seek'),sheet=$('player-sheet'),toggle=$('play-toggle');
+ const wake=$('wake'),black=$('black-screen'),stamp=$('seek-time');
+ const episodePicker=$('episode-picker'),season=$('player-season');
  let timer,spinner,scrubbing=false,picker;
  for(const button of player.querySelectorAll('[data-icon]'))icon(button,button.dataset.icon);
  video.controls=false;
@@ -87,6 +89,8 @@ export function phonePlayer(play){
   seek.style.setProperty('--played',percent(position));
   seek.style.setProperty('--buffer',percent(buffered));
   const elapsed=playbackTime(position);
+  stamp.hidden=!scrubbing;
+  stamp.value=elapsed;
   seek.setAttribute('aria-valuetext',elapsed+' of '+playbackTime(duration));
   $('elapsed').textContent=elapsed;
   $('remaining').textContent='−'+playbackTime(duration-position);
@@ -96,6 +100,8 @@ export function phonePlayer(play){
   reveal();
  }
  function showState(){
+  black.disabled=!video.readyState;
+  if(!wake.hidden&&!video.paused)video.pause();
   icon(toggle,video.paused?'play':'pause',video.paused?'Play':'Pause');
   clearTimeout(spinner);
   player.classList.remove('buffering');
@@ -108,11 +114,12 @@ export function phonePlayer(play){
   },400);
  }
  for(const event of ['timeupdate','durationchange','progress','loadedmetadata'])video.addEventListener(event,clock);
- for(const event of ['play','pause','playing','seeked','ended','error'])video.addEventListener(event,showState);
+ for(const event of ['play','pause','playing','seeked','ended','error','loadedmetadata'])video.addEventListener(event,showState);
  video.addEventListener('waiting',waiting);
  seek.oninput=()=>{scrubbing=true;reveal();clock();};
  seek.onchange=()=>{
   scrubbing=false;
+  stamp.hidden=true;
   if(Number.isFinite(video.duration))video.currentTime=Number(seek.value);
   reveal();
  };
@@ -121,6 +128,24 @@ export function phonePlayer(play){
  $('forward').onclick=()=>skip(10);
  toggle.onclick=()=>{if(video.paused)play();else video.pause();};
  $('sound').onclick=()=>{video.muted=!video.muted;};
+ black.onclick=()=>{
+  video.pause();
+  wake.hidden=false;
+  controls.inert=true;
+  wake.focus({preventScroll:true});
+ };
+ function restore(){
+  wake.hidden=true;
+  controls.inert=false;
+  toggle.focus({preventScroll:true});
+  reveal();
+ }
+ wake.onclick=restore;
+ wake.onkeydown=event=>{
+  event.preventDefault();
+  event.stopPropagation();
+  restore();
+ };
  video.addEventListener('volumechange',()=>icon($('sound'),video.muted?'muted':'sound',video.muted?'Unmute':'Mute'));
  $('speed').onchange=()=>{
   video.defaultPlaybackRate=video.playbackRate=Number($('speed').value);
@@ -130,14 +155,26 @@ export function phonePlayer(play){
  function closeSheet(){
   if(sheet.hidden)return;
   sheet.hidden=true;
+  season.hidden=true;
   controls.inert=false;
   picker.focus({preventScroll:true});
   reveal();
  }
- function options(button,select,title,hint){
+ function openSheet(button,title,hint){
   picker=button;
   $('sheet-title').textContent=title;
   $('sheet-hint').textContent=hint;
+  sheet.hidden=false;
+  controls.inert=true;
+  reveal();
+ }
+ function focusChoice(){
+  const selected=sheet.querySelector('[aria-pressed=true]')||$('sheet-options').querySelector('button:enabled')||$('close-sheet');
+  selected.focus({preventScroll:true});
+  selected.scrollIntoView({block:'nearest'});
+ }
+ function options(button,select,title,hint){
+  openSheet(button,title,hint);
   $('sheet-options').replaceChildren(...Array.from(select.options,option=>{
    const choice=document.createElement('button');
    choice.setAttribute('aria-pressed',String(option.selected));
@@ -151,12 +188,30 @@ export function phonePlayer(play){
    };
    return choice;
   }));
-  sheet.hidden=false;
-  controls.inert=true;
-  reveal();
-  const selected=sheet.querySelector('[aria-pressed=true]');
-  selected?.focus({preventScroll:true});
-  selected?.scrollIntoView({block:'nearest'});
+  focusChoice();
+ }
+ function episodes(files,current,conversion,label,choose){
+  episodePicker.hidden=current.kind!=='series'||files.length<2;
+  episodePicker.onclick=()=>{
+   openSheet(episodePicker,'Episodes',current.title);
+   const key=file=>String(file.season??'');
+   season.replaceChildren(...Array.from($('season').options,o=>new Option(o.text,o.value)));
+   season.value=key(current);
+   season.hidden=season.options.length<2;
+   season.onchange=()=>{
+    $('sheet-options').replaceChildren(...files.filter(f=>key(f)===season.value).map(file=>{
+     const button=document.createElement('button');
+     button.textContent=label(file);
+     button.disabled=!file.playable&&!conversion;
+     button.setAttribute('aria-pressed',String(file===current));
+     button.onclick=()=>{closeSheet();if(file!==current)choose(file);};
+     return button;
+    }));
+    $('sheet-options').scrollTop=0;
+   };
+   season.onchange();
+   focusChoice();
+  };
  }
  $('quality-picker').onclick=()=>options($('quality-picker'),$('play-quality'),'Streaming quality',$('quality-note').textContent);
  $('subtitle-picker').onclick=()=>options($('subtitle-picker'),$('subtitles'),'Subtitles',$('subtitles').dataset.hint);
@@ -164,7 +219,8 @@ export function phonePlayer(play){
  $('close-sheet').onclick=closeSheet;
  sheet.onclick=event=>{if(event.target===sheet)closeSheet();};
  $('detail').addEventListener('cancel',event=>{
-  if(!sheet.hidden){event.preventDefault();closeSheet();}
+  if(!wake.hidden){event.preventDefault();restore();}
+  else if(!sheet.hidden){event.preventDefault();closeSheet();}
  });
 
  const expand=$('expand');
@@ -203,7 +259,7 @@ export function phonePlayer(play){
   event.preventDefault();
  });
  return {
-  placeCaptions,
+  placeCaptions,episodes,
   start(){
    scrubbing=false;
    closeSheet();
@@ -211,6 +267,9 @@ export function phonePlayer(play){
    clock();
   },
   leave(){
+   wake.hidden=true;
+   controls.inert=false;
+   episodePicker.onclick=null;
    closeSheet();
    clearTimeout(timer);
    clearTimeout(spinner);

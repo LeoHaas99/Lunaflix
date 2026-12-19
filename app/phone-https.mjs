@@ -40,7 +40,7 @@ export function setupServer(host,tls){
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
   res.end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lunaflix · Phone setup</title>
-<style>body{background:#131812;color:#f5f5eb;max-width:31rem;margin:6vh auto;padding:1.4rem;font:1rem/1.5 system-ui}h1{font:2rem Georgia;color:#d9ecac}a{color:#d9ecac}a.play{display:block;background:#d9ecac;color:#131812;padding:.8rem;text-align:center;border-radius:.8rem;font-weight:bold;text-decoration:none}summary{cursor:pointer;font-weight:bold}details{background:#222b20;border-radius:.8rem;padding:1rem;margin:1rem 0}</style>
+<style>body{background:#03060c;color:#c4ccda;max-width:31rem;margin:6vh auto;padding:1.4rem;font:1rem/1.5 system-ui}h1,h2{color:#fff;letter-spacing:-.04em}a{color:#96bced}a.play{display:block;background:#fff;color:#03060c;padding:.8rem;text-align:center;border-radius:5px;font-weight:bold;text-decoration:none}summary{cursor:pointer;font-weight:bold;color:white}details{background:#111d32;border-radius:5px;padding:1rem;margin:1rem 0}</style>
 <h1>Lunaflix</h1>
 <p>Connect to your home Wi-Fi. After setup, bookmark the secure address.</p>
 <a class="play" href="https://${phoneName}/">Open https://${phoneName}</a>

@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#131812">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03060c">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-192.png">
@@ -14,10 +14,11 @@
 </head>
 <body>
   <main>
-    <header>
-      <h1><img src="/icon-192.png" alt="" width="36" height="36">Lunaflix</h1>
-      <button id="profile" aria-haspopup="dialog" aria-controls="viewers" hidden></button>
+    <header id="masthead">
+      <h1><button id="brand"><img src="/icon-192.png" alt="" width="38" height="38">Lunaflix</button></h1>
+      <button id="surprise" data-glyph="shuffle" aria-label="Feature another title" hidden></button>
       <button id="open-settings" class="secondary" aria-label="Phone settings" aria-haspopup="dialog" aria-controls="settings" hidden></button>
+      <button id="profile" aria-haspopup="dialog" aria-controls="viewers" hidden></button>
     </header>
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="heading detail-head">
@@ -26,21 +27,8 @@
       </div>
       <small id="settings-note" role="status"></small>
       <fieldset>
-        <legend>Lunaflix Mobile</legend>
-        <button id="install-phone" aria-describedby="install-help">Install Lunaflix Mobile</button>
-        <small id="install-help" role="status">Add Lunaflix to your Home Screen. Requires home Wi-Fi and your PC.</small>
-        <small id="update-status" role="status">Checking for updates…</small>
-      </fieldset>
-      <fieldset>
-        <legend>Theme</legend>
-        <div id="themes" class="choices">
-          <button data-theme="forest">Forest</button>
-          <button data-theme="midnight">Midnight</button>
-          <button data-theme="amber">Cinema</button>
-          <button data-theme="plum">Plum</button>
-          <button data-theme="black">Black</button>
-          <button data-theme="paper">Paper</button>
-        </div>
+        <legend>Appearance</legend>
+        <div id="themes" class="choices"></div>
       </fieldset>
       <fieldset>
         <legend>Poster size</legend>
@@ -48,6 +36,9 @@
           <button value="small">Small</button><button value="medium">Medium</button><button value="large">Large</button>
         </div>
       </fieldset>
+      <h3>Playback</h3>
+      <label class="check"><input type="checkbox" id="auto-mark"> Automatically mark finished episodes as watched</label>
+      <small>This applies to your profile on every device. Movies still ask.</small>
       <div id="quality-setting">
         <label for="quality">Streaming quality</label>
         <select id="quality" aria-describedby="quality-note">
@@ -81,67 +72,160 @@
         </div>
         <small>PGS and VobSub subtitles keep their original artwork and size.</small>
       </fieldset>
-      <div class="heading">
+      <fieldset>
+        <legend>Lunaflix Mobile</legend>
+        <button id="install-phone" aria-describedby="install-help">Install Lunaflix Mobile</button>
+        <small id="install-help" role="status">Add Lunaflix to your Home Screen. Requires home Wi-Fi and your PC.</small>
+        <small id="update-status" role="status">Checking for updates…</small>
+      </fieldset>
+      <div class="heading footer">
         <button id="defaults" class="secondary">Reset defaults</button>
         <button id="done-settings">Done</button>
       </div>
     </dialog>
     <dialog id="viewers" aria-labelledby="viewer-title">
       <div class="heading detail-head">
+        <img src="/icon-192.png" width="64" height="64" alt="Lunaflix">
         <h2 id="viewer-title">Who’s watching?</h2>
         <button id="close-viewers" class="secondary close" aria-label="Close profile picker">×</button>
       </div>
       <div id="viewer-list"></div>
     </dialog>
-    <p id="status" role="status"></p>
+    <p id="status" role="status">Connecting to your library…</p>
     <button id="reconnect" hidden>Try again</button>
     <section id="library" aria-label="Library" hidden>
       <p id="update-notice" role="status" hidden></p>
       <div id="prompts"></div>
-      <section id="continue" aria-labelledby="continue-title" hidden>
-        <div class="row-heading">
-          <h2 id="continue-title">Continue watching</h2>
-          <div class="row-controls" id="continue-controls" hidden>
-            <button id="continue-prev" aria-controls="continue-list" aria-label="Previous titles"></button>
-            <button id="continue-next" aria-controls="continue-list" aria-label="Next titles"></button>
+      <section id="home" class="library" aria-label="Home">
+        <div id="shortcuts">
+          <button data-view="movie">Movies</button>
+          <button data-view="series">TV Shows</button>
+          <button data-view="director">Directors</button>
+          <button data-view="collection">Collections</button>
+        </div>
+        <section id="feature" aria-labelledby="feature-title" hidden>
+          <img id="feature-art" alt="" fetchpriority="high">
+          <div class="feature-copy">
+            <h2 id="feature-title"></h2>
+            <div id="feature-meta"></div>
+            <div class="actions">
+              <button id="feature-play" data-glyph="play" class="primary">Play</button>
+              <button id="feature-info" data-glyph="info">More info</button>
+            </div>
+          </div>
+        </section>
+        <div id="rails"></div>
+      </section>
+      <section id="browse" aria-label="Browse library" hidden>
+        <div class="heading browse-heading">
+          <button id="return" data-glyph="arrow" aria-label="Go back" hidden></button>
+          <h2 id="page-title"></h2>
+          <label id="category">
+            <span id="category-name"></span><span data-glyph="chevron"></span>
+            <select id="section" aria-label="Browse category">
+              <option value="all">All titles</option>
+              <option value="movie">Movies</option>
+              <option value="series">TV Shows</option>
+              <option value="director">Directors</option>
+              <option value="collection">Collections</option>
+              <option value="continue">Continue Watching</option>
+              <option value="recent">Recently Added</option>
+            </select>
+          </label>
+          <button id="save-shelf" data-glyph="heart" hidden></button>
+        </div>
+        <div id="tools">
+          <div class="heading">
+            <label class="find" data-glyph="search">
+              <input id="search" type="search" placeholder="Title, year or director" aria-label="Search library" enterkeyhint="search">
+            </label>
+            <button id="filters" data-glyph="filter" aria-haspopup="dialog" aria-controls="filter-dialog">Filters<span id="filter-count" hidden></span></button>
+          </div>
+          <div id="watch" class="tabs" role="group" aria-label="Watched status">
+            <button value="">All</button><button value="unwatched">Unwatched</button><button value="watched">Watched</button><button value="progress">In progress</button>
           </div>
         </div>
-        <div id="continue-list" class="scroll-row"></div>
-      </section>
-      <div class="heading"><h2>Library</h2><span id="count" role="status"></span></div>
-      <div id="filters">
-        <input id="search" type="search" placeholder="Search by title or year" aria-label="Search by title or year" enterkeyhint="search">
-        <div id="kind" role="group" aria-label="Title type">
-          <button value="" aria-pressed="true">All titles</button>
-          <button value="movie" aria-pressed="false">Movies</button>
-          <button value="series" aria-pressed="false">TV shows</button>
+        <div class="heading result-line">
+          <span id="count" role="status"></span>
+          <button id="reshuffle" data-glyph="shuffle" aria-label="Shuffle again" hidden>Shuffle</button>
+          <label class="sort-control" data-glyph="sort"><span id="order-name"></span><select id="order" aria-label="Sort by"></select></label>
         </div>
-      </div>
-      <button id="reset" class="secondary" hidden>No matches · Clear filters</button>
-      <div id="grid"></div>
-      <button id="more" class="secondary" hidden>Show more titles</button>
+        <div id="results"></div>
+        <div id="grid"></div>
+        <button id="more" class="secondary" hidden>Show more</button>
+        <div id="empty" hidden>
+          <h3></h3><p></p>
+          <button id="reset">Clear filters</button>
+        </div>
+      </section>
+      <nav id="navigation" aria-label="Main">
+        <button data-view="home" data-glyph="home">Home</button>
+        <button data-view="all" data-glyph="library">Browse</button>
+        <button data-view="search" data-glyph="search">Search</button>
+        <button data-view="favorites" data-glyph="heart">Favorites</button>
+      </nav>
     </section>
+    <dialog id="filter-dialog" aria-labelledby="filter-title">
+      <div class="heading detail-head">
+        <h2 id="filter-title">Filters &amp; sort</h2>
+        <button id="dismiss-filters" class="close" aria-label="Cancel filters">×</button>
+      </div>
+      <form id="filter-form">
+        <label>Sort by<select name="sort"></select></label>
+        <label>Watched status<select name="status">
+          <option value="">All</option><option value="unwatched">Unwatched</option>
+          <option value="watched">Watched</option><option value="progress">In progress</option>
+        </select></label>
+        <label>Show<select name="kind"><option value="">All titles</option><option value="movie">Movies</option><option value="series">TV Shows</option></select></label>
+        <label>Director<select name="director"></select></label>
+        <label>Collection<select name="collection"></select></label>
+        <label>Release year<select name="year"></select></label>
+        <label>Movie runtime<select name="length">
+          <option value="">Any length</option><option value="short">Under 90 min</option>
+          <option value="medium">90–119 min</option><option value="long">2 hours or longer</option>
+        </select></label>
+        <label class="check"><input type="checkbox" name="singles"> Include directors with only one movie</label>
+        <label class="check"><input type="checkbox" name="starred"> Favorites only</label>
+        <label class="check"><input type="checkbox" name="missing"> Only titles missing a cover</label>
+        <label class="check remember"><input type="checkbox" name="remember"><span id="remember-label"></span></label>
+        <div class="heading footer">
+          <button type="button" id="clear-filters" class="secondary">Reset</button>
+          <button type="submit" id="apply-filters" aria-live="polite"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="detail" aria-labelledby="title">
       <div class="detail-head">
+        <div class="detail-nav">
+          <button id="previous-movie" class="close" aria-label="Previous movie" hidden></button>
+          <span id="detail-caption" aria-hidden="true"></span>
+          <button id="close" class="close" type="button" aria-label="Close title">×</button>
+        </div>
         <div class="show-banner">
           <img id="show-art" alt="" hidden>
-          <div class="heading">
-            <h2 id="title"></h2>
-            <button id="previous-movie" class="secondary close" aria-label="Previous movie" hidden></button>
-            <button id="close" class="secondary close" type="button" aria-label="Close title">×</button>
+          <div class="title-copy">
+            <img id="detail-poster" alt="" hidden>
+            <div><h2 id="title"></h2><div id="show-meta"></div></div>
           </div>
-          <div id="show-meta"></div>
-          <button id="play-show" hidden></button>
         </div>
-        <div id="movie-info" hidden>
-          <select id="edition" aria-label="Movie version" hidden></select>
-          <div id="movie-progress" hidden>
-            <progress aria-label="Playback progress"></progress>
-            <small></small>
+        <div class="detail-body">
+          <button id="play-show" class="primary" hidden></button>
+          <div id="movie-info" hidden>
+            <select id="edition" aria-label="Movie version" hidden></select>
+            <div id="movie-progress" hidden>
+              <progress aria-label="Playback progress"></progress>
+              <small></small>
+            </div>
+            <button id="play-movie" class="primary"></button>
+            <button id="restart-movie" class="secondary" hidden>Start over</button>
           </div>
-          <button id="play-movie"></button>
-          <button id="restart-movie" class="secondary" hidden>Start over</button>
+          <div id="title-actions">
+            <button id="save-title" data-glyph="heart">Favorite</button>
+            <button id="mark-title" data-glyph="check">Watched</button>
+          </div>
+          <div id="detail-prompts"></div>
           <p id="synopsis"></p>
+          <button id="read-more" aria-expanded="false" aria-controls="synopsis" hidden>Read more</button>
           <div id="director"></div>
           <section id="related" aria-labelledby="related-title" hidden>
             <div class="row-heading">
@@ -158,7 +242,9 @@
           <select id="season" aria-label="Season"></select>
           <span id="season-name"></span>
           <small id="season-progress"></small>
+          <button id="mark-season" data-glyph="check" aria-label="Mark season watched"></button>
         </div>
+        <div id="files"></div>
       </div>
       <section id="player" aria-labelledby="playing-title" hidden>
         <video id="video" controls playsinline hidden></video>
@@ -169,6 +255,7 @@
               <h3 id="playing-title" tabindex="-1"></h3>
               <div><span id="episode-info"></span><span id="stream-info"></span></div>
             </div>
+            <button id="black-screen" data-icon="moon" aria-label="Pause and black out screen"></button>
             <button id="sound" data-icon="sound" aria-label="Mute"></button>
             <button id="expand" data-icon="expand" aria-label="Full screen"></button>
           </div>
@@ -179,6 +266,7 @@
           </div>
           <div class="player-bottom">
             <div class="timeline">
+              <output id="seek-time" for="seek" hidden></output>
               <span id="elapsed">0:00</span>
               <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek">
               <span id="remaining">−0:00</span>
@@ -187,10 +275,12 @@
               <button id="speed-picker" data-icon="speed" aria-haspopup="dialog"><span id="speed-label">1× Speed</span></button>
               <button id="subtitle-picker" data-icon="captions" aria-haspopup="dialog" hidden>Subtitles</button>
               <button id="quality-picker" data-icon="quality" aria-haspopup="dialog" aria-label="Video quality" hidden><span id="quality-label">Auto</span></button>
+              <button id="episode-picker" data-icon="episodes" aria-haspopup="dialog" hidden>Episodes</button>
               <button id="next-episode" data-icon="next" hidden>Next</button>
             </div>
           </div>
         </div>
+        <button id="wake" aria-label="Restore picture" hidden></button>
         <div id="playback-message">
           <progress id="preparing" aria-label="Preparing video" hidden></progress>
           <p id="player-status" role="status"></p>
@@ -203,6 +293,7 @@
               <button id="close-sheet" data-icon="close" aria-label="Close options"></button>
             </div>
             <small id="sheet-hint"></small>
+            <select id="player-season" aria-label="Choose a season" hidden></select>
             <div id="sheet-options"></div>
           </section>
         </div>
@@ -215,8 +306,8 @@
           <option value="1.5">1.5×</option><option value="2">2×</option>
         </select>
       </section>
-      <div id="files"></div>
     </dialog>
+    <div id="toast" role="status" hidden></div>
   </main>
 </body>
 </html>

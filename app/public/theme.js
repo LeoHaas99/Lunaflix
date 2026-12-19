@@ -64,7 +64,7 @@ function createPointers(){
  }).catch(()=>{}); // The CSS still has native cursors if the asset is unavailable.
  return color=>{if(color!==accent){accent=color;paint();}};
 }
-function applyColors(theme){
+export function applyColors(theme){
  const text=ink(theme.bg),panelText=ink(theme.panel),root=document.documentElement;
  for(const [key,value]of Object.entries({bg:theme.bg,panel:theme.panel,accent:theme.accent,text,'panel-text':panelText,'on-accent':ink(theme.accent)}))root.style.setProperty('--'+key,value);
  root.style.setProperty('--muted',`color-mix(in srgb, ${text} 65%, ${theme.bg})`);

@@ -66,6 +66,20 @@ const browseDefaultsKey=profile=>'browseDefaults.'+profile.id;
 const browseDefaults=profile=>readBrowseDefaults(get(browseDefaultsKey(profile),null));
 const favoritesKey=p=>'shelfFavorites.'+p.id;
 const favoritesFor=p=>get(favoritesKey(p),[]);
+function saveFavorite(profile,change){
+ const saved=favoritesFor(profile);
+ let catalog;
+ if(change?.starred===true){
+  const records=get('customCollections',[]);
+  if(change.type==='director'||change.type==='title'){
+   const credits=directorReview.catalogue(items,true),groups=groupLibrary(items,directorReview.links(true),credits);
+   catalog=favoriteCatalog(directorCounts(groups,art.metadata).keys(),credits,records,groups);
+  }else catalog=favoriteCatalog([],{},records);
+ }
+ const next=updateFavorites(saved,change,catalog);
+ if(next.length!==saved.length)put(favoritesKey(profile),next);
+ return next;
+}
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
 const art=new Artwork(data,get,put,()=>items);
 const readEpisodes=episodeGuide(art,get,put);
@@ -208,17 +222,8 @@ const server=http.createServer(async(req,res)=>{
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    if(url.pathname==='/api/favorites'){
-    const p=viewer(),saved=favoritesFor(p);let catalog,next;
-    if(arg?.starred===true){
-     const records=get('customCollections',[]);
-     if(arg.type==='director'||arg.type==='title'){
-      const credits=directorReview.catalogue(items,true),groups=groupLibrary(items,directorReview.links(true),credits);
-      catalog=favoriteCatalog(directorCounts(groups,art.metadata).keys(),credits,records,groups);
-     }else catalog=favoriteCatalog([],{},records);
-    }
-    try{next=updateFavorites(saved,arg,catalog);}catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
-    if(next.length!==saved.length)put(favoritesKey(p),next);
-    return json(res,200,{favorites:next});
+    try{return json(res,200,{favorites:saveFavorite(viewer(),arg)});}
+    catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
    }
    if(url.pathname==='/api/series/episodes'||url.pathname==='/api/series/frame'){
     const file=items.find(f=>f.kind==='series'&&f.id===arg?.id);
@@ -588,6 +593,9 @@ const phoneService=startPhoneServer({
  allowShortCode:install.phone?.allowShortCode,
  publicDir:path.join(base,'public'),data,items:()=>items,catalogue:itemsWithEditionLabels,artwork:()=>art.metadata,
  movieDirectors:()=>directorReview.catalogue(items,true),pictures,viewers,
+ directorLinks:()=>directorReview.links(true),collections:()=>collectionSources.describeAll(get('customCollections',[]),items),
+ favoritesFor,saveFavorite,readEpisodes,
+ onPreferences:p=>{for(const client of playbackClients)client.write('event: phone-preferences\ndata: '+JSON.stringify(p.id)+'\n\n');},
  profiles,cache:()=>playback.cache,ready:()=>sessions.ready(),
  onProgress:()=>{for(const client of playbackClients)client.write('event: history-changed\ndata: {}\n\n');},
 });

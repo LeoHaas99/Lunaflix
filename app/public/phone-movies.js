@@ -18,7 +18,7 @@ export function versionName(file,files){
  return [label,'Version '+(same.indexOf(file)+1)].filter(Boolean).join(' · ');
 }
 
-export function movieDetails({api,handleError,play,makeCard}){
+export function movieDetails({api,handleError,play,makeCard,showTitle}){
  const info=$('movie-info'),edition=$('edition'),primary=$('play-movie'),previous=$('previous-movie');
  const progress=$('movie-progress'),bar=progress.querySelector('progress');
  const row=$('related-movies'),syncNavigation=rowNavigation(row,$('related-controls'));
@@ -40,7 +40,7 @@ export function movieDetails({api,handleError,play,makeCard}){
   const saved=history.positions?.[file.id];
   const watched=history.states?.[file.id]?.watched??history.states?.[file.groupId]?.watched;
   const duration=data?.duration||file.duration||saved?.duration;
-  $('show-meta').textContent=[file.year||data?.year,movieRuntime(duration),files.length===1&&file.edition,
+  $('show-meta').textContent=[data?.year||file.year,movieRuntime(duration),files.length===1&&file.edition,
    watched&&'Watched'].filter(Boolean).join('  ·  ');
   primary.disabled=!file.playable&&!conversion;
   const action=primary.disabled?'Format unavailable':saved?.inProgress?'Resume':watched?'Replay':'Play';
@@ -72,7 +72,7 @@ export function movieDetails({api,handleError,play,makeCard}){
   row.replaceChildren(...related.map(group=>{
    const card=makeCard(group[0],group[0].year);
    card.onclick=()=>{
-    stack.push({files,choice:file,offset:row.scrollLeft});
+    stack.push({files,choice:file,offset:row.scrollLeft,top:$('detail').querySelector('.detail-head').scrollTop});
     show(group);
    };
    return card;
@@ -97,6 +97,7 @@ export function movieDetails({api,handleError,play,makeCard}){
 
  function show(group,choice){
   files=group;
+  showTitle(files);
   selected=choice;
   const {title,backdrop,poster}=files[0];
   $('title').textContent=title;
@@ -111,7 +112,7 @@ export function movieDetails({api,handleError,play,makeCard}){
   edition.hidden=files.length===1;
   edition.replaceChildren(...files.map(f=>new Option(versionName(f,files),f.id)));
   update(history);
-  info.parentElement.scrollTop=0;
+  $('detail').querySelector('.detail-head').scrollTop=0;
   if($('detail').open)(previous.hidden?$('close'):previous).focus({preventScroll:true});
  }
 
@@ -123,9 +124,10 @@ export function movieDetails({api,handleError,play,makeCard}){
  $('restart-movie').onclick=()=>{selected=file;void play(file,{position:0});};
  previous.append(glyph('arrow'));
  previous.onclick=()=>{
-  const {files,choice,offset}=stack.pop();
+  const {files,choice,offset,top}=stack.pop();
   show(files,choice);
   row.scrollLeft=offset;
+  $('detail').querySelector('.detail-head').scrollTop=top;
  };
  return {
   update,

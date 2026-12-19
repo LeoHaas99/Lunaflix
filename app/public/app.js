@@ -1222,6 +1222,9 @@ async function refreshPlayback(fresh=false){
 refreshPlayback();setInterval(()=>refreshPlayback(),15000);
 const playbackEvents=new EventSource('/api/playback-events');
 playbackEvents.addEventListener('history-changed',()=>refreshPlayback(true));
+playbackEvents.addEventListener('phone-preferences',event=>{
+ if(JSON.parse(event.data)===library?.profile.id)load().catch(()=>{});
+});
 playbackEvents.addEventListener('player-closed',()=>{refreshPlayback(true);setTimeout(()=>refreshPlayback(true),1000);});
 let lastViewerRefresh=0;
 window.addEventListener('focus',()=>{

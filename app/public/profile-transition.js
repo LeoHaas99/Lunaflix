@@ -52,7 +52,10 @@ function profileMotion(dialog, button, direction) {
   };
 }
 
-export function startProfileTransition(dialog, button) {
+export function startProfileTransition(dialog, button, {
+  artwork='#featureImage:not([hidden]),#featurePoster:not([hidden]),#chipAvatar img',
+  avatar='#chipAvatar .avatar-tile'
+}={}) {
   const motion = profileMotion(dialog,button,'normal');
   if (!motion) return null;
   // A failed or canceled profile request can tear down the stage before reveal.
@@ -61,11 +64,11 @@ export function startProfileTransition(dialog, button) {
     async reveal() {
       // Load artwork in parallel with the first move, but don't hold Home
       // behind a slow or unavailable backdrop.
-      const images = document.querySelectorAll('#featureImage:not([hidden]),#featurePoster:not([hidden]),#chipAvatar img');
+      const images = document.querySelectorAll(artwork);
       const decoded = Promise.allSettled([...images].map(image=>image.decode()));
       const artworkReady = Promise.race([decoded,new Promise(resolve=>setTimeout(resolve,420))]);
       await Promise.allSettled([arrived,artworkReady]);
-      await motion.library(document.querySelector('#chipAvatar .avatar-tile')?.getBoundingClientRect()).catch(()=>{});
+      await motion.library(document.querySelector(avatar)?.getBoundingClientRect()).catch(()=>{});
     },
     remove:motion.remove
   };

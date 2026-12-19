@@ -27,7 +27,9 @@ function node(tag,cls){
  return el;
 }
 
-function episodeRow(file,play,conversion){
+function episodeRow(file,play,conversion,change){
+ const item=node('article','episode-row'),mark=node('button','mark-episode'),description=node('p','episode-summary');
+ mark.append(glyph('check'));
  const button=node('button','episode');
  const thumb=node('span','episode-thumb');
  const icon=node('span','episode-play');
@@ -36,8 +38,8 @@ function episodeRow(file,play,conversion){
  const meta=node('span','episode-meta');
  const title=node('strong','episode-title');
  const state=node('small','episode-state');
- const named=file.episodeTitle?.trim();
- title.textContent=named||number(file)||'Other episode';
+ const localTitle=file.episodeTitle?.replace(/\s*[[(]\s*$/,'').trim();
+ let named=localTitle;
  button.disabled=!file.playable&&!conversion;
  thumb.setAttribute('aria-hidden','true');
  icon.append(glyph('play'));
@@ -45,12 +47,29 @@ function episodeRow(file,play,conversion){
  copy.append(meta,title,state);
  button.append(thumb,copy);
  button.onclick=()=>play(file);
- return {file,button,thumb,update(history,summary,duration){
+ item.append(button,mark,description);
+ return {file,item,button,thumb,describe(data){
+  named=data?.title||localTitle;
+  description.textContent=data?.summary||'';
+  this.guideDuration=data?.duration;
+  this.still=data?.still;
+  this.fallback();
+ },fallback(){
+  if(!this.still||conversion&&!this.previewFailed||thumb.querySelector('img'))return;
+  const image=new Image();
+  image.alt='';image.loading='lazy';image.src=this.still;
+  image.onerror=()=>image.remove();
+  thumb.prepend(image);
+ },update(history,summary,duration){
+  title.textContent=named||number(file)||'Other episode';
   const saved=history.positions?.[file.id];
-  const runtime=saved?.duration||duration;
+  const runtime=saved?.duration||duration||this.guideDuration;
   const current=file===summary.target;
   const resume=saved?.inProgress;
   const seen=watched(file,history);
+  mark.setAttribute('aria-label','Mark '+(number(file)||title.textContent)+(seen?' unwatched':' watched'));
+  mark.setAttribute('aria-pressed',String(!!seen));
+  mark.onclick=()=>change(mark,{action:'watched',id:file.id,watched:!seen});
   button.classList.toggle('current',current);
   meta.textContent=[named&&number(file),runtime>0&&Math.max(1,Math.round(runtime/60))+' min'].filter(Boolean).join(' · ');
   bar.hidden=!(resume&&runtime>saved.position);
@@ -65,14 +84,19 @@ function episodeRow(file,play,conversion){
  }};
 }
 
-export function episodeList(play){
+export function episodeList({play,change,api,handleError}){
  const list=$('files'),season=$('season'),primary=$('play-show');
+ const mark=$('mark-season');
  let rows=[],history,files,conversion,summary,observer;
 
  function update(latest){
   if(!rows.length)return;
   history=latest;
   summary=seasonSummary(files,history,conversion);
+  const complete=summary.seen===files.length;
+  mark.setAttribute('aria-pressed',String(complete));
+  mark.setAttribute('aria-label',complete?'Mark season unwatched':'Mark season watched');
+  mark.onclick=()=>change(mark,{action:'season',id:files[0].groupId,season:files[0].season??null,watched:!complete});
   $('season-progress').textContent=summary.seen?summary.seen+' of '+files.length+' watched':count(files.length,'episode');
   primary.hidden=!summary.target;
   if(summary.target){
@@ -97,13 +121,32 @@ export function episodeList(play){
    const image=new Image();
    image.alt='';
    const url=URL.createObjectURL(bytes);
-   image.onload=image.onerror=()=>URL.revokeObjectURL(url);
+   image.onload=()=>URL.revokeObjectURL(url);
+   image.onerror=()=>{
+    URL.revokeObjectURL(url);
+    image.remove();
+    if(!request.signal.aborted){row.previewFailed=true;row.fallback();}
+   };
    image.src=url;
    row.thumb.prepend(image);
   }catch{
    // Playback remains available when a preview is skipped or the drive is offline.
   }finally{
-   if(!request.signal.aborted)observer.unobserve(row.button);
+   if(!request.signal.aborted){
+    observer.unobserve(row.button);
+    if(!row.thumb.querySelector('img')){row.previewFailed=true;row.fallback();}
+   }
+  }
+ }
+ async function guide(current){
+  try{
+   const data=await api('/api/season/'+current[0].file.id);
+   if(rows!==current)return;
+   $('synopsis').textContent=data.overview||'';
+   for(const row of current)row.describe(data.episodes?.[row.file.episode]);
+   update(history);
+  }catch(error){
+   if(rows===current&&error.status===401)handleError(error);
   }
  }
  function clear(){
@@ -131,10 +174,10 @@ export function episodeList(play){
    conversion=canConvert;
    season.hidden=season.options.length<2;
    $('season-name').textContent=season.hidden?season.selectedOptions[0].text:'';
-   rows=files.map(file=>episodeRow(file,play,conversion));
+   rows=files.map(file=>episodeRow(file,play,conversion,change));
    update(latest);
-   list.replaceChildren(...rows.map(r=>r.button));
-   list.scrollTop=0;
+   list.replaceChildren(...rows.map(r=>r.item));
+   void guide(rows);
    if(!conversion||!('IntersectionObserver' in window))return;
    const byButton=new Map(rows.map(row=>[row.button,row]));
    observer=new IntersectionObserver((entries,owner)=>{
@@ -144,13 +187,13 @@ export function episodeList(play){
      if(entry.isIntersecting)void preview(row);
      else row.request?.abort();
     }
-   },{root:list,rootMargin:'80px 0px'});
+   },{root:list.closest('.detail-head'),rootMargin:'80px 0px'});
    for(const row of rows)observer.observe(row.button);
   },
   focus(file){
    const button=rows.find(r=>r.file===file)?.button;
    button?.focus({preventScroll:true});
-   button?.scrollIntoView({block:'nearest'});
+   if(button&&button!==rows[0]?.button)button.scrollIntoView({block:'nearest'});
   },
  };
 }

@@ -4,12 +4,16 @@
 }
 #detail:has(#player:not([hidden])) > .detail-head { display: none; }
 #player {
- --highlight: var(--accent);
+ --highlight: var(--overlay-accent);
  --side: max(1.1rem,4vw,env(safe-area-inset-left),env(safe-area-inset-right));
  position: absolute; inset: 0; color: white; background: black; overflow: hidden;
  color-scheme: dark; touch-action: manipulation; user-select: none; -webkit-user-select: none;
 }
-[data-theme=paper] #player { --highlight: #ffce98; }
+#wake {
+ position:absolute; inset:0; z-index:10; width:100%; height:100%; background:#000;
+ border:0; border-radius:0; opacity:1; outline:0; transition:none; transform:none;
+}
+#player:has(#wake:not([hidden])) :is(#video,#player-controls,#playback-message,#subtitle-status) { visibility:hidden; }
 #video { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%; object-fit: contain; }
 video::cue { font-size: clamp(14px,3.8vw,26px); }
 [data-captions=small] video::cue { font-size: clamp(12px,3vw,21px); }
@@ -18,7 +22,7 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
 #player button { touch-action: manipulation; }
 #player-controls {
  position: absolute; inset: 0; pointer-events: none; transition: opacity .18s ease;
- background: linear-gradient(180deg,#000c,transparent 37%,transparent 55%,#000d);
+ background: linear-gradient(180deg,#000c,rgba(0,0,0,.25) 19%,transparent 38%,transparent 55%,rgba(0,0,0,.22) 74%,#000d);
  text-shadow: 0 1px 5px #0009;
 }
 #player.quiet #player-controls { opacity: 0; }
@@ -50,7 +54,7 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
 }
 .transport button { width: 3.5rem; height: 3.5rem; }
 #rewind svg, #forward svg { width: 2.45rem; height: 2.45rem; stroke-width: 2; }
-#player-controls #play-toggle { width: 4.7rem; height: 4.7rem; border-radius: 50%; background: #0006; }
+#player-controls #play-toggle { width: 4.7rem; height: 4.7rem; border-radius: 50%; background: transparent; }
 #play-toggle svg { width: 3rem; height: 3rem; }
 #player:has(#player-status:not(:empty)) .transport, #player:has(#player-actions:not(:empty)) .transport { display: none; }
 #player.buffering #play-toggle svg { display: none; }
@@ -66,6 +70,10 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
  left: var(--side); right: var(--side); margin-inline: auto; max-width: 70rem;
 }
 .timeline { display: flex; align-items: center; gap: .8rem; font-size: .81rem; font-variant-numeric: tabular-nums; }
+#seek-time {
+ position:absolute; top:-2.6rem; left:50%; transform:translateX(-50%); padding:.4rem .8rem;
+ background:#000b; border-radius:5px; font-weight:650; font-size:1.1rem; pointer-events:none;
+}
 #seek {
  --track: linear-gradient(to right,var(--highlight) var(--played,0%),#ffffff99 var(--played,0%) var(--buffer,0%),#ffffff47 var(--buffer,0%));
  appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: 44px; padding: 0;
@@ -78,7 +86,7 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
 }
 #seek::-moz-range-thumb { border: none; width: 15px; height: 15px; border-radius: 50%; background: var(--highlight); }
 .player-tools { display: flex; justify-content: space-evenly; align-items: center; gap: .5rem; }
-#player-controls .player-tools button { min-width: 3.5rem; }
+#player-controls .player-tools button { min-width: 44px; }
 #subtitle-picker.active svg { stroke: var(--highlight); }
 #playback-message {
  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
@@ -96,26 +104,42 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
 #subtitle-status:empty, .quiet #subtitle-status { display: none; }
 #player-sheet { position: absolute; inset: 0; display: flex; justify-content: center; align-items: end; background: #0009; }
 #player-sheet section {
- width: min(100%,32rem); max-height: 83%; display: flex; flex-direction: column; background: #18191a;
- border-radius: 1.35rem 1.35rem 0 0; padding: 1rem 1.25rem max(1rem,env(safe-area-inset-bottom));
+ width: min(100%,32rem); max-height: 86%; display: flex; flex-direction: column; background: var(--overlay-panel);
+ border-radius: .8rem .8rem 0 0; padding: .8rem 1.25rem max(1rem,env(safe-area-inset-bottom));
  box-shadow: 0 -1px #ffffff1a;
+ animation: enter .18s ease-out;
 }
+#player-season { background:#ffffff15; color:white; flex:none; margin:.6rem 0 0; }
 #sheet-title { margin: 0; font-size: 1.2rem; }
 #close-sheet { border-radius: 50%; background: #ffffff12; }
 #close-sheet svg { width: 1.2rem; }
-#sheet-hint { color: #c3c5c4; line-height: 1.5; }
+#sheet-hint { color: #c3c5c4; line-height: 1.5; text-overflow:ellipsis; overflow:hidden; }
 #sheet-hint:empty { display: none; }
 #sheet-options { overflow-y: auto; overscroll-behavior: contain; margin-top: .75rem; }
 #sheet-options button {
- display: flex; align-items: center; text-align: left; width: 100%; gap: .75rem;
+ display: flex; align-items: center; justify-content:flex-start; text-align: left; width: 100%; gap: .75rem;
  background: transparent; color: #ddd; padding: .8rem; font-weight: 500; border: none;
 }
 #sheet-options [aria-pressed=true] { color: var(--highlight); background: #ffffff0e; font-weight: 650; }
 #sheet-options [aria-pressed=true]::after { content: '✓'; margin-left: auto; }
-@media (max-width: 34rem) {
- #player-controls .player-tools button { flex-direction: column; font-size: .78rem; gap: .35rem; }
+@media (max-width: 41rem) {
+ .player-tools { gap:.2rem; justify-content:space-around; }
+ #player-controls .player-tools button { flex-direction: column; font-size: clamp(.68rem,3.1vw,.8rem); gap: .35rem; }
  .player-tools svg { width: 1.4rem; height: 1.4rem; }
  .timeline { gap: .52rem; font-size: .75rem; margin-bottom: .7rem; }
+ .player-heading { margin:0 .15rem; }
+ #playing-title { font-size:1rem; }
+ .player-heading div { font-size:.75rem; }
+ #player .player-top svg { width:1.3rem; }
+}
+@media (max-width:41rem) and (orientation:portrait) {
+ .player-top { align-items:flex-start; }
+ .player-heading {
+  position:absolute; top:3.6rem; left:.65rem; right:.65rem; text-align:center;
+ }
+ #playing-title { font-size:1.08rem; }
+ #black-screen { margin-left:auto; }
+ #subtitle-status { top:24%; }
 }
 @media (max-height: 26rem) {
  .player-bottom { bottom: max(.2rem,env(safe-area-inset-bottom)); }

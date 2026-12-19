@@ -14,6 +14,8 @@ import {gzip} from 'node:zlib';
 import {episodePreviews,mediaProbe,videoOptions,overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 import {checkUpdates} from './updates.mjs';
+import {groupLibrary,directorCounts} from './public/director-links.js';
+import {favoriteCatalog} from './public/favorites.js';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -26,6 +28,11 @@ const artworkPath = /^\/artwork\/(?:movie|tv)-\d+-(?:poster|backdrop)\.(jpg|png)
 const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
+ '/phone-browse.js':['phone-browse.js','text/javascript; charset=utf-8'],
+ '/phone-library.js':['phone-library.js','text/javascript; charset=utf-8'],
+ '/release-dates.js':['release-dates.js','text/javascript; charset=utf-8'],
+ '/theme.js':['theme.js','text/javascript; charset=utf-8'],
+ '/profile-transition.js':['profile-transition.js','text/javascript; charset=utf-8'],
  '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
  '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
  '/phone-episodes.js':['phone-episodes.js','text/javascript; charset=utf-8'],
@@ -112,7 +119,32 @@ async function streamVideo(req,res,file,type){
  }finally{await handle.close();}
 }
 
-export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
+// Reuse the desktop's director matching and favorite identities without sending
+// file paths, scan records, collection sources or the PC's settings to a phone.
+export function phoneBrowse(files,art,credits,links,collections){
+ const groups=groupLibrary(files,links,credits);
+ const counts=directorCounts(groups,art);
+ const targets=favoriteCatalog(counts.keys(),credits);
+ const directors=new Map(),dates={},names={},ids=new Set();
+ for(const group of groups){
+  ids.add(group.id);
+  if(art[group.id]?.releaseDate)dates[group.id]=art[group.id].releaseDate;
+  if(group.kind!=='movie')continue;
+  names[group.id]=group.directors;
+  for(const name of group.collections){
+   if(!directors.has(name))directors.set(name,{...targets.director(name),count:counts.get(name),members:[]});
+   directors.get(name).members.push(group.id);
+  }
+ }
+ const shelves=collections.map(({id,name,members})=>({
+  type:'collection',id,name,members:[...new Set(members.filter(member=>ids.has(member)))]
+ }));
+ return {dates,names,shelves:[...directors.values(),...shelves]};
+}
+
+export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,movieDirectors=()=>({}),
+ directorLinks=()=>({}),collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
+ profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
  if(direct&&!tls)throw Error('Direct home access requires HTTPS.');
  const secret=direct?null:digest(password);
@@ -206,15 +238,22 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/updates')return json(res,200,await checkUpdates());
    if(req.method==='GET'&&route==='/api/catalogue'){
-    const art=artwork();
-    const catalog=catalogue().map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,path:file})=>({
+    const art=artwork(),files=catalogue();
+    const browse=phoneBrowse(files,art,movieDirectors(),directorLinks(),collections());
+    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,addedAt,path:file})=>({
      id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,poster:art[groupId]?.poster,
-     backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,
+     backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,
      seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
-    return json(res,200,{items:catalog,profiles:viewers(),conversion:!!ffmpeg});
+    return json(res,200,{items:catalog,browse,profiles:viewers(),conversion:!!ffmpeg});
+   }
+   const season=/^\/api\/season\/([a-f0-9]{24})$/.exec(route);
+   if(req.method==='GET'&&season){
+    const file=items().find(f=>f.kind==='series'&&f.id===season[1]);
+    if(!file)return json(res,404,{error:'Season unavailable.'});
+    return json(res,200,{overview:artwork()[file.groupId]?.overview,episodes:await readEpisodes(file)});
    }
    const movie=/^\/api\/movie\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&movie){
@@ -318,15 +357,34 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
     return await streamVideo(req,res,item.path,type);
    }
-   if(route==='/api/history'&&['GET','POST'].includes(req.method)){
+   const favoriteChange=route==='/api/favorites'&&req.method==='POST'&&saveFavorite;
+   if((route==='/api/history'&&['GET','POST'].includes(req.method))||favoriteChange){
     await ready();
     const profileId=req.headers['x-lunaflix-profile'];
     if(!profiles.list().some(profile=>profile.id===profileId))return json(res,400,{error:'Choose a viewer profile.'});
     const profile=profiles.get(profileId);
-    if(req.method==='POST'){
+    if(favoriteChange){
+     const change=await readJSON(req);
+     try{saveFavorite(profile,change);}
+     catch(error){
+      if(error instanceof RangeError||error instanceof TypeError)return json(res,400,{error:'Choose a favorite from this library.'});
+      throw error;
+     }
+     onPreferences(profile);
+    }else if(req.method==='POST'){
      const library=items();
-     const {id,position,duration,ended,stopped,key,watched,heartbeat}=await readJSON(req);
-     if(typeof key==='string'){
+     const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled}=await readJSON(req);
+     if(action==='watched'){
+      if(typeof id!=='string'||typeof watched!=='boolean'||!library.some(f=>f.id===id||f.groupId===id))return json(res,400,{error:'Choose a title and watched status.'});
+      profiles.setWatched(profile,id,watched,library);
+     }else if(action==='season'){
+      if(!profiles.setSeasonWatched(profile,id,season,watched,library).length)return json(res,404,{error:'Season unavailable.'});
+     }else if(action==='autoMarkEpisodes'){
+      if(typeof enabled!=='boolean')return json(res,400,{error:'Choose whether to mark finished episodes watched.'});
+      profiles.setAutoMarkEpisodes(profile,enabled);
+      onPreferences(profile);
+     }else if(action!==undefined)return json(res,400,{error:'Unknown history action.'});
+     else if(typeof key==='string'){
       profiles.acknowledge(profile,key,watched,library);
      }else{
       const item=library.find(file=>file.id===id);
@@ -335,9 +393,10 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
       profiles.recordBrowserPlayback(profile,item,Math.floor(position),Math.ceil(duration),ended===true,stopped===true);
      }
      onProgress();
-     if(heartbeat===true&&!ended&&!stopped&&typeof key!=='string')return json(res,200,{ok:true});
+     if(!action&&heartbeat===true&&!ended&&!stopped&&typeof key!=='string')return json(res,200,{ok:true});
     }
-    return json(res,200,{states:profile.states,...profiles.view(profile,cache())});
+    return json(res,200,{states:profile.states,...profiles.view(profile,cache()),
+     favorites:favoritesFor(profile),autoMarkEpisodes:profile.autoMarkEpisodes===true});
    }
    return json(res,404,{error:'Page not found.'});
   }catch{
