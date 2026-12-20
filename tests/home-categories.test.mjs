@@ -3,9 +3,37 @@ import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
 import {dailyThemes,homeCategories,fitsTheme} from '../app/home-categories.mjs';
 import {titleLogo} from '../app/title-logos.mjs';
-import {addMovieLogo,categoryTitles} from '../app/public/home-categories.js';
+import {addMovieLogo,categoryTitles,connectCardLogos} from '../app/public/home-categories.js';
 
 const day='2026-12-20';
+
+test('visible seasons share a lookup and get a late logo without replacing the cards',async t=>{
+ let notify;
+ const observed=new Set(),requests=[];
+ globalThis.IntersectionObserver=class {
+  constructor(callback){notify=callback;}
+  observe(frame){observed.add(frame);}
+  unobserve(frame){observed.delete(frame);}
+  disconnect(){observed.clear();}
+ };
+ globalThis.document={createElement:()=>({dataset:{},setAttribute(){},append(){},remove(){}})};
+ t.after(()=>{delete globalThis.document;delete globalThis.IntersectionObserver;});
+ const loader=connectCardLogos(async ids=>{requests.push(ids);return {};});
+ const frames=[1,2,3].map(()=>({isConnected:true,querySelector(){return this.brand;},append(node){this.brand=node;}}));
+ frames.forEach((frame,i)=>loader.show(frame,{id:'season'+i,seriesId:i<2?'series':'other',title:'TV'}));
+ notify(frames.slice(0,2).map(target=>({target,isIntersecting:true})));
+ await setImmediate();
+ assert.deepEqual(requests,[['series']]);
+ assert.equal(observed.size,1);
+ const logos=()=>frames.map(frame=>frame.brand.dataset.logo);
+ assert.deepEqual(logos(),['','','']);
+ loader.seed({series:'show.png'});
+ assert.deepEqual(logos(),['show.png','show.png','']);
+ loader.reset();
+ loader.seed({other:'detached.png'});
+ assert.equal(observed.size,0);
+ assert.deepEqual(logos(),['show.png','show.png','']);
+});
 
 test('a blocked contrast request retries the ordinary logo before falling back to text',t=>{
  const images=[],labels=[];

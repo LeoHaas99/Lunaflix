@@ -1,3 +1,4 @@
+import {searchKey} from './search.js';
 import {collectionLinks,sourceKey,linkSummary} from './collection-links.js';
 import {connectMoviePicks} from './collection-picks.js';
 const $=s=>document.querySelector(s);
@@ -103,9 +104,9 @@ function collectionSummary(titles){
 }
 
 export function paintCollections({collections,groups,artwork,query,order,esc,cinema=false}){
- const byId=new Map(groups.map(g=>[g.id,g])), q=query.trim().toLocaleLowerCase();
+ const byId=new Map(groups.map(g=>[g.id,g])), q=searchKey(query.trim());
  const matches=collections.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
-  .filter(({c,titles})=>!q||c.name.toLocaleLowerCase().includes(q)||titles.some(g=>g.title.toLocaleLowerCase().includes(q))||c.tmdbMovies?.some(f=>f.title.toLocaleLowerCase().includes(q)));
+  .filter(({c,titles})=>!q||searchKey(c.name).includes(q)||titles.some(g=>searchKey(g.title).includes(q))||c.tmdbMovies?.some(f=>searchKey(f.title).includes(q)));
  const entries=order(matches);
  $('#grid').innerHTML=entries.map(({c,titles})=>{
   const unavailable=c.members.length-titles.length,picks=c.tmdbMovies||[];
@@ -181,7 +182,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  };
  const record=()=>data().find(c=>c.id===picker.value);
  function update(){
-  const q=search.value.trim().toLocaleLowerCase();let visible=0,selected=unavailable.length;
+  const q=searchKey(search.value.trim());let visible=0,selected=unavailable.length;
   for(const row of rows.querySelectorAll('label')){
    row.hidden=!!(kind.value&&row.dataset.kind!==kind.value||q&&!row.dataset.title.includes(q));
    if(!row.hidden)visible++;
@@ -201,7 +202,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
   $('#deleteCollection').hidden=mode!=='edit'||!c;
   rows.innerHTML=all.map(g=>{
    const type=g.kind==='series'?'TV show':'Movie',meta=g.kind==='series'?`${g.files.length} episode${g.files.length===1?'':'s'}`:g.year;
-   return `<label class="check member-row" data-kind="${esc(g.kind)}" data-title="${esc(g.title.toLocaleLowerCase())}"><input type="checkbox" value="${esc(g.id)}"${selected.has(g.id)?' checked':''}><span><strong>${esc(g.title)}</strong><small>${esc([type,meta].filter(Boolean).join(' · '))}</small></span></label>`;
+   return `<label class="check member-row" data-kind="${esc(g.kind)}" data-title="${esc(searchKey(g.title))}"><input type="checkbox" value="${esc(g.id)}"${selected.has(g.id)?' checked':''}><span><strong>${esc(g.title)}</strong><small>${esc([type,meta].filter(Boolean).join(' · '))}</small></span></label>`;
   }).join('')+'<p class="muted no-members">No titles match.</p>';update();
  }
  function open(options={}){

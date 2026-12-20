@@ -62,6 +62,10 @@ test('Movies, shows, directors and collections have separate Favorites rows with
  assert.deepEqual(favoriteSections([],[]),[]);
 });
 test('Favorites search matches both shelf names and individual members',()=>{
+ const filmWithAccent={...film,title:'Nausicaä'};
+ const selected=[{type:'title',id:film.id},{type:'collection',id:'c2',name:'Cinéma'}];
+ assert.deepEqual(favoriteContents(selected,[filmWithAccent],[],'all','nausicaa').titles,[filmWithAccent]);
+ assert.equal(favoriteContents(selected,[filmWithAccent],[],'all','cinema').shelves.length,1);
  const hits=favoriteContents(saves,groups,collections,'all','  SECONd ');
  assert.deepEqual(hits.shelves.map(s=>s.entry),[shelves[1]]);
  assert.deepEqual(hits.titles,[]);

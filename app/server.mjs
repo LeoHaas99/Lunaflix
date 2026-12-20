@@ -18,7 +18,7 @@ import {episodePreviews} from './phone-media.mjs';
 import {episodeGuide} from './episode-guide.mjs';
 import {recommendations} from './recommendations.mjs';
 import {homeCategories} from './home-categories.mjs';
-import {recommendationLogos} from './title-logos.mjs';
+import {titleLogos} from './title-logos.mjs';
 import {Downloads} from './downloads.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
@@ -88,7 +88,7 @@ const art=new Artwork(data,get,put,()=>items);
 const readEpisodes=episodeGuide(art,get,put);
 const readRecommendations=recommendations(art,get,put);
 const readHomeCategories=homeCategories(art,get,put);
-const readRecommendationLogos=recommendationLogos(art,get,put);
+const logos=titleLogos(art,get,put);
 const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
 const directorReview=new DirectorReview(get,put,art);
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
@@ -327,7 +327,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/directors/filmography'){
     const {scope='all',refresh=false,releasedOnly=false}=arg||{};
     if(!['all','features'].includes(scope)||typeof refresh!=='boolean'||typeof releasedOnly!=='boolean')return json(res,400,{error:'Choose a valid filmography filter and refresh option.'});
-    try{return json(res,200,await filmographies.shelf(arg?.shelf,()=>items,{scope,refresh,releasedOnly}));}
+    try{return json(res,200,logos.rememberShelf(await filmographies.shelf(arg?.shelf,()=>items,{scope,refresh,releasedOnly})));}
     catch(e){return json(res,e instanceof DirectorShelfError?400:502,{error:e.message});}
    }
    if (url.pathname === '/api/movies/edition-labels') {
@@ -462,7 +462,7 @@ const server=http.createServer(async(req,res)=>{
        if(!res.destroyed)return json(res,200,result);return;
       }
       const result=await collectionSources.shelf(record,()=>items,{showMissing:defaults.showMissing,releasedOnly:defaults.hideUnreleased,scope:defaults.scope,tvFilter:defaults.tv,...arg,excluded:arg.showHidden===true?undefined:hiddenTitles.exclusions(p.id,record.id)},controller.signal);
-      if(!res.destroyed)return json(res,200,result);
+      if(!res.destroyed)return json(res,200,logos.rememberShelf(result));
      }finally{res.off('close',cancel);}
     }catch(e){
      if(res.destroyed)return;
@@ -517,13 +517,17 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,suggestion);
    }
    if(url.pathname==='/api/home/categories')return json(res,200,readHomeCategories());
+   if(url.pathname==='/api/card-logos'){
+    if(!Array.isArray(arg?.ids)||arg.ids.length>8)return json(res,400,{error:'Choose up to eight titles.'});
+    return json(res,200,await logos.cards(arg.ids,true));
+   }
    if(url.pathname==='/api/tmdb/recommendations'||url.pathname==='/api/tmdb/recommendation-logos'){
     const file=items.find(f=>f.groupId===arg?.groupId);
     if(!file)return json(res,404,{error:'Title not found in your library.'});
     const results=await readRecommendations(file);
     if(url.pathname==='/api/tmdb/recommendations')return json(res,200,{results});
     if(!Array.isArray(arg.tmdbIds)||arg.tmdbIds.length>8)return json(res,400,{error:'Choose a page of recommendations.'});
-    return json(res,200,{logos:await readRecommendationLogos(file,results,arg.tmdbIds)});
+    return json(res,200,{logos:await logos.recommendations(file,results,arg.tmdbIds)});
    }
    if(url.pathname==='/api/tmdb/search')return json(res,200,{results:await art.search(arg.groupId,arg.query)});
    if(url.pathname==='/api/tmdb/select'){
@@ -578,6 +582,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/favorites.js']='favorites.js';
   assets['/cinema.js']='cinema.js';
   assets['/home-categories.js']='home-categories.js';
+  assets['/search.js']='search.js';
   assets['/home-categories.css']='home-categories.css';
   assets['/cinema.css']='cinema.css';
   assets['/dialogs.css']='dialogs.css';
@@ -604,7 +609,7 @@ server.requestTimeout=0;
 server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
- preview,readHomeCategories,
+ preview,readHomeCategories,readCardLogos:logos.cards,
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,
  allowShortCode:install.phone?.allowShortCode,

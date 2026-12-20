@@ -1,3 +1,5 @@
+import {searchKey} from './search.js';
+
 const same=(a,b)=>!!a&&!!b&&a.type===b.type&&a.id===b.id;
 const fold=s=>s.normalize('NFC').toLowerCase();
 
@@ -37,8 +39,8 @@ export function updateFavorites(previous,change,catalog){
 // Shelf members supply artwork and search terms. Only explicit title saves
 // belong in the movie and TV rows.
 export function favoriteContents(entries,groups,collections,scope='all',query=''){
- const q=query.trim().toLocaleLowerCase();
- const match=text=>!q||text.toLocaleLowerCase().includes(q);
+ const q=searchKey(query.trim());
+ const match=text=>!q||searchKey(text).includes(q);
  const matches=g=>match([g.title,g.year,...(g.directors||[])].join(' '));
  const byId=new Map(groups.map(g=>[g.id,g])),byCollection=new Map(collections.map(c=>[c.id,c]));
  const selected=new Set(),shelves=[];

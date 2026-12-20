@@ -19,9 +19,9 @@ export function cachedTitleLogo(get,media,id,time){
  return cached?.saved>time-lifetime?cached.logo:undefined;
 }
 
-// Resolve only a visible page of verified recommendations. A cached absence
+// Resolve only visible, verified titles. A cached absence
 // is useful too, as many films and series have no English wordmark.
-export function recommendationLogos(art,get,put,now=Date.now){
+export function titleLogos(art,get,put,now=Date.now){
  const pending=new Map(),retry=new Map();
  async function read(media,id){
   const key='logo.'+media+'.'+id;
@@ -42,10 +42,39 @@ export function recommendationLogos(art,get,put,now=Date.now){
   }
   return pending.get(key);
  }
- return async (file,results,requested)=>{
+ async function recommendations(file,results,requested){
   const media=file.kind==='series'?'tv':'movie';
   const allowed=new Set(results.map(t=>t.tmdbId));
   const ids=[...new Set(requested)].filter(id=>allowed.has(id)).slice(0,8);
   return Object.fromEntries(await Promise.all(ids.map(async id=>[id,await read(media,id)])));
- };
+ }
+ // Missing titles have no group in the library. Only allow images for IDs
+ // returned by a director or collection query from this server.
+ const missing=new Map();
+ function rememberShelf(result){
+  for(const [media,rows] of [['movie',result.movies],['tv',result.shows]]){
+   for(const {tmdbId} of rows||[]){
+    const key=(media==='tv'?'tmdb-missing:tv:':'tmdb-missing:')+tmdbId;
+    missing.delete(key);
+    missing.set(key,{media,tmdbId});
+    if(missing.size>20000)missing.delete(missing.keys().next().value);
+   }
+  }
+  return result;
+ }
+ async function cards(ids,includeMissing=false){
+  const keys=new Set(ids.slice(0,8).filter(id=>typeof id==='string'));
+  const matches=new Map();
+  for(const {groupId} of art.items()){
+   if(keys.has(groupId))matches.set(groupId,art.metadata[groupId]);
+  }
+  const pairs=[];
+  for(const key of keys){
+   const {media,tmdbId}=matches.get(key)||(includeMissing&&missing.get(key))||{};
+   if(!['tv','movie'].includes(media)||!Number.isSafeInteger(tmdbId)||tmdbId<=0)continue;
+   pairs.push(read(media,tmdbId).then(logo=>[key,logo]));
+  }
+  return Object.fromEntries(await Promise.all(pairs));
+ }
+ return {recommendations,rememberShelf,cards};
 }

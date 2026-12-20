@@ -1,6 +1,7 @@
 import {movieSeconds, sortCatalogue, yearLabel} from './release-dates.js';
 import {seasonName} from './collection-seasons.js';
 import {missingTitle} from './director-filmography.js';
+import {searchKey} from './search.js';
 import {addMovieLogo} from './home-categories.js';
 
 const $ = selector => document.querySelector(selector);
@@ -91,8 +92,8 @@ export function previewShift(grid, poster, gap) {
 
 const recentLimit = 30;
 export function homeTitles(groups, query = '') {
-  const q = query.trim().toLocaleLowerCase();
-  if (q) return groups.filter(g => [g.title, g.year, ...g.collections, ...(g.directors || [])].join(' ').toLocaleLowerCase().includes(q));
+  const q = searchKey(query.trim());
+  if (q) return groups.filter(g => searchKey([g.title, g.year, ...g.collections, ...(g.directors || [])].join(' ')).includes(q));
   // Scans track addition dates per film, shared across its editions.
   return sortCatalogue(groups.filter(g => g.kind === 'movie'), {}, 'lastAdded').slice(0, recentLimit);
 }
@@ -174,12 +175,13 @@ export function connectRecommendations(dialog, load, card, openMissing, loadLogo
     active = null;
   }
   dialog.addEventListener('close', () => { if (!dialog.open) clear(); });
-  return (content, group, library, groups) => {
+  return (content, group, library, groups, returning) => {
     if (!group) return clear();
     const source = library.artwork?.[group.id];
     const previous = active?.group.id === group.id && active.tmdbId === source?.tmdbId ? active : null;
     clear();
     const state = active = {group, tmdbId:source?.tmdbId, controller:new AbortController(), page:previous?.page || 0};
+    state.returning = returning || previous?.returning;
     const logos = previous?.logos || new Map();
     state.logos = logos;
     const section = document.createElement('section');
@@ -204,11 +206,22 @@ export function connectRecommendations(dialog, load, card, openMissing, loadLogo
       state.results = results;
       const titles = recommendationTitles(group, groups, results);
       if (!titles.length) return section.remove();
-      const size = Math.max(2, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--shelf-page'), 10) - 2);
+      const size = landscapePageSize();
+      const index = state.returning ? titles.findIndex(t => t.title.id === state.returning.selected) : -1;
+      if (index >= 0) state.page = Math.floor(index / size);
       const heading = renderMovieRow(section, titles, state, card, openMissing, size, fillLogos);
       heading.innerHTML = 'If you liked <em></em>, you might also like…';
       heading.querySelector('em').textContent = source?.title || group.title;
       if (!section.parentNode) content.append(section);
+      if (state.returning && dialog.open) {
+        dialog.scrollTop = state.returning.top;
+        if (index >= 0) {
+          const tile = section.querySelectorAll('.card')[index];
+          tile.focus({preventScroll:true});
+          tile.scrollIntoView({block:'nearest',behavior:'instant'});
+        }
+        state.returning = null;
+      }
     }
     // Playback and layout redraws keep the same group. A new library snapshot
     // needs another ownership check, with the old row available while it runs.

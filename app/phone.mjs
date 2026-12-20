@@ -30,6 +30,7 @@ const assets = {
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone-browse.js':['phone-browse.js','text/javascript; charset=utf-8'],
  '/home-categories.js':['home-categories.js','text/javascript; charset=utf-8'],
+ '/search.js':['search.js','text/javascript; charset=utf-8'],
  '/home-categories.css':['home-categories.css','text/css; charset=utf-8'],
  '/director-filmography.js':['director-filmography.js','text/javascript; charset=utf-8'],
  '/phone-library.js':['phone-library.js','text/javascript; charset=utf-8'],
@@ -145,7 +146,7 @@ export function phoneBrowse(files,art,credits,links,collections){
  return {dates,names,shelves:[...directors.values(),...shelves]};
 }
 
-export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,readHomeCategories,movieDirectors=()=>({}),
+export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,readHomeCategories,readCardLogos,movieDirectors=()=>({}),
  directorLinks=()=>({}),collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
@@ -241,6 +242,11 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/updates')return json(res,200,await checkUpdates());
    if(req.method==='GET'&&route==='/api/home/categories'&&readHomeCategories)return json(res,200,readHomeCategories());
+   if(req.method==='POST'&&route==='/api/card-logos'&&readCardLogos){
+    const {ids}=await readJSON(req)||{};
+    if(!Array.isArray(ids)||ids.length>8)return json(res,400,{error:'Choose up to eight titles.'});
+    return json(res,200,await readCardLogos(ids));
+   }
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork(),files=catalogue();
     const browse=phoneBrowse(files,art,movieDirectors(),directorLinks(),collections());

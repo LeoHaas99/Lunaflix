@@ -75,9 +75,7 @@ document.querySelectorAll('[data-text-size]').forEach(b=>b.onclick=()=>{
  save('lunaflix.tvText',b.dataset.textSize);apply(root.dataset.screen,b.dataset.textSize);
 });
 export const pageSize=()=>{
- if(cinema()&&$('main').dataset.row==='recent')return landscapePageSize();
- const watch=cinema()&&$('main').dataset.row==='watch';
- return parseInt(getComputedStyle(root).getPropertyValue(watch?'--resume-page':'--shelf-page'),10)||8;
+ return cinema()?landscapePageSize():parseInt(getComputedStyle(root).getPropertyValue('--shelf-page'),10)||8;
 };
 export const isTV=tv;
 function topDialog(){return stack.filter(d=>d.open).at(-1)||document.activeElement?.closest('dialog[open]')||$('dialog[open]');}
@@ -320,7 +318,7 @@ function settingsArrows(dialog,el,key){
 }
 function arrows(key){
  const el=document.activeElement, dialog=topDialog(), menu=$('#cardMenu');
- if(menu&&!menu.hidden&&!dialog)return false; // The title menu already has keyboard handling.
+ if(menu&&!menu.hidden)return false; // The title menu already has keyboard handling.
  if(cinema()&&dialog?.id==='filterDialog'&&dialog.contains(el)){filterArrows(dialog,el,key);return true;}
  if(cinema()&&dialog?.id==='settingsDialog'&&dialog.contains(el)){settingsArrows(dialog,el,key);return true;}
  const related=dialog?.id==='details'&&el.matches('.card')&&el.closest('.related');
@@ -385,7 +383,7 @@ export function connectTV(redraw){
  function fullLabel(){full.hidden=!document.fullscreenEnabled||(!document.fullscreenElement&&Math.abs(innerWidth-screen.width)<=2&&Math.abs(innerHeight-screen.height)<=2);full.querySelector('span').textContent=document.fullscreenElement?'Leave fullscreen':'Enter fullscreen';}
  full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.requestFullscreen({navigationUI:'hide'});}catch{const t=$('#toast');t.textContent='Use F11 to toggle fullscreen in this window.';t.style.display='block';setTimeout(()=>t.style.display='none',3500);}};
  fullLabel();window.addEventListener('resize',fullLabel);document.addEventListener('fullscreenchange',fullLabel);
- const sizes=()=>['--shelf-page','--resume-page','--posters'].map(name=>getComputedStyle(root).getPropertyValue(name)).join('|');
+ const sizes=()=>getComputedStyle(root).getPropertyValue('--shelf-page');
  let size=sizes();window.addEventListener('resize',()=>{if(sizes()!==size){size=sizes();redraw();}});
  document.addEventListener('focusin',e=>{
   const el=e.target,d=el.closest('dialog[open]');
@@ -447,6 +445,7 @@ export function connectTV(redraw){
    }else if(e.key==='Enter'){editor=el;e.preventDefault();e.stopPropagation();return;}
   }
   if(e.key.startsWith('Arrow')){if(arrows(e.key)){e.preventDefault();e.stopPropagation();}}
+  else if(['BrowserBack','GoBack'].includes(e.key)&&!$('#cardMenu').hidden){e.preventDefault();e.stopPropagation();el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));}
   else if(['BrowserBack','GoBack'].includes(e.key)&&topDialog()){e.preventDefault();e.stopPropagation();const d=topDialog();if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();}
   else if(['Escape','BrowserBack','GoBack'].includes(e.key)&&back()){e.preventDefault();e.stopPropagation();}
   else if(e.key==='Enter'&&el.matches('button,a[href],summary,input[type=checkbox],[role=button]')){
@@ -463,7 +462,7 @@ export function connectTV(redraw){
   if(key&&(key!==held||key.startsWith('Arrow')&&time>=nextAt)&&time-lastKey>110){
    root.dataset.remote='on';
    if(key==='Home'){if(!nativeSelect)toTop();}
-   else if(!topDialog()&&!$('#cardMenu')?.hidden&&key!=='Enter'){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));}
+   else if(!$('#cardMenu')?.hidden&&key!=='Enter'){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));}
    else if(nativeSelect&&nativeSelect===document.activeElement){
     if(key.startsWith('Arrow')){
      const step=['ArrowUp','ArrowLeft'].includes(key)?-1:1;

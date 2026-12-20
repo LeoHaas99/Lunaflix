@@ -1,3 +1,4 @@
+import {searchKey} from './search.js';
 import {watchUpdates} from './updates.js';
 import {viewerHeaders,viewerLibrary,resolveViewer,showViewer,connectViewers} from './viewers.js';
 import {paintCollections,connectCollectionsEditor,folderCard,savedCard,bindShelfArtwork,enterShelf} from './collections.js';
@@ -20,7 +21,7 @@ import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
 import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,renderMovieRow,landscapePageSize,decorateDetails,decorateShelves,homeTitles,posterInfo,resumeCaption} from './cinema.js';
-import {connectCategories,categoryTitles,recentLogos} from './home-categories.js';
+import {connectCategories,categoryTitles,connectCardLogos} from './home-categories.js';
 
 watchUpdates();
 const appearance=createAppearance(post);
@@ -87,7 +88,7 @@ function watched(g){return library.states[g.id]?.watched ?? g.files.every(f=>lib
 function poster(g,showMissingLabel=false,hidden=false,overlay='',wide=false){
  const art=g.art||library.artwork?.[g.id];
  const image=wide&&art?.backdrop||art?.poster;
- const mark=!g.missing&&watched(g)?(g.kind==='movie'?'<span class="watched-eye" aria-hidden="true"><svg class="icon" focusable="false"><use href="/icons.svg#eye"></use></svg></span>':'<span class="tick">✓</span>'):'';
+ const mark=!g.missing&&watched(g)?(wide||g.kind==='movie'?'<span class="watched-eye" aria-hidden="true"><svg class="icon" focusable="false"><use href="/icons.svg#eye"></use></svg></span>':'<span class="tick">✓</span>'):'';
  const placeholder=`<span class="year">${esc(yearLabel(g,art)||(g.kind==='movie'?'FILM':'SERIES'))}</span><span class="poster-title">${esc(g.title)}</span><span class="stamp">${g.missing?'TMDB':g.kind==='movie'?'THE FILM COLLECTION':'THE SERIES COLLECTION'}</span>`;
  const badge=g.seriesId?'<span class="season-badge" aria-hidden="true">'+seasonBadge(g.season)+'</span>':'';
  const label=showMissingLabel&&g.missing?`<span class="availability" aria-hidden="true">${hidden?'Hidden':'Not in library'}</span>`:'';
@@ -96,15 +97,13 @@ function poster(g,showMissingLabel=false,hidden=false,overlay='',wide=false){
 function filmMeter(p){
  return p?.duration&&!p.nextUp?`<progress class="film-progress" value="${p.position}" max="${p.duration}" aria-label="Playback progress"></progress>`:'';
 }
-function cinemaCard(g,direct=false){
+function resumeCard(g){
  const p=progressFor(g),caption=p?resumeCaption(g,p):'';
- const play=direct&&p&&library.online?.[g.kind]?` data-play-file="${esc(p.file.id)}"`:'';
+ const play=p&&library.online?.[g.kind]?` data-play-file="${esc(p.file.id)}"`:'';
  const action=play?(p.nextUp?'Play next episode of':'Resume'):'Open';
  const label=[action+' '+g.title,caption,watched(g)&&'watched'].filter(Boolean).join(', ');
- const name=direct?`<span class="resume-copy" aria-hidden="true"><strong${g.title.length>24?' data-long':''}>${esc(g.title)}</strong>
-   <span>${play?'<svg class="icon"><use href="/icons.svg#play"></use></svg>':''}${esc(caption)}</span></span>`
-   :`<span class="film-name" aria-hidden="true">${esc(g.title)}</span>`;
- return `<button class="card film-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,filmMeter(p)+name,direct)}</button>`;
+ const timing=`<span class="resume-copy" aria-hidden="true">${play?'<svg class="icon"><use href="/icons.svg#play"></use></svg>':''}${esc(caption)}</span>`;
+ return `<button class="card resume-tile landscape-tile" data-id="${esc(g.id)}"${play} aria-label="${esc(label)}">${poster(g,false,false,filmMeter(p)+timing,true)}</button>`;
 }
 function recommendationCard(g,art){
  const p=g.missing?null:progressFor(g);
@@ -118,7 +117,7 @@ function recommendationCard(g,art){
 function catalogueCard(g,runtime='',recent=false){
  const year=yearLabel(g,g.art||library.artwork?.[g.id]);
  const label=[g.title,posterInfo(g,year,runtime),watched(g)&&'watched'].filter(Boolean).join(', ');
- return `<button class="card catalogue-tile${recent?' recent-tile landscape-tile':''}" data-id="${esc(g.id)}" aria-label="Open ${esc(label)}">${poster(g,false,false,filmMeter(progressFor(g)),recent)}</button>`;
+ return `<button class="card landscape-tile ${recent?'recent-tile':'catalogue-tile'}" data-id="${esc(g.id)}" aria-label="Open ${esc(label)}">${poster(g,false,false,filmMeter(progressFor(g)),true)}</button>`;
 }
 document.addEventListener('error',e=>{
  const img=e.target,fallback=img.matches?.('.poster .cover')&&img.nextElementSibling;
@@ -192,11 +191,11 @@ function readMovieDurations(list){
  return true;
 }
 function filtered(discoverShelves=false,splitSeasons=false){
- const q=$('#search').value.trim().toLocaleLowerCase(),home=view==='home',mixed=view==='collections';
+ const q=searchKey($('#search').value.trim()),home=view==='home',mixed=view==='collections';
  const col=home||mixed?'':$('#collection').value,status=home?'':$('#status').value;
  const members=mixed?new Set(openCollection()?.members||[]):null;
  const list=groups.filter(g=>(home||(mixed?members.has(g.id):g.kind===view))
-  &&(!q||[g.title,g.year,...(g.directors||[]),...(mixed?[]:g.collections)].join(' ').toLocaleLowerCase().includes(q))
+  &&(!q||searchKey([g.title,g.year,...(g.directors||[]),...(mixed?[]:g.collections)].join(' ')).includes(q))
   &&(!col||g.collections.includes(col))&&(discoverShelves||!status||splitSeasons&&g.kind==='series'||(status==='watched')===watched(g))
   &&(discoverShelves||home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
  return home?continueList(list,progressFor,browse.continueKind,$('#continueSort').value):browse.sortTitles(list,library.artwork);
@@ -214,6 +213,7 @@ const seasonDates=createSeasonLoader((id,tmdbIds,signal)=>post('collections/seas
 const updateShowSeasons=connectSeriesDetailSeasons($('#details'),(tmdbIds,signal)=>post('series/seasons',{tmdbIds},signal),seasonCache);
 const updateRecommendations=connectRecommendations($('#details'),(groupId,signal)=>post('tmdb/recommendations',{groupId},signal),
  recommendationCard,g=>showMissingDetails(g,true),(groupId,tmdbIds,signal)=>post('tmdb/recommendation-logos',{groupId,tmdbIds},signal));
+const cardLogos=connectCardLogos(ids=>post('card-logos',{ids}));
 const daily=$('#dailyCategories'),dailyRows=new Map();
 function dailyCardKey({title,art}){
  if(title.missing)return art;
@@ -223,7 +223,7 @@ function dailyCardKey({title,art}){
 }
 const updateCategories=connectCategories(()=>post('home/categories'),(rows,logos)=>{
  const restore=keepFocus(daily),byId=new Map(groups.map(g=>[g.id,g]));
- recentLogos($('.library'),byId,logos);
+ cardLogos.seed(logos);
  const size=landscapePageSize();
  for(const [id,state] of dailyRows){
   if(rows.some(r=>r.id===id))continue;
@@ -352,7 +352,7 @@ function render(){
  const saved=view==='favorites';
  const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
  browse.enter(saved?'favorites':browseView(view,movieLayout),folderOverview);
- creditObserver?.disconnect();creditData.clear();
+ creditObserver?.disconnect();creditData.clear();cardLogos.reset();
  try{
   const mixed=view==='collections',home=view==='home',movie=view==='movie';
   if(mixed&&openedCollectionId&&!openCollection()){openedCollectionId=null;$('#search').value=collectionOverviewQuery;}
@@ -395,8 +395,8 @@ function render(){
   }
   if(remote?.titles.length){
    if(linked)for(const g of remote.titles){if(g.kind!=='movie')continue;const names=creditData.known(g.art.tmdbId);if(names!==undefined)g.directors=names;}
-   const q=$('#search').value.trim().toLocaleLowerCase();
-   const extra=remote.titles.filter(g=>(showHidden||!hidden.has(hiddenKey(g)))&&(!q||[g.title,g.year,...g.directors].join(' ').toLocaleLowerCase().includes(q))&&(!$('#missingCovers').checked||!g.art.poster));
+   const q=searchKey($('#search').value.trim());
+   const extra=remote.titles.filter(g=>(showHidden||!hidden.has(hiddenKey(g)))&&(!q||searchKey([g.title,g.year,...g.directors].join(' ')).includes(q))&&(!$('#missingCovers').checked||!g.art.poster));
    missingCount=extra.length;shelfLibrary={...library,artwork:{...library.artwork,...remote.artwork}};
    list=browse.sortTitles([...list,...extra],shelfLibrary.artwork);
   }
@@ -480,10 +480,10 @@ function render(){
    showPageHeading(name,reading?count+' · Reading runtimes…':count,record?.name||(folderMode?folder:''));
   }
   const titleCard=g=>{
-   if(home&&cinematic()&&row!=='recent')return cinemaCard(g,row==='watch');
+   if(home&&cinematic()&&row==='watch')return resumeCard(g);
    if(g.missing){
     const show=g.kind==='series',isHidden=showHidden&&hidden.has(hiddenKey(g));
-    return `<button class="card missing-title ${show?'missing-show':'missing-movie'}" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, ${g.seriesId?seasonName(g.season)+', ':show?'TV show, ':''}not in library${isHidden?', hidden in this collection':''}">${poster(g,true,isHidden)}<h3>${esc(g.title)}</h3><p>${esc([show?'TV show':linked?'Movie':'',g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
+    return `<button class="card missing-title ${cinematic()?'catalogue-tile landscape-tile ':''}${show?'missing-show':'missing-movie'}" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, ${g.seriesId?seasonName(g.season)+', ':show?'TV show, ':''}not in library${isHidden?', hidden in this collection':''}">${poster(g,true,isHidden,'',cinematic())}<h3>${esc(g.title)}</h3><p>${esc([show?'TV show':linked?'Movie':'',g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
    }
    const seconds=lengthOrder&&movieSeconds(g,lengthOrder);
    const runtime=lengthOrder?(seconds?Math.ceil(seconds/60)+' min':'Runtime unknown'):'';
@@ -504,6 +504,14 @@ function render(){
   }).join(''):list.map(titleCard).join('');
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
   if(home)renderContinuePages(list);
+  if(cinematic()){
+   const byId=new Map(list.map(g=>[g.id,g]));
+   if(!$('#recentShelf').hidden)for(const group of groups)byId.set(group.id,group);
+   for(const card of document.querySelectorAll('#grid .landscape-tile,#recentShelf:not([hidden]) .recent-tile')){
+    const title=byId.get(card.dataset.id);
+    if(title)cardLogos.show(card.querySelector('.poster'),title);
+   }
+  }
   $('#empty').hidden=saved?!!savedCount:!!list.length;
   $('#empty').textContent=linked&&!includeCollectionMissing?'No library titles match these filters.':remote?(includeTV?'No titles match these filters.':'No movies match these filters.')+(scope==='features'?' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.':'')+(releasedOnly?' Turn off '+(linked?'Hide unreleased titles':'Hide unreleased movies')+' to include upcoming or undated titles.':''):home?continueEmptyMessage():record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
@@ -618,8 +626,39 @@ function openSeasonMenu(trigger,focusFirst=true){
  menu.classList.toggle('opens-up',below<menu.offsetHeight+10&&above>below);
  if(focusFirst)menu.querySelector('[role="menuitem"]').focus({preventScroll:true});
 }
-// Escape and the TV Back button return to the season before leaving the show.
-$('#details').addEventListener('cancel',e=>{if(closeSeasonMenu(true))e.preventDefault();});
+// Owned recommendations share one dialog. Leave the original grid opener intact.
+const detailHistory=[];
+function openTitleCard(card){
+ if(card.closest('#details .related')){
+  detailHistory.push({id:current,selected:card.dataset.id,top:$('#details').scrollTop,
+   options:$('#detailContent .title-options')?.open,seasonChoices});
+ }
+ detail(card.dataset.id);
+}
+function backFromDetails(){
+ if(closeSeasonMenu(true))return true;
+ while(detailHistory.length){
+  const previous=detailHistory.pop();
+  if(!groups.some(g=>g.id===previous.id))continue;
+  detail(previous.id,false,previous);
+  return true;
+ }
+ return false;
+}
+$('#details').addEventListener('cancel',e=>{if(backFromDetails())e.preventDefault();});
+// Consecutive native cancels can be non-cancelable or dismiss both dialogs.
+for(const dialog of [$('#details'),$('#missingMovieDialog')]){
+ dialog.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||!cardMenu.hidden||e.target.matches('input,select,textarea'))return;
+  e.preventDefault();
+  if(!e.repeat&&(dialog.id!=='details'||!backFromDetails()))dialog.close();
+ });
+}
+$('#details').addEventListener('close',()=>{
+ if($('#details').open)return;
+ detailHistory.length=0;
+ if($('#details').contains(cardMenu))closeCardMenu();
+});
 for(const type of ['click','focusin'])document.addEventListener(type,e=>{
  const trigger=activeSeasonMenu();
  if(trigger&&!trigger.parentElement.contains(e.target))closeSeasonMenu(type==='click'&&trigger.parentElement.contains(document.activeElement));
@@ -703,10 +742,8 @@ function addDirectorActions(container,g,names=g.directors){
   else {button.className='director-link';button.title='Go to director';}
   button.onclick=()=>{
    if(menu)closeCardMenu();
-   else {
-    container.closest('dialog').close();
-    if($('#details').open)$('#details').close();
-   }
+   else container.closest('dialog').close();
+   if($('#details').open)$('#details').close();
    navigateTo('movie',{type:'director',name:shelf});
   };
   container.append(button);
@@ -739,7 +776,7 @@ function showMissingDetails(g,loadDirectors,target){
    });
   }
 }
-function detail(id,wholeShow=false){
+function detail(id,wholeShow=false,previous=null){
  const card=seasonCards.get(id);
  const missing=card?.missing?card:filmography.title(id)||collectionFilms.title(id);
  if(missing)return showMissingDetails(missing,collectionFilms.title(id)===missing,missingTarget(missing));
@@ -750,7 +787,8 @@ function detail(id,wholeShow=false){
  if (same && content.querySelector('.version-name input:not([hidden])')) return;
  const active=document.activeElement,restore=keepFocus(content),focusKey=same&&content.contains(active)?active.closest('.season-block')?.dataset.season:null;
  const menuKey=same?activeSeasonMenu()?.closest('.season-block')?.dataset.season:null;
- if(!same||wholeShow||card&&card.id!==detailSeason?.id){seasonChoices=new Map();detailSeason=wholeShow?null:card||null;}
+ if(!dialog.open||content.dataset.viewer!==library.profile.id)detailHistory.length=0;
+ if(!same||wholeShow||card&&card.id!==detailSeason?.id){seasonChoices=previous?.seasonChoices||new Map();detailSeason=wholeShow?null:card||null;}
  const episode=selectAfterPlayback(g.files,library.playback,seasonChoices);
  if(episode&&detailSeason&&episode.season!==detailSeason.season){
   // A collection can show separate season cards. Fall back to the full show
@@ -761,7 +799,7 @@ function detail(id,wholeShow=false){
  if(!files.length&&selection){detail(id,true);return;}
  current=id;const ordered=files.toSorted((a,b)=>(a.season??Infinity)-(b.season??Infinity)||(a.episode??Infinity)-(b.episode??Infinity)||a.path.localeCompare(b.path));
  const seasonQueue=selection?seasonPlayback(g,files,library.playback?.positions):null;
- const firstFile=ordered[0],p=selection?seasonQueue.here:progressFor(g),openOptions=same&&content.querySelector('.title-options')?.open;
+ const firstFile=ordered[0],p=selection?seasonQueue.here:progressFor(g),openOptions=previous?.options||same&&content.querySelector('.title-options')?.open;
  content.dataset.group=id;content.dataset.viewer=library.profile.id;
  const fullSeries=view==='series'&&g.kind==='series'&&!selection;
  const seasonNote=fullSeries?'<p class="muted season-lookup-note" role="status" hidden></p>':'';
@@ -774,7 +812,7 @@ function detail(id,wholeShow=false){
  content.dataset.kind=g.kind;
  const cinemaDetails=cinematic()&&!selection;
  if(cinemaDetails)decorateDetails(content,g,library,p,watched(g));
- updateRecommendations(content,cinemaDetails?g:null,library,groups);
+ updateRecommendations(content,cinemaDetails?g:null,library,groups,previous);
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
  if(episode&&cinematic()&&seasonChoices.get('selected')!=='all')dialog.scrollTop=0;
@@ -831,13 +869,16 @@ document.addEventListener('click',async e=>{
   const play=e.target.closest('.play,[data-play-file]');
   if(play){await playFile(play);return;}
   const card=e.target.closest('.card');
-  if(card)detail(card.dataset.id);
+  if(card)openTitleCard(card);
   const nav=e.target.closest('[data-view]');
   if(nav){
    if(cinematic()&&nav.dataset.view==='movie')movieLayout='movies';
    navigateTo(nav.dataset.view);
   }
-  if(e.target.closest('.close'))e.target.closest('dialog').close();
+  if(e.target.closest('.close')){
+   const dialog=e.target.closest('dialog');
+   if(dialog.id!=='details'||!backFromDetails())dialog.close();
+  }
   const ep=e.target.closest('.episode-watched');
   if(ep){
    const group=current;
@@ -1151,10 +1192,12 @@ cardMenu.setAttribute('aria-label','Title actions');document.body.append(cardMen
 let menuGroup=null,menuCard=null,menuMissing=null,menuRemote=null,menuSeason=null;
 function closeCardMenu(restore=false){
  cardMenu.hidden=true;
+ if(cardMenu.parentElement!==document.body)document.body.append(cardMenu);
  if(restore&&(menuCard?.isConnected||menuMissing&&sameShelf(menuMissing)))(menuCard.isConnected?menuCard:$('#grid .card[data-id="'+CSS.escape(menuGroup)+'"]'))?.focus({preventScroll:true});
 }
 function openCardMenu(card,x,y){
- if(card.closest('dialog'))return;
+ const dialog=card.closest('dialog');
+ if(dialog&&(!card.closest('#details .related')||card.matches('.missing-title')))return;
  const g=seasonCards.get(card.dataset.id)||groups.find(g=>g.id===card.dataset.id)||collectionFilms.title(card.dataset.id)||filmography.title(card.dataset.id);
  menuSeason=g?.seriesId?g:null;
  menuMissing=missingTarget(g);menuRemote=g?.missing?g:null;
@@ -1165,6 +1208,8 @@ function openCardMenu(card,x,y){
  else if(menuSeason)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)} · ${esc(seasonName(g.season))}</div><button role="menuitem" data-action="watched">Mark season watched</button><button role="menuitem" data-action="unwatched">Mark season unwatched</button><button role="menuitem" data-action="details">Open season</button>`;
  else cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}</div><button role="menuitem" data-action="watched">Mark ${scope} watched</button><button role="menuitem" data-action="unwatched">Mark ${scope} unwatched</button><div class="menu-divider"></div>${g.kind==='movie'?'<button role="menuitem" data-action="move">Move to folder</button>':''}<button role="menuitem" data-action="collection">Add to collection</button><button role="menuitem" data-action="cover">Fix cover match</button>${progressFor(g)&&!progressFor(g).nextUp?`<button role="menuitem" data-action="reset-progress">${g.kind==='series'?'Reset position: '+esc(progressLabel(progressFor(g))):'Reset playback position'}</button>`:''}<button role="menuitem" data-action="details">Open details</button>`;
  addDirectorActions(cardMenu,g);
+ // A modal makes the rest of the page inert, including menus in the body.
+ (dialog||document.body).append(cardMenu);
  cardMenu.hidden=false;
  cardMenu.style.left=Math.max(8,Math.min(x,innerWidth-cardMenu.offsetWidth-8))+'px';
  cardMenu.style.top=Math.max(8,Math.min(y,innerHeight-cardMenu.offsetHeight-8))+'px';
@@ -1204,13 +1249,13 @@ cardMenu.addEventListener('click',async e=>{
  const g=groups.find(g=>g.id===menuGroup);if(!g)return;
  try{
   if(action==='reset-progress'){await resetProgress(g);return;}
-  if(action==='details'){detail(g.id);return;}
+  if(action==='details'){openTitleCard(menuCard);return;}
   if(action==='move'){await openMovieMove(g);return;}
   if(action==='collection'){collectionEditor.open({mode:'choose',titleId:g.id});return;}
-  if(action==='cover'){detail(g.id);$('#fixMatch').click();return;}
+  if(action==='cover'){openTitleCard(menuCard);$('#fixMatch').click();return;}
   await post('state',{id:g.id,watched:action==='watched'});
   await load();
-  if($('#details').open&&current===g.id)detail(g.id);
+  if($('#details').open)detail(current);
   toast(`${g.kind==='series'?'Entire series':'Movie'} marked ${action}`);
  }catch(err){toast(err.message);}
 });
@@ -1311,7 +1356,7 @@ async function resetFileProgress(g,id){
  const response=await post('progress/reset',{id});
  if(profile!==library.profile.id)return;
  library.playback=response.playback;render();
- if($('#details').open&&current===g.id)detail(g.id);
+ if($('#details').open)detail(current);
  toast('Playback position reset for '+library.profile.name+'.');
 }
 document.addEventListener('click',async e=>{if(e.target.closest('#resetProgress')){const button=e.target.closest('#resetProgress');button.disabled=true;try{await resetProgress(groups.find(g=>g.id===current));}catch(err){toast(err.message);}finally{button.disabled=false;}}});
@@ -1487,7 +1532,7 @@ $('#moveForm').onsubmit=async e=>{
  e.preventDefault();const button=$('#moveConfirm');button.disabled=true;
  const g=movingGroup,folder=$('#moveFolder').value.trim().replaceAll('\\','/');
  try{const plan=await prepareDirectorMove(g,folder,()=>$('#moveDialog').open&&movingGroup===g);if(!plan||!$('#moveDialog').open)return;
-  const moved=await post('movies/move',{id:g.id,folder,directors:plan.directors});$('#moveDialog').close();await load();if($('#details').open)detail(g.id);
+  const moved=await post('movies/move',{id:g.id,folder,directors:plan.directors});$('#moveDialog').close();await load();if($('#details').open)detail(current);
   toast(['Movie moved.',moved.warning||plan.warning||(plan.also?.length?'Also listed under '+plan.also.join(', ')+'.':'')].filter(Boolean).join(' '));}
  catch(e){$('#moveMessage').textContent=e.message;}finally{button.disabled=false;}
 };

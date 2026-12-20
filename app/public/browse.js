@@ -56,7 +56,7 @@ function connectPreview(){
  function schedule(tile,focused){
   if(active&&active.tile===tile)return;
   hide();
-  if(!cinematic()||!enabled.checked||!tile?.matches(':is(.catalogue-tile,.missing-title):not(.landscape-tile)')||innerWidth<=680)return;
+  if(!cinematic()||!enabled.checked||!tile?.matches('.catalogue-tile')||innerWidth<=680)return;
   timer=setTimeout(()=>reveal(tile),focused?600:450);
  }
  enabled.onchange=()=>{hide();try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}};

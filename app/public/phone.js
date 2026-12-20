@@ -25,7 +25,7 @@ $('reconnect').onclick=()=>location.reload();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
-const browse=phoneBrowse({openGroup,change,loadCategories:()=>api('/api/home/categories')});
+const browse=phoneBrowse({openGroup,change,loadCategories:()=>api('/api/home/categories'),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
 const episodes=episodeList({play,change,api,handleError});
 const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle});
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recommendations} from '../app/recommendations.mjs';
-import {recommendationLogos} from '../app/title-logos.mjs';
+import {titleLogos} from '../app/title-logos.mjs';
 
 const film={groupId:'one',kind:'movie',title:'The Raid Redemption',year:'2011'};
 const sequel={groupId:'two',kind:'movie',title:'Second film',year:'2014'};
@@ -20,7 +20,7 @@ test('initial recommendations include cached logos, distinguish missing artwork 
 
 test('recommendation logos share the Home cache and only look up the requested recommendations',async()=>{
  const {art,db,calls}=setup(route=>({id:Number(route.split('/')[1]),logos:[{file_path:'/title.png',iso_639_1:'en'}]}));
- const read=recommendationLogos(art,k=>db.get(k),(k,v)=>db.set(k,v));
+ const read=titleLogos(art,k=>db.get(k),(k,v)=>db.set(k,v)).recommendations;
  const results=[{tmdbId:1},{tmdbId:2},{tmdbId:3}];
  db.set('home.1',{saved:Date.now(),logo:'https://image.tmdb.org/t/p/w500/home.png'});
  const [first,second]=await Promise.all([read(film,results,[1,2,2,99]),read(film,results,[2])]);
@@ -32,12 +32,25 @@ test('recommendation logos share the Home cache and only look up the requested r
  assert.equal(calls[1][0],'tv/1/images');
 });
 
+test('visible cards share cached movie and TV logos and only verified shelves allow missing IDs',async()=>{
+ const {art,db,calls}=setup(route=>({id:Number(route.split('/')[1]),logos:[{file_path:'/'+route.split('/')[0]+'.png',iso_639_1:'en'}]}));
+ const logos=titleLogos(art,k=>db.get(k),(k,v)=>db.set(k,v));
+ const movie='https://image.tmdb.org/t/p/w500/movie.png',tv='https://image.tmdb.org/t/p/w500/tv.png';
+ db.set('home.1',{saved:Date.now(),logo:'library.png'});
+ logos.rememberShelf({movies:[{tmdbId:12}],shows:[{tmdbId:12}]});
+ const shelf=['tmdb-missing:12','tmdb-missing:tv:12','tmdb-missing:13'];
+ assert.deepEqual(await logos.cards(['one','show','show','unknown',...shelf]),{one:'library.png',show:tv});
+ assert.deepEqual(await logos.cards(shelf,true),{'tmdb-missing:12':movie,'tmdb-missing:tv:12':tv});
+ assert.deepEqual(await logos.recommendations(show,[{tmdbId:12}],[12]),{12:tv});
+ assert.deepEqual(calls.map(([route])=>route),['tv/1/images','movie/12/images','tv/12/images']);
+});
+
 test('unavailable logos do not block the remaining titles or cause repeated requests',async()=>{
  const {art,db,calls}=setup(route=>{
   if(route==='movie/2/images')throw Error('offline');
   return {id:1,logos:[]};
  });
- const read=recommendationLogos(art,k=>db.get(k),(k,v)=>db.set(k,v));
+ const read=titleLogos(art,k=>db.get(k),(k,v)=>db.set(k,v)).recommendations;
  const results=[{tmdbId:1},{tmdbId:2}];
  assert.deepEqual(await read(film,results,[1,2]),{1:null,2:null});
  assert.deepEqual(await read(film,results,[1,2]),{1:null,2:null});

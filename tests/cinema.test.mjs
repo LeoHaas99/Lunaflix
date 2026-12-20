@@ -95,6 +95,11 @@ test('The preview stays on the right and the poster only moves inward at the las
  }
  assert.equal(previewShift({width:210,right:215},{width:100,right:105},10),null);
 });
+test('Home finds titles and directors regardless of accents while retaining display names',()=>{
+ const film={...movie,title:'Nausicaä',directors:['Agne\u0300s Varda']};
+ for(const query of ['NAUSICAA','Nausicaä','agnes','Agnès'])assert.deepEqual(homeTitles([film],query),[film]);
+ assert.equal(film.title,'Nausicaä');
+});
 test('Home searches across all sections by director, year and title',()=>{
  assert.deepEqual(homeTitles(titles,' DIRECTOR '),[movie]);
  assert.deepEqual(homeTitles(titles,'2008'),[movie]);

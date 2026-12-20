@@ -75,13 +75,63 @@ export function addMovieLogo(frame,{title,art}){
  }
 }
 
-// Home can finish indexing after Recently Added was drawn. Fill in logos
-// without replacing any card, open preview, or focused button.
-export function recentLogos(root,byId,logos){
- for(const card of root.querySelectorAll('.recent-tile')){
-  const title=byId.get(card.dataset.id);
-  if(title)addMovieLogo(card.querySelector('.poster,.frame'),{title,art:{logo:logos[title.id]}});
+// Cards get a readable title immediately. Fetch missing wordmarks one visible
+// batch at a time, sharing a single lookup across all seasons of a show.
+export function connectCardLogos(load){
+ const cache=new Map(),frames=new Map(),visible=new Set();
+ let busy=false;
+ const observer=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+   if(isIntersecting&&frames.has(target))visible.add(target);
+   else visible.delete(target);
+  }
+  pump();
+ },{rootMargin:'180px'});
+ function fill(requested){
+  for(const [frame,{id,title}] of frames){
+   if(!cache.has(id)&&!requested?.has(id))continue;
+   observer.unobserve(frame);
+   visible.delete(frame);
+   // Home can finish indexing after the first lookup. Keep the text in
+   // place and let a later seed upgrade the card without rebuilding it.
+   if(!cache.has(id))continue;
+   addMovieLogo(frame,{title,art:{logo:cache.get(id)}});
+   frames.delete(frame);
+  }
  }
+ async function pump(){
+  if(busy)return;
+  const wanted=new Set();
+  for(const frame of visible){
+   if(frame.isConnected&&frames.has(frame))wanted.add(frames.get(frame).id);
+   if(wanted.size===8)break;
+  }
+  if(!wanted.size)return;
+  busy=true;
+  try{
+   const logos=await load([...wanted]);
+   for(const id of wanted)if(logos[id]&&!cache.has(id))cache.set(id,logos[id]);
+   fill(wanted);
+  }catch{
+   // Retry on the next render or when the user scrolls back to the card.
+   for(const frame of visible)if(wanted.has(frames.get(frame)?.id))visible.delete(frame);
+  }finally{busy=false;pump();}
+ }
+ return {
+  reset(){observer.disconnect();frames.clear();visible.clear();},
+  seed(logos){
+   for(const [id,url] of Object.entries(logos))cache.set(id,url);
+   fill();
+  },
+  show(frame,title){
+   const id=title.seriesId||title.id;
+   addMovieLogo(frame,{title,art:{logo:cache.get(id)}});
+   if(!cache.has(id)){
+    frames.set(frame,{id,title});
+    observer.observe(frame);
+   }
+  }
+ };
 }
 
 // Refresh only on Home. A sleeping client checks the PC's day again on return.

@@ -1,10 +1,10 @@
 import {continueFor,continueList} from './continue.js';
+import {searchKey as fold} from './search.js';
 import {sortCatalogue,sortCollections,sortDirectors,yearLabel} from './release-dates.js';
 
 export const titleSorts={title:'Title A–Z',newest:'Newest first',oldest:'Oldest first',lastAdded:'Last added',firstAdded:'First added',shortest:'Shortest first',longest:'Longest first',random:'Random'};
 export const resumeSorts={recent:'Last watched',remaining:'Fewest minutes left',oldest:'Least recently watched',title:'Title A–Z'};
 export const shelfSorts={name:'Name A–Z',nameDesc:'Name Z–A',mostTitles:'Most titles',fewestTitles:'Fewest titles',random:'Random'};
-const fold=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase();
 const byName=(a,b)=>a.name.localeCompare(b.name);
 const directoryKind=kind=>kind==='director'||kind==='collection';
 const byEpisode=(a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||

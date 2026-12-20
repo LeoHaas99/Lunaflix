@@ -2,7 +2,7 @@ import {glyph} from './avatar-presets.js';
 import {continueFor} from './continue.js';
 import {movieRuntime} from './phone-movies.js';
 import {filmSearchURL} from './director-filmography.js';
-import {connectCategories,categoryTitles,addMovieLogo,recentLogos} from './home-categories.js';
+import {connectCategories,categoryTitles,addMovieLogo,connectCardLogos} from './home-categories.js';
 import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,titleSorts,shelfSorts,resumeSorts} from './phone-library.js';
 
 const $=id=>document.getElementById(id);
@@ -36,7 +36,8 @@ function chip(icon){
  return badge;
 }
 
-export function phoneBrowse({openGroup,change,loadCategories}){
+export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
+ const cardLogos=connectCardLogos(loadLogos);
  const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
  const fields=form.elements,order=$('order'),section=$('section');
  const kindOptions=Array.from(fields.kind.options);
@@ -57,7 +58,7 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   const cover=el('span','cover');
   cover.append(el('span','fallback',group.title));
   if(group.poster)cover.append(image(group.poster));
-  if(seen)cover.append(chip('check'));
+  if(seen)cover.append(chip('eye'));
   const entry=continueFor(group,history.positions);
   if(entry?.inProgress&&entry.duration)cover.append(progress(entry));
   card.append(cover);
@@ -91,11 +92,17 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   const card=el('article','resume-card'),play=el('button','resume-play'),art=el('span','frame');
   const src=group.backdrop||group.poster;
   if(src)art.append(image(src));
-  art.append(chip('play'));
+  play.classList.add('landscape-tile');
+  cardLogos.show(art,group);
   if(!nextUp&&duration>0)art.append(progress(entry));
   const code=file.episode!=null?(file.season==null?'':'S'+file.season+' ')+'E'+file.episode:'';
   const left=nextUp?'Up next':duration>position?Math.ceil((duration-position)/60)+' min left':Math.floor(position/60)+' min in';
-  play.append(art,el('strong','',group.title),el('small','',[code,left].filter(Boolean).join(' · ')));
+  const caption=[code,left].filter(Boolean).join(' · ');
+  play.setAttribute('aria-label',group.title+', '+caption);
+  const time=el('small','',caption);
+  time.prepend(glyph('play'));
+  art.append(time);
+  play.append(art);
   play.onclick=()=>openGroup(group.files,file);
   const info=el('button','resume-info');
   info.append(glyph('info'));
@@ -171,20 +178,18 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   missing.showModal();
   missing.scrollTop=0;
  }
- function landscapeCard(movie,recent=false){
+ function landscapeCard(movie,libraryCard=false){
   const {title,art}=movie,seen=!title.missing&&isWatched(title,history);
   const card=el('button','card landscape-tile'+(title.missing?' missing-title':''));
-  if(recent){
-   card.classList.add('recent-tile');
-   card.dataset.id=title.id;
-  }
+  if(libraryCard)card.dataset.id=title.id;
   card.setAttribute('aria-label',[title.title,title.year,seen&&'Watched',title.missing&&'Not in library'].filter(Boolean).join(', '));
   const frame=el('span','frame'),src=title.backdrop||art.backdrop||title.poster||art.poster;
   if(src)frame.append(image(src));
-  addMovieLogo(frame,movie);
+  if(libraryCard)cardLogos.show(frame,title);
+  else addMovieLogo(frame,movie);
   if(title.missing)frame.append(el('span','availability','Not in library'));
   else{
-   if(seen)frame.append(chip('check'));
+   if(seen)frame.append(chip('eye'));
    const entry=continueFor(title,history.positions);
    if(entry?.inProgress&&entry.duration)frame.append(progress(entry));
   }
@@ -192,11 +197,14 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   card.onclick=()=>title.missing?missingDetails(movie):openGroup(title.files);
   return card;
  }
- let libraryLogos={};
- const recentCard=title=>landscapeCard({title,art:{logo:libraryLogos[title.id]}},true);
+ const titleCard=title=>landscapeCard({title,art:{}},true);
+ const recentCard=title=>{
+  const card=titleCard(title);
+  card.classList.add('recent-tile');
+  return card;
+ };
  const updateCategories=connectCategories(loadCategories,(rows,logos)=>{
-  libraryLogos=logos;
-  recentLogos($('library'),library.byId,logos);
+  cardLogos.seed(logos);
   if(screen.view!=='home')return;
   const offsets=new Map([...daily.querySelectorAll('[data-row]')].map(row=>[row.dataset.row,row.scrollLeft]));
   daily.replaceChildren();
@@ -224,11 +232,11 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   const movies=library.groups.some(g=>g.kind==='movie');
   daily.hidden=!movies;
   updateCategories(movies,library);
-  if(saved.titles.length)rail('favorites',saved.titles,poster);
+  if(saved.titles.length)rail('favorites',saved.titles,titleCard,'wide');
   else rail('favorites',saved.shelves,shelfCard,'panoramas');
-  rail('series',homeList('series').titles,poster);
+  rail('series',homeList('series').titles,titleCard,'wide');
   rail('collection',homeList('collection').shelves,shelfCard,'panoramas');
-  rail('movie',homeList('movie').titles,poster);
+  rail('movie',homeList('movie').titles,titleCard,'wide');
   rail('director',homeList('director').shelves,shelfCard,'panoramas');
   if(!library.groups.length)$('rails').append(el('p','empty','Your library is empty. Add movies or TV shows on the PC to see them here.'));
   for(const row of $('rails').querySelectorAll('[data-row]'))row.scrollLeft=offsets.get(row.dataset.row)||0;
@@ -252,6 +260,7 @@ export function phoneBrowse({openGroup,change,loadCategories}){
   $('results').append(el('h3','',label),cards);
  }
  function draw(keep=false){
+  cardLogos.reset();
   const {view,filters,shelf}=screen;
   if(view==='home')return home();
   updateCategories(view==='recent',library);
@@ -275,12 +284,12 @@ export function phoneBrowse({openGroup,change,loadCategories}){
    $('reset').hidden=none||!!shelf&&!shelf.count;
   }
   if(view==='favorites'){
-   for(const kind of ['movie','series'])category(names[kind],titles.filter(g=>g.kind===kind),poster,'posters');
+   for(const kind of ['movie','series'])category(names[kind],titles.filter(g=>g.kind===kind),titleCard,'posters');
    for(const kind of ['director','collection'])category(names[kind],shelves.filter(g=>g.type===kind),shelfCard,'banners');
   }
   if(view==='search')category('Directors & collections',shelves,shelfCard,'scroll-row panoramas');
   items=view==='favorites'?[]:directory(view)?shelves:titles;
-  screen.make=directory(view)?shelfCard:view==='continue'?resumeCard:view==='recent'?recentCard:view==='search'?searchResult:poster;
+  screen.make=directory(view)?shelfCard:view==='continue'?resumeCard:view==='recent'?recentCard:view==='search'?searchResult:titleCard;
   grid.className=directory(view)?'banners':view==='continue'?'resumes':view==='recent'?'recent-grid':view==='search'?'matches':'posters';
   const limit=keep?Math.max(grid.childElementCount,screen.limit||0):0;
   grid.replaceChildren();
