@@ -54,7 +54,7 @@ export class ProfilePlayback {
   try{
    const config=this.settings();
    const overlay=config.playerOverlay===false?null:{title:playbackTitle(item),appearance,tvText};
-   const playerWindow=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay,item.kind);
+   const playerWindow=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay);
    this.onStart();return {playerWindow,playbackRank};
   }catch(e){
    // Roll back only this launch. Other viewers may have changed their own state meanwhile.

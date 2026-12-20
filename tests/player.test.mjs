@@ -23,18 +23,6 @@ test('overlay titles preserve punctuation across the PowerShell boundary',()=>{
  assert.ok(!playerCommand('mpc-be64.exe','movie.mkv',true).args.some(a=>a.startsWith('-Overlay')));
 });
 
-test('only movies launched from the TV can request the LG refresh, independent of overlay and text size',()=>{
- for(const launcher of ['tv','desktop',null]){
-  for(const kind of ['movie','series',undefined]){
-   for(const overlay of [null,{title:'Film',tvText:'extra'}]){
-    const {args}=playerCommand('mpc-be64.exe','file.mkv',true,15,launcher,overlay,kind);
-    assert.equal(args.includes('-Movie'),launcher==='tv'&&kind==='movie');
-    assert.equal(args.includes('-OverlayTitle'),!!overlay);
-   }
-  }
- }
-});
-
 test('LG streaming belongs to the launching window and is cleared when reused',{skip:process.platform!=='win32'},()=>{
  const script=String.raw`
   $ErrorActionPreference='Stop'

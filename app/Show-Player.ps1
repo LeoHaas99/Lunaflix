@@ -1,5 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,
-      [switch]$Movie,[ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle,
+      [ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle,
       [ValidatePattern('^([0-9a-fA-F]{6}-){3}(desktop|large|extra)$')][string]$OverlayStyle)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -71,7 +71,7 @@ try{
  elseif($OriginRole){$origin=[ReelroomAppWindow]::Marked($OriginRole)}
  if($origin -eq [IntPtr]::Zero -and $ours.Count -eq 1){$origin=$ours[0]}
  if($origin -ne [IntPtr]::Zero){$originId=[ReelroomAppWindow]::WindowOwner($origin)}
- $lgStream=$Movie -and $OriginRole -eq 'tv' -and [ReelroomAppWindow]::IsLgStream($origin)
+ $lgStream=$OriginRole -eq 'tv' -and [ReelroomAppWindow]::IsLgStream($origin)
 }catch{$origin=[IntPtr]::Zero;$originId=0}
 $arguments = '"' + $Media + '" /play'
 # MPC-BE 1.9.1 applies the explicit seek only when rtStart > 0. One millisecond

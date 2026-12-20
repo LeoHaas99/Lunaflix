@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Profiles} from '../app/profiles.mjs';
 import {ProfilePlayback} from '../app/profile-playback.mjs';
+import {playerCommand} from '../app/player.mjs';
 import {continueFor} from '../app/public/continue.js';
 import {PlaybackProgress} from '../app/progress.mjs';
 import fs from 'node:fs/promises';
@@ -72,7 +73,26 @@ test('opting out of the overlay keeps native fullscreen playback and resume',asy
  x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay:false});
  x.service.launch=async(...args)=>args;
  const {playerWindow}=await x.service.start(x.first,items[0],{launcher:'tv'});
- assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null,'movie']);
+ assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null]);
+});
+test('TV episodes and movies share the same Moonlight launch path with either set of controls',async()=>{
+ for(const playerOverlay of [true,false]){
+  const x=fixture();
+  x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay});
+  x.service.launch=async(...args)=>playerCommand(...args);
+  for(const launcher of ['tv','desktop']){
+   const commands=[];
+   for(const item of items.slice(0,2)){
+    const {playerWindow:{args}}=await x.service.start(x.first,item,{launcher});
+    assert.equal(args[args.indexOf('-OriginRole')+1],launcher);
+    assert.equal(args[args.indexOf('-Media')+1],item.path);
+    assert.equal(args.includes('-OverlayTitle'),playerOverlay);
+    commands.push(args.filter(a=>a.startsWith('-')));
+    await x.close();
+   }
+   assert.deepEqual(commands[1],commands[0]);
+  }
+ }
 });
 test('reset only the chosen viewer; reset native history only when its saved value belongs to that viewer',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',1200);await x.close();
