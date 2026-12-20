@@ -4,8 +4,8 @@ import {ownedFirst} from './recommendations.mjs';
 import {titleLogo} from './title-logos.mjs';
 
 const day=86400000;
-// Pick one per column. Different cycle lengths keep the same five rows from
-// reappearing as a set. The same rules apply to Discover and the local index.
+// Pick one row per pool. Different pool lengths vary the mix from day to day.
+// Each pool needs at least five themes for the three reserved days and two manual rotations.
 const themes=[
  [
   ['Martial Arts Mayhem',{keyword:779}],
@@ -25,6 +25,53 @@ const themes=[
   ['History on Screen',{genres:[36]}],
   ['Romantic Comedies',{genres:[10749,35]}],
   ['Movies About War',{genres:[10752]}],
+ ],
+ [
+  ['Behind Bars',{keyword:378}],
+  ['New York Stories',{keyword:242}],
+  ['Road Trips',{keyword:7312}],
+  ['London on Screen',{keyword:212}],
+  ['Island Stories',{keyword:2041}],
+  ['Paris on Screen',{keyword:90}],
+  ['Los Angeles on Screen',{keyword:12670}],
+ ],
+ [
+  ['Robots on Screen',{keyword:14544}],
+  ['Vampire Movies',{keyword:3133}],
+  ['Here Be Dragons',{keyword:12554}],
+  ['Zombie Movies',{keyword:12377}],
+  ['Haunted Houses',{keyword:3358}],
+  ['A Touch of Magic',{keyword:2343}],
+  ['Artificial Intelligence',{keyword:310}],
+  ['Tales of Pirates',{keyword:12988}],
+ ],
+ [
+  ['High School Days',{keyword:6270}],
+  ['Dark Comedies',{keyword:10123}],
+  ['Sports Movies',{keyword:6075}],
+  ['In the Courtroom',{keyword:33519}],
+  ['Coming of Age',{keyword:10683}],
+  ['Family Ties',{keyword:10235}],
+  ['Psychological Thrillers',{keyword:12565}],
+ ],
+ [
+  ['Animated Adventures',{genres:[16,12]}],
+  ['Horror Comedies',{genres:[27,35]}],
+  ['Romantic Dramas',{genres:[10749,18]}],
+  ['Crime Comedies',{genres:[80,35]}],
+  ['Sci-Fi Horror',{genres:[878,27]}],
+  ['Historical Adventures',{genres:[36,12]}],
+  ['Sci-Fi Action',{genres:[878,28]}],
+  ['Music Movies',{genres:[10402]}],
+  ['Family Comedies',{genres:[10751,35]}],
+ ],
+ [
+  ['Vigilantes',{keyword:7002}],
+  ['Treasure Hunts',{keyword:6956}],
+  ['A Race Against Time',{keyword:4776}],
+  ['Sword Fights',{keyword:9725}],
+  ['Kidnapping',{keyword:1930}],
+  ['Rescue Missions',{keyword:11107}],
  ],
  [
   ['90s Action Classics',{genres:[28],decade:1990}],

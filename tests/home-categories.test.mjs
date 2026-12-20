@@ -63,11 +63,17 @@ test('a blocked contrast request retries the ordinary logo before falling back t
  assert.ok(!labels[1].removed);
 });
 
-test('the five themes are stable within a day and all change the next day',()=>{
- const today=dailyThemes(day),next=dailyThemes('2026-12-21');
- assert.equal(new Set(today.map(r=>r.id)).size,5);
- assert.deepEqual(dailyThemes(day),today);
- assert.ok(next.every(t=>!today.some(r=>r.id===t.id)));
+test('ten distinct themes stay stable within a day and all change the next day',()=>{
+ let previous=new Set();
+ for(let i=0;i<14;i++){
+  const date=new Date(Date.parse(day)+i*86400000).toISOString().slice(0,10);
+  const today=dailyThemes(date),ids=new Set(today.map(r=>r.id));
+  assert.equal(today.length,10);
+  assert.equal(ids.size,10);
+  assert.deepEqual(dailyThemes(date),today);
+  assert.ok(today.every(t=>!previous.has(t.id)));
+  previous=ids;
+ }
 });
 
 test('local movies must match every part of a theme, including duration and decade boundaries',()=>{
@@ -116,8 +122,8 @@ test('one background pass combines Discover, full-library matches and logos with
  assert.deepEqual(logos,{one:'https://image.tmdb.org/t/p/w500/logo.png',two:'https://image.tmdb.org/t/p/w500/logo.png'});
  assert.equal(loading,false);
  assert.equal(refreshIn,4000);
- assert.equal(rows.length,5);
- assert.equal(calls.filter(c=>c.route==='discover/movie').length,5);
+ assert.equal(rows.length,10);
+ assert.equal(calls.filter(c=>c.route==='discover/movie').length,10);
  assert.equal(calls.filter(c=>c.route.startsWith('movie/')).length,5);
  assert.ok(calls.some(c=>c.params.with_keywords===10291));
  const row=rows.find(r=>r.id==='organized-crime');
@@ -130,10 +136,10 @@ test('one background pass combines Discover, full-library matches and logos with
  art.metadata.new={tmdbId:4,media:'movie'};
  const restarted=create();
  assert.deepEqual(restarted().rows.find(r=>r.id===row.id).titles.map(t=>t.groupId),['two','new','one',undefined,undefined]);
- assert.equal(calls.length,10);
+ assert.equal(calls.length,15);
 });
 
-test('a manual rotation changes all five rows until local midnight, even after restart',async()=>{
+test('a manual rotation changes all ten rows until local midnight, even after restart',async()=>{
  const {read,create,advance}=setup();
  const ids=rows=>rows.map(r=>r.id);
  read();await setImmediate();
@@ -144,7 +150,7 @@ test('a manual rotation changes all five rows until local midnight, even after r
  const refreshed=read(),rotated=ids(refreshed.rows);
  assert.equal(refreshed.day,day);
  assert.equal(refreshed.refreshIn,4000);
- assert.equal(rotated.length,5);
+ assert.equal(rotated.length,10);
  assert.ok(rotated.every(id=>!original.includes(id)));
  const restarted=create();
  assert.deepEqual(ids(restarted().rows),rotated);
@@ -160,6 +166,7 @@ test('repeat rotations change every row and keep adjacent days out of the mix',(
  let previous=dailyThemes(day);
  for(let rotation=1;rotation<=12;rotation++){
   const rows=dailyThemes(day,rotation);
+  assert.equal(new Set(rows.map(t=>t.id)).size,10);
   assert.ok(rows.every(t=>!reserved.has(t.id)&&!previous.some(p=>p.id===t.id)));
   previous=rows;
  }
@@ -175,13 +182,13 @@ test('midnight switches themes, cached movie tags are reused, and a TMDB outage 
  const next=read();
  assert.equal(next.day,'2026-12-21');
  assert.ok(next.rows.every(r=>original.rows.every(t=>r.id!==t.id)));
- assert.equal(calls.length,15);
+ assert.equal(calls.length,25);
  advance(8*86400000);
  let failures=0;
  art.api=async()=>{failures++;throw Error('offline');};
  read();await setImmediate();
  assert.equal(read().loading,false);
- assert.equal(failures,5);
+ assert.equal(failures,10);
 });
 
 test('a failed refresh keeps saved rows visible and retries once the connection returns',async()=>{
@@ -201,7 +208,7 @@ test('a failed refresh keeps saved rows visible and retries once the connection 
  advance(300000);
  assert.equal(restarted().loading,true);
  await setImmediate();
- assert.ok(calls.length>10);
+ assert.ok(calls.length>15);
 });
 
 test('no TMDB connection or sparse results leave Home usable',async()=>{
