@@ -1,5 +1,5 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
-import {cinematic,decorateFeature,previewInfo,bannerMode} from './cinema.js';
+import {cinematic,decorateFeature,previewInfo,bannerMode,expandedPosition} from './cinema.js';
 import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
@@ -182,14 +182,14 @@ export function connectBrowse(redraw,post,resetPosition){
  $('#activeImports').onclick=()=>$('#showImportJobs').click();
  $('#letterboxdToggle').onclick=e=>{const b=e.currentTarget,links=$('#letterboxdLinks');links.hidden=!links.hidden;b.setAttribute('aria-expanded',String(!links.hidden));};
  $('.rail .brand').onclick=e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;e.preventDefault();$('nav [data-view="home"]').click();};
- const title=$('#previewTitle'),preview=$('#browsePreview');
+ const title=$('#previewTitle'),pane=$('#browsePreview');
  const enabled=$('#previewOnPause'),key='lunaflix.cinema.preview';
  try{enabled.checked=localStorage.getItem(key)!=='off';}catch{}
  enabled.onchange=()=>{
   try{localStorage.setItem(key,enabled.checked?'on':'off');}catch{}
   redraw();
  };
- new ResizeObserver(([entry])=>{preview.classList.toggle('wrapped-title',entry.contentRect.height>1.5*parseFloat(getComputedStyle(title).lineHeight));}).observe(title);
+ new ResizeObserver(([entry])=>{pane.classList.toggle('wrapped-title',entry.contentRect.height>1.5*parseFloat(getComputedStyle(title).lineHeight));}).observe(title);
  return {
   load(profileId,defaults){
    // A scan or playback refresh must preserve temporary filters and unsaved form edits.
@@ -270,24 +270,65 @@ function paintFeature(film,groups,library,progressFor,detail){
 // Keep one selection per section. Background library refreshes reuse that selection.
 const picked=new Map();
 let section='',titles=new Map(),catalogue=null,home=null,currentId='',mode=null;
-let hoverTimer,pendingCard;
-function cancelHover(){
- clearTimeout(hoverTimer);pendingCard=null;
+// A manual popover escapes the scrolling grid and the Home carousel's clip.
+// It stays inside the original button, so the entire preview shares its
+// click, context menu and remote focus. Reuse the live artwork as logos load.
+let preview;
+function closePreview(){
+ if(!preview)return;
+ const {timer,panel,frame}=preview;preview=null;
+ clearTimeout(timer);
+ if(panel)panel.replaceWith(frame);
 }
-function drawPreview(g,animate=false){
+function placePreview(){
+ const {card,panel}=preview;
+ const rect=card.getBoundingClientRect(),viewport=$('#gridViewport').getBoundingClientRect();
+ const bounds={
+  left:Math.max(8,viewport.left),right:Math.min(innerWidth-8,viewport.right),
+  top:Math.max(8,$('#catalogueScroll').getBoundingClientRect().top),bottom:innerHeight-8
+ };
+ if(rect.bottom<=bounds.top||rect.top>=bounds.bottom||rect.right<=bounds.left||rect.left>=bounds.right){
+  closePreview();return;
+ }
+ const tv=document.documentElement.dataset.screen==='tv';
+ const width=Math.max(tv?320:284,rect.width*(tv?1.8:1.5));
+ panel.style.width=Math.min(width,bounds.right-bounds.left,innerHeight-32)+'px';
+ // Credits can finish loading mid-animation. Measure the final, unscaled box.
+ const pos=expandedPosition(rect,{width:panel.offsetWidth,height:panel.offsetHeight},bounds);
+ panel.style.left=pos.left+'px';panel.style.top=pos.top+'px';
+ return {rect,...pos};
+}
+function expand(){
+ const {card,focused}=preview;
+ const group=titles.get(card.dataset.id);
+ if(!group||!card.isConnected||card.closest('[inert],[hidden]')||!card.matches(focused?':focus':':hover')||
+    document.querySelector('dialog[open]')||!$('#cardMenu').hidden)return closePreview();
+ const art=group.art||catalogue.artwork?.[group.id]||{};
+ const panel=document.createElement('div'),frame=card.querySelector('.poster');
+ panel.className='expanded-preview';panel.popover='manual';
+ panel.setAttribute('aria-hidden','true');
+ panel.innerHTML='<span class="preview-copy"><span class="preview-info"></span><span class="preview-story"></span></span>';
+ panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,art));
+ panel.querySelector('.preview-story').textContent=art.overview||'';
+ Object.assign(preview,{panel,frame});
+ frame.replaceWith(panel);panel.prepend(frame);panel.showPopover();
+ const pos=placePreview();
+ if(!pos||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const {rect,left,top}=pos;
+ const start='translate('+(rect.left-left)+'px,'+(rect.top-top)+'px) scale('+rect.width/panel.offsetWidth+')';
+ panel.animate([{transform:start},{transform:'none'}],{duration:220,easing:'cubic-bezier(.2,.8,.2,1)'});
+}
+function highlight(card,focused=false){
+ if(mode!=='expanded'){if(card)select(card.dataset.id);return;}
+ if(preview?.card===card)return;
+ closePreview();
+ if(!card?.matches('.catalogue-tile')||!card.showPopover)return;
+ preview={card,focused,timer:setTimeout(expand,focused?500:380)};
+}
+function drawPreview(g){
  const art=g.art||catalogue.artwork?.[g.id]||{},img=$('#previewImage');
  $('#previewTitle').textContent=g.title;$('#previewTitle').title=g.title;
  $('#previewBlurb').textContent=art.overview||'';
- if(mode==='spotlight'){
-  $('#previewMeta').textContent=previewInfo(g,yearLabel(g,art));
-  featureImage(img,art.backdrop);
-  if(animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-   const copy=$('#browsePreview > div');
-   for(const effect of copy.getAnimations())effect.cancel();
-   copy.animate([{opacity:.35},{opacity:1}],{duration:180,easing:'ease-out'});
-  }
-  return;
- }
  const meta=g.kind==='movie'?(section==='collections'?['Movie',yearLabel(g,art),directorNames(g)]:[yearLabel(g,art),directorNames(g)||'Film']):(g.missing?['TV show',yearLabel(g,art)]:['Series',g.files.length+' episodes']);
  if(g.seriesId){meta.length=0;meta.push(g.season==='other'?'Other episodes':g.season===0?'Specials':'Season '+g.season,yearLabel(g,art));if(!g.missing)meta.push(g.files.length+' episode'+(g.files.length===1?'':'s'));}
  if(g.missing)meta.push('Missing from library');
@@ -295,13 +336,16 @@ function drawPreview(g,animate=false){
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
 }
 export function refreshPreviewDirectors(id){
- if(section!=='collections'||currentId!==id||!titles.get(id)?.missing)return;
+ if(section!=='collections'||!titles.get(id)?.missing)return;
  const group=titles.get(id);
- if(mode)drawPreview(group);
+ if(preview?.panel&&preview.card.dataset.id===id){
+  preview.panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,group.art));
+  placePreview();
+ }
+ if(mode==='classic'&&currentId===id)drawPreview(group);
 }
 function select(id,force=false){
- cancelHover();
- if(!mode)return;
+ if(!mode||mode==='expanded')return;
  const g=titles.get(id);
  if(!g||(!force&&(id===currentId||home?.row==='recent')))return;
  currentId=g.id;picked.set(section,g.id);
@@ -313,20 +357,14 @@ function select(id,force=false){
    $('#grid .card[data-id="'+CSS.escape(id)+'"]')?.classList.add('featured');
   }
  }
- else{
-  drawPreview(g,!force);
-  if(mode==='spotlight'){
-   $('#grid .catalogue-tile[aria-current]')?.removeAttribute('aria-current');
-   $('#grid .catalogue-tile[data-id="'+CSS.escape(g.id)+'"]')?.setAttribute('aria-current','true');
-  }
- }
+ else drawPreview(g);
 }
-export function renderBanners(view,list,{row,resetGrid,groups,library,progressFor,detail}){
- cancelHover();
+export function renderBanners(view,list,{row,groups,library,progressFor,detail}){
+ closePreview();
  section=view==='home'&&row==='search'?'search':view;
  catalogue=library;currentId='';titles=new Map(list.map(g=>[g.id,g]));
  mode=bannerMode(view,row,cinematic(),$('#previewOnPause').checked,list.length>0);
- $('#browsePreview').hidden=mode!=='classic'&&mode!=='spotlight';
+ $('#browsePreview').hidden=mode!=='classic';
  if($('#browsePreview').hidden)featureImage($('#previewImage'),null);
  if(mode==='feature'){
   home={groups,progressFor,detail,row};
@@ -343,19 +381,12 @@ export function renderBanners(view,list,{row,resetGrid,groups,library,progressFo
    if(!list.length&&choices.length)list=choices;
   }
   if(!list.length){paintFeature(groups.find(g=>g.kind==='movie'&&library.artwork?.[g.id]?.backdrop)||groups[0],groups,library,progressFor,detail);return;}
- }else{home=null;if(!mode)return;}
- // A new sort or filter resets the grid. Favorites can also group movies
- // ahead of shows, so take the first rendered card in that case.
- const previous=mode==='spotlight'&&resetGrid?null:picked.get(section);
- const first=mode==='spotlight'?$('#grid .catalogue-tile')?.dataset.id:list[0].id;
- select(titles.has(previous)?previous:first,true);
+ }else{home=null;if(mode!=='classic')return;}
+ const previous=picked.get(section);
+ select(titles.has(previous)?previous:list[0].id,true);
 }
 export function bannerPage(page){
- if(section==='search'&&mode==='spotlight'){
-  if(!page?.querySelector('[aria-current]'))select(page?.querySelector('.catalogue-tile')?.dataset.id);
-  return;
- }
- if(section!=='home'||home.row==='recent')return;
+ if(!home||home.row==='recent')return;
  const ids=page?[...page.querySelectorAll('.card')].map(el=>el.dataset.id):[];
  if(!ids.includes(currentId)&&ids.length&&!home?.extras?.has(currentId))select(ids[0]);
  if(home?.picks){
@@ -370,32 +401,33 @@ export function bannerPage(page){
  if(cinematic()&&currentId)page?.querySelector('.card[data-id="'+CSS.escape(currentId)+'"]')?.classList.add('featured');
 }
 const cardOf=e=>e.target.closest?.('#grid .card:not([disabled])');
-function hover(card){
- if(mode!=='spotlight'){if(card)select(card.dataset.id);return;}
- if(pendingCard===card)return;
- cancelHover();
- if(!card||card.dataset.id===currentId)return;
- pendingCard=card;
- hoverTimer=setTimeout(()=>{
-  if(card.isConnected&&card.matches(':hover')&&!card.closest('[inert]')&&
-   !document.querySelector('dialog[open]')&&$('#cardMenu').hidden)select(card.dataset.id);
-  else cancelHover();
- },300);
-}
-function highlight(e){
+document.addEventListener('focusin',e=>highlight(cardOf(e),true));
+document.addEventListener('focusout',e=>{
+ if(preview?.card===e.target)closePreview();
+});
+document.addEventListener('pointerdown',e=>{
  const card=cardOf(e);
+ if(card!==preview?.card)closePreview();
  if(card)select(card.dataset.id);
- else cancelHover();
-}
-document.addEventListener('focusin',highlight);
-document.addEventListener('pointerdown',highlight);
+});
 let lastX,lastY;
 document.addEventListener('pointermove',e=>{
  if(e.pointerType==='touch'||(e.clientX===lastX&&e.clientY===lastY))return;
  lastX=e.clientX;lastY=e.clientY;delete document.documentElement.dataset.remote;
- hover(cardOf(e));
+ highlight(cardOf(e));
 });
 document.addEventListener('pointerover',e=>{
- if(e.pointerType!=='touch'&&!document.documentElement.dataset.remote)hover(cardOf(e));
+ if(mode!=='expanded'&&e.pointerType!=='touch'&&!document.documentElement.dataset.remote)highlight(cardOf(e));
 });
-window.addEventListener('blur',cancelHover);
+document.addEventListener('pointerout',e=>{
+ const card=preview?.card;
+ if(card&&e.pointerType!=='touch'&&!document.documentElement.dataset.remote&&card.contains(e.target)&&!card.contains(e.relatedTarget))closePreview();
+});
+// TV navigation may scroll a newly focused tile into view during its delay.
+document.addEventListener('scroll',()=>{
+ if(preview?.panel||!preview?.focused)closePreview();
+},true);
+window.addEventListener('resize',closePreview);
+window.addEventListener('blur',closePreview);
+window.addEventListener('contextmenu',closePreview);
+window.addEventListener('keydown',e=>{if(e.key==='Escape')closePreview();});

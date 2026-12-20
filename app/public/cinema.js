@@ -81,12 +81,23 @@ export function previewInfo(group, year) {
   return posterInfo(group, year, '', credits);
 }
 
-// Home's playback banner and Classic's lower preview are independent of Spotlight.
+// The Home feature and Classic pane keep their own selection when previews are off.
 export function bannerMode(view, row, cinema, previews, hasTitles) {
   if (view === 'home' && (!cinema || row !== 'search')) return 'feature';
   if (!hasTitles) return null;
   if (!cinema) return 'classic';
-  return previews ? 'spotlight' : null;
+  return previews ? 'expanded' : null;
+}
+
+// Keep the expanded surface over its tile, including on the last row and
+// at either edge of a shelf. Short windows can borrow space above the grid.
+export function expandedPosition(card, panel, bounds) {
+  const center = (start, size, full, min, max) =>
+    Math.min(max - full, Math.max(min, start + (size - full) / 2));
+  return {
+    left: center(card.left, card.width, panel.width, bounds.left, bounds.right),
+    top: center(card.top, card.height, panel.height, bounds.top, bounds.bottom)
+  };
 }
 
 const recentLimit = 30;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
+import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -82,15 +82,15 @@ test('A preview shows up to two director names and summarizes longer credits wit
  assert.equal(previewInfo({...film,files:undefined,missing:true},2008),'2008 · 3 directors · Missing from library');
  assert.equal(previewInfo(show,2001),'2001 · 1 season · 1 episode');
 });
-test('Spotlight follows the Cinema preview preference on title grids and Home search',()=>{
+test('Expanded cards follow the Cinema preview preference on title grids and Home search',()=>{
  for(const section of ['movie','series','favorites','collections','home']){
   const row=section==='home'?'search':'watch';
-  assert.equal(bannerMode(section,row,true,true,true),'spotlight');
+  assert.equal(bannerMode(section,row,true,true,true),'expanded');
   assert.equal(bannerMode(section,row,true,false,true),null);
   assert.equal(bannerMode(section,row,true,true,false),null);
  }
 });
-test('Spotlight leaves the playback banner and Classic previews intact',()=>{
+test('Expanded cards leave the playback banner and Classic previews intact',()=>{
  for(const enabled of [true,false]){
   for(const row of ['watch','recent']){
    assert.equal(bannerMode('home',row,true,enabled,true),'feature');
@@ -100,6 +100,18 @@ test('Spotlight leaves the playback banner and Classic previews intact',()=>{
   assert.equal(bannerMode('movie','watch',false,enabled,true),'classic');
   assert.equal(bannerMode('collections','watch',false,enabled,false),null);
  }
+});
+test('An expanded card stays centered over its tile until it reaches a grid edge',()=>{
+ const bounds={left:50,top:130,right:1250,bottom:710};
+ const card={left:560,top:350,width:200,height:112},panel={width:300,height:286};
+ assert.deepEqual(expandedPosition(card,panel,bounds),{left:510,top:263});
+ assert.deepEqual(expandedPosition({...card,left:50,top:130},panel,bounds),{left:50,top:130});
+ assert.deepEqual(expandedPosition({...card,left:1050,top:598},panel,bounds),{left:950,top:424});
+});
+test('A short window can fit the preview above the bottom of the grid',()=>{
+ const card={left:40,top:200,width:190,height:107};
+ const bounds={left:40,top:168,right:880,bottom:390};
+ assert.deepEqual(expandedPosition(card,{width:284,height:278},bounds),{left:40,top:112});
 });
 test('Home finds titles and directors regardless of accents while retaining display names',()=>{
  const film={...movie,title:'Nausicaä',directors:['Agne\u0300s Varda']};
