@@ -20,6 +20,7 @@ import {recommendations} from './recommendations.mjs';
 import {homeCategories} from './home-categories.mjs';
 import {titleLogos} from './title-logos.mjs';
 import {Downloads} from './downloads.mjs';
+import {Inbox} from './inbox.mjs';
 import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
 const downloads=new Downloads(process.env.REELROOM_DATA?process.env.REELROOM_DOWNLOADS:null);
@@ -105,6 +106,8 @@ setInterval(()=>{if(profiles.data.sessions.length||profiles.data.legacyBaseline)
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;
 const writingFiles = new Set();
 const importJobs = new ImportJobs(transferFile, scan);
+const inbox=new Inbox({downloads,settings:()=>settings,get,put,
+ quietMs:process.env.REELROOM_DATA&&downloads.override?Number(process.env.REELROOM_DOWNLOAD_QUIET_MS||60000):60000});
 let scanWork, scanAgain = false;
 function scan() {
  scanAgain = true;
@@ -147,12 +150,13 @@ async function transferFile(file, onProgress) {
   const previous=downloads.completed.get(file.sourceId);
   const alreadyCopied=previous?.action===file.action && previous.target.toLowerCase()===file.target.toLowerCase() && fs.existsSync(previous.target);
   const result=alreadyCopied?previous:await copyImportFile(file,onProgress);
+  downloads.completed.set(file.sourceId,result);
+  if(!alreadyCopied)inbox.imported(file.sourceId);
   if(!alreadyCopied&&file.kind==='movie'&&isVideo(result.target))await formats.inspect(result.target,file.source.path).catch(console.error);
   if(file.directorLinks){
    try{directorReview.saveImport(file.directorLinks.groupId,file.directorLinks.record);}
    catch(e){result.warning=[result.warning,'Film imported. Director links were not saved. '+e.message].filter(Boolean).join(' ');}
   }
-  downloads.completed.set(file.sourceId,result);
   if(file.replacedId && file.replacedId!==mediaId(result.target))profiles.move(file.replacedId,mediaId(result.target),result.target);
   return result;
  } finally {keys.forEach(key=>writingFiles.delete(key));}
@@ -207,7 +211,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='GET' && url.pathname==='/api/session') return json(res,200,{token});
   if(req.method==='GET' && url.pathname==='/api/backups')return json(res,200,backups.status());
-  if(req.method==='GET' && url.pathname==='/api/import/jobs')return json(res,200,{jobs:importJobs.list()});
+  if(req.method==='GET' && url.pathname==='/api/import/jobs')return json(res,200,{jobs:importJobs.list(),inbox:inbox.status()});
   if(req.method==='PUT' && url.pathname==='/api/import/file') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token)return json(res,403,{error:'Invalid session'});
    if(importJobs.busy || downloads.busy)return json(res,409,{error:'A transfer is running. Try again shortly.'});
@@ -385,7 +389,8 @@ const server=http.createServer(async(req,res)=>{
     }finally{downloads.busy=false;}
    }
    if(url.pathname==='/api/import/downloads'){
-    const result=await downloads.scan(items);
+    if(!arg.listOnly)void inbox.check();
+    const result=inbox.list(items);
     result.files=result.files.filter(f=>!importJobs.reserved(downloads.entries.get(f.sourceId).path));
     return json(res,200,result);
    }
@@ -606,7 +611,7 @@ const server=http.createServer(async(req,res)=>{
 });
 // Local movie copies can take longer than Node's default five-minute request limit.
 server.requestTimeout=0;
-server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
+server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!process.env.REELROOM_DATA||downloads.override)inbox.start();if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
  preview,readHomeCategories,readCardLogos:logos.cards,

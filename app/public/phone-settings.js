@@ -11,7 +11,7 @@ export function setupInstall(win,button,help){
  function installed(){
   prompt=null;
   button.hidden=true;
-  help.textContent='Lunaflix is installed. Connect to home Wi-Fi and keep your PC awake to watch.';
+  help.textContent='Lunaflix is installed. Use home Wi-Fi to stream or download. Watch saved titles from Downloads anywhere.';
  }
  if(standalone.matches||navigator.standalone)return installed();
  win.addEventListener('appinstalled',installed);
@@ -61,7 +61,7 @@ export function phoneSettings(){
  }
  const quality=$('quality'),playerQuality=$('play-quality');
  for(const option of quality.options)playerQuality.append(option.cloneNode(true));
- let viewer,key,values;
+ let viewer,key,values={...defaults};
  const value=button=>button.dataset.theme||button.value;
 
  function apply(){

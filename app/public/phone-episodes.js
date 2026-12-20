@@ -84,7 +84,7 @@ function episodeRow(file,play,conversion,change){
  }};
 }
 
-export function episodeList({play,change,api,handleError}){
+export function episodeList({play,change,api,handleError,downloads}){
  const list=$('files'),season=$('season'),primary=$('play-show');
  const mark=$('mark-season');
  let rows=[],history,files,conversion,summary,observer;
@@ -170,6 +170,7 @@ export function episodeList({play,change,api,handleError}){
  return {
   clear,update,
   banner(all){
+   downloads?.title(all);
    const {seriesYear,backdrop,poster}=all[0];
    const seasons=new Set(all.map(f=>f.season).filter(s=>s>0)).size;
    const art=$('show-art');
@@ -185,6 +186,7 @@ export function episodeList({play,change,api,handleError}){
    season.hidden=season.options.length<2;
    $('season-name').textContent=season.hidden?season.selectedOptions[0].text:'';
    rows=files.map(file=>episodeRow(file,play,conversion,change));
+   if(downloads)for(const row of rows)downloads.episode(row.item,row.file);
    update(latest);
    list.replaceChildren(...rows.map(r=>r.item));
    void guide(rows);

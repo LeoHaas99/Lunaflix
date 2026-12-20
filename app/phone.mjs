@@ -13,7 +13,7 @@ import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {episodePreviews,mediaProbe,videoOptions,overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
-import {checkUpdates} from './updates.mjs';
+import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
 
@@ -56,6 +56,9 @@ const assets = {
  '/icon-512.png':['icon-512.png','image/png'],
  '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],
  '/phone-worker.js':['phone-worker.js','text/javascript; charset=utf-8'],
+ '/phone-downloads.js':['phone-downloads.js','text/javascript; charset=utf-8'],
+ '/phone-storage.js':['phone-storage.js','text/javascript; charset=utf-8'],
+ '/phone-writer.js':['phone-writer.js','text/javascript; charset=utf-8'],
  '/updates.js':['updates.js','text/javascript; charset=utf-8'],
 };
 
@@ -210,7 +213,11 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(req.method==='GET'&&Object.hasOwn(assets,route)){
     const [name,type]=assets[route];
     if(type.startsWith('image/'))res.setHeader('Cache-Control','private, max-age=86400');
-    const contents=await readFile(path.join(publicDir,name));
+    let contents=await readFile(path.join(publicDir,name));
+    if(route==='/phone-worker.js'){
+     const shell={name:'lunaflix-shell-'+appVersion,paths:Object.keys(assets).filter(p=>p!==route)};
+     contents='self.phoneShell='+JSON.stringify(shell)+';\n'+contents;
+    }
     res.writeHead(200,{'Content-Type':type}).end(contents);
     return;
    }

@@ -806,37 +806,70 @@ html[data-look=cinema] {
   /* The original button keeps its place while its live artwork is in the top layer. */
   #grid .catalogue-tile:has(> .expanded-preview) {width:100%;aspect-ratio:16/9}
   #grid .expanded-preview {
-    position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:hidden;
+    position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:hidden;isolation:isolate;
     container-type:inline-size;transform-origin:top left;cursor:pointer;text-align:left;
-    background:color-mix(in srgb,var(--overlay-panel) 93%,white);color:white;border-radius:calc(var(--round) * 1.45);
-    box-shadow:0 0 0 1px #ffffff26,0 .7em 2.5em #0009,0 .15em .7em #0006;
-    .preview-copy {
-      display:grid;gap:.42em;padding:.82em .96em .94em;
-      font:400 max(14px,4.18cqw)/1.37 "Segoe UI Variable Text","Segoe UI",sans-serif;
+    background:linear-gradient(145deg,#162131,#070b13);color:white;border-radius:calc(var(--round) * 1.9);
+    box-shadow:0 0 0 1px #ffffff32,0 1.1em 3.2em #000c,0 .15em .8em #0007;
+    &::backdrop {background:#02050b5c;pointer-events:none}
+    .preview-glow {
+      position:absolute;inset:28% -10% -12%;width:120%;height:84%;object-fit:cover;
+      opacity:.25;filter:blur(36px) saturate(1.45);pointer-events:none;
     }
-    .preview-copy:has(.preview-info:empty + .preview-story:empty),.preview-copy span:empty {display:none}
-    .preview-copy span {
-      display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+    .preview-next {
+      display:grid;place-items:center;position:absolute;right:5.5cqw;top:42cqw;
+      width:9.2cqw;aspect-ratio:1;border:1px solid #ffffff64;border-radius:50%;background:#10162055;
+      backdrop-filter:blur(12px);color:white;
+      .icon {width:48%;height:48%;stroke-width:2.2}
+    }
+    .preview-copy {
+      position:relative;display:grid;gap:.54em;padding:0 5.6cqw 5.3cqw;
+      font:400 max(14.5px,3.65cqw)/1.43 "Segoe UI Variable Text","Segoe UI",sans-serif;
+    }
+    .preview-meta {display:flex;align-items:center;gap:.56em;color:#fff;font-size:.95em;font-weight:600;line-height:1.35}
+    .preview-meta .format-badge {flex:none;margin:0;color:#ffffffd6;font-size:.8em;letter-spacing:.025em}
+    :is(.preview-info,.preview-story) {
+      display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;
       white-space:normal;overflow-wrap:anywhere;text-wrap:pretty;
     }
-    .preview-copy .preview-info {
-      color:color-mix(in srgb,var(--highlight) 68%,white);font-weight:600;
-      font-size:.94em;line-height:1.3;-webkit-line-clamp:2;
+    .preview-story {color:#ffffffce;-webkit-line-clamp:3}
+    .preview-meta:has(.preview-info:empty):not(:has(.format-badge)),.preview-story:empty {display:none}
+    .film-progress {
+      position:absolute;bottom:0;left:0;width:100%;height:max(3px,.78cqw);
+      border:none;appearance:none;background:#ffffff24;
     }
   }
   #catalogueScroll #grid .catalogue-tile .expanded-preview .poster {
-    border-radius:0;outline:none;filter:none;
+    border-radius:0;outline:none;filter:none;background:transparent;
+    .cover {mask-image:linear-gradient(#000 39%,#000d 57%,#0006 78%,transparent 100%)}
+    .movie-brand {
+      justify-content:flex-start;
+      background:linear-gradient(55deg,#02050a73,transparent 55%);
+      mask-image:linear-gradient(#000 92%,transparent);
+    }
+    .movie-brand img {inset:auto auto 9% 5.6%;width:66%;height:41%;object-position:left bottom}
+    .movie-brand strong {text-align:left;font-size:7.5cqw;max-width:75%;margin:0 0 5.6% 5.6%;text-wrap:balance}
+    .availability {display:none}
   }
   #grid .catalogue-tile:focus-visible .expanded-preview,
   &[data-remote=on] #grid .catalogue-tile:focus .expanded-preview {outline:2px solid var(--focus-color)}
-  &[data-screen=tv] #grid .expanded-preview .preview-copy {font-size:max(16px,4.8cqw)}
-  &[data-screen=tv][data-tv-text=extra] #grid .expanded-preview .preview-copy {font-size:max(17px,5.35cqw)}
-  @media (max-height:390px) {
-    #grid .expanded-preview .preview-copy {padding:.5em .75em;gap:.25em}
-    #grid .expanded-preview .preview-copy .preview-story {-webkit-line-clamp:2}
-    #grid .expanded-preview .preview-copy .preview-info {-webkit-line-clamp:1}
+  &[data-screen=tv] #grid .expanded-preview .preview-copy {font-size:max(16px,4.25cqw)}
+  &[data-screen=tv][data-tv-text=extra] #grid .expanded-preview .preview-copy {font-size:max(17px,4.7cqw)}
+  @media (max-height:480px) {
+    #grid .expanded-preview .preview-copy {gap:.3em;padding-bottom:.8em}
+    #grid .expanded-preview .preview-story {-webkit-line-clamp:2}
+    #grid .expanded-preview .preview-info {-webkit-line-clamp:1}
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    #grid .expanded-preview {
+      &::backdrop {animation:preview-dim .28s ease-out}
+      .preview-copy,.preview-next {animation:preview-rise .24s .08s both ease-out}
+      .cover {animation:preview-push 9s ease-out forwards;transform-origin:50% 34%}
+    }
   }
 }
+@keyframes preview-rise {from {opacity:0;transform:translateY(.55em)}}
+@keyframes preview-dim {from {background:transparent}}
+@keyframes preview-push {to {scale:1.09}}
 /* Secondary options sit at the edge of the library; the main grid stays visible. */
 html[data-look=cinema] {
   #filterDialog .close {

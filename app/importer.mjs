@@ -38,7 +38,7 @@ export function guess(name,kind,relativePath){
  return {title,year,extension,episodeTitle,episode:episode?`S${episode.season.padStart(2,'0')}E${episode.episode.padStart(2,'0')}${episode.extra?.toUpperCase()||''}`:''};
 }
 export async function suggest(name,kind,art,readDirectors,relativePath){
- const result=guess(name,kind,relativePath);let note='Suggested from filename — review before copying.';
+ const result=guess(name,kind,relativePath);let note='Suggested from filename — review before importing.';
  let tmdbId=null,directors=[],directorNote='Connect TMDB in Settings for director suggestions.';
  if(art.status().configured){try{
   const media=kind==='movie'?'movie':'tv';
@@ -50,7 +50,7 @@ export async function suggest(name,kind,art,readDirectors,relativePath){
    // A probable title can help with naming. Only use exact title and available year evidence to file the movie.
    const confident=kind==='movie'&&Number.isSafeInteger(match.id)&&match.id>0&&(!result.year||year===result.year)&&
     [match.title,match.original_title].some(t=>t&&normalized(t)===normalized(result.title));
-   result.title=safeTitle(match.title||match.name);result.year=year;note='Matched on TMDB — review before copying.';
+   result.title=safeTitle(match.title||match.name);result.year=year;note='Matched on TMDB — review before importing.';
    if(confident&&readDirectors){
     tmdbId=match.id;
     try{directors=await readDirectors(match.id);directorNote=directors.length?'':'TMDB lists no director for this film.';}
@@ -84,7 +84,7 @@ export async function destination(root,kind,folder,name,mediaName=null){
   const st=await fs.lstat(dir);if(!st.isDirectory()||st.isSymbolicLink())throw Error('Destination folders cannot be links or junctions.');
   const real=await fs.realpath(dir),relative=path.relative(realRoot,real);if(relative.startsWith('..')||path.isAbsolute(relative))throw Error('Destination must stay in the library.');
  }
- if(subtitle.test(name)){const media=await fs.lstat(path.join(dir,mediaName));if(!media.isFile()||media.isSymbolicLink())throw Error('Copy the matching video first.');}
+ if(subtitle.test(name)){const media=await fs.lstat(path.join(dir,mediaName));if(!media.isFile()||media.isSymbolicLink())throw Error('Import the matching video first.');}
  return path.join(dir,name);
 }
 export async function receive(stream,target,size,onBytes){

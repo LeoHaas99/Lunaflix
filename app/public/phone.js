@@ -3,6 +3,8 @@ import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
+import {phoneDownloads} from './phone-downloads.js';
+import {downloadFolder,readDownload,savedPosition,savePosition} from './phone-storage.js';
 import {episodeList} from './phone-episodes.js';
 import {movieDetails} from './phone-movies.js';
 import {phoneBrowse} from './phone-browse.js';
@@ -26,8 +28,9 @@ let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = P
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
 const browse=phoneBrowse({openGroup,change,loadCategories:()=>api('/api/home/categories'),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
-const episodes=episodeList({play,change,api,handleError});
-const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle});
+const downloads=phoneDownloads({openGroup:playSaved,label,settings,canConvert:()=>conversion,notify});
+const episodes=episodeList({play,change,api,handleError,downloads});
+const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,downloads});
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -40,7 +43,7 @@ async function api(route, {body, viewer, keepalive} = {}) {
  const headers = {};
  if(viewer)headers['x-lunaflix-profile'] = viewer;
  if(body)headers['Content-Type'] = 'application/json';
- const signal=['/api/catalogue','/api/history'].includes(route)&&!body?AbortSignal.timeout?.(15000):undefined;
+ const signal=['/api/catalogue','/api/history'].includes(route)&&!body?AbortSignal.timeout?.(downloads&&route==='/api/catalogue'?5000:15000):undefined;
  let response;
  try{
   response=await fetch(route, {method:body?'POST':'GET', headers, body:JSON.stringify(body), keepalive,signal});
@@ -68,6 +71,7 @@ function handleError(error) {
   if(viewers.open)viewers.close();
   if($('settings').open)$('settings').close();
   $('library').hidden = profile.hidden = $('open-settings').hidden = true;
+  $('offline-library').hidden=!downloads;
   if(!$('login'))$('status').textContent='';
   showLogin();
  }
@@ -150,7 +154,7 @@ function applyHistory(result){
  }else browse.update(history);
  episodes.update(history);
  movies.update(history);
- if(openedFiles)titleActions();
+ if(openedFiles&&!directPlay)titleActions();
  renderPrompts();
 }
 
@@ -257,6 +261,10 @@ function checkpoint(ended = false, stopped = false, leaving = false){
  if(!active?.started||!Number.isFinite(video.duration)||video.duration<=0)return;
  const {file,viewer} = active;
  const position = ended ? video.duration : Math.min(video.currentTime,video.duration);
+ if(active.offline){
+  savePosition(file.id,ended?0:position);
+  return;
+ }
  const heartbeat=!ended&&!stopped&&!leaving;
  const body = {id:file.id,position,duration:video.duration,ended,stopped,heartbeat};
  const save = async()=>{
@@ -276,6 +284,7 @@ function stopVideo(){
  checkpoint(video.ended,true);
  clearTimeout(active?.waiting);
  if(active?.stream)closeStream(active);
+ if(active?.localURL)URL.revokeObjectURL(active.localURL);
  active = undefined;
  video.pause();
  video.replaceChildren();
@@ -309,7 +318,7 @@ function playbackPosition(playback){
 
 function showResolution(){
  if(!active||!video.videoWidth||video.hidden)return;
- const mode=active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
+ const mode=active.offline?'Downloaded':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
  $('stream-info').textContent=mode+' · '+video.videoWidth+' × '+video.videoHeight;
 }
 video.addEventListener('resize',showResolution);
@@ -355,6 +364,7 @@ function streamFailed(playback){
 }
 
 function watchBuffer(playback){
+ if(playback.offline)return;
  clearTimeout(playback.waiting);
  // Auto initially keeps compatible files untouched. If direct playback
  // stalls on a slow connection, resume via the adaptive stream instead.
@@ -489,7 +499,7 @@ async function play(file,{
  season.hidden=true;
  $('player').hidden=false;
  player.start();
- $('back-to-episodes').setAttribute('aria-label',backToLibrary()?'Back to library':file.kind==='series'?'Back to episodes':'Back to movie');
+ $('back-to-episodes').setAttribute('aria-label',file.offline?'Back to downloads':backToLibrary()?'Back to library':file.kind==='series'?'Back to episodes':'Back to movie');
  $('playing-title').textContent=file.title;
  $('episode-info').textContent=file.kind==='series'?label(file):file.edition||file.year||'';
  const next=file.kind==='series'&&nextEpisode(openedFiles,file);
@@ -502,6 +512,21 @@ async function play(file,{
  $('next-episode').onclick=()=>{if(next)chooseEpisode(next);};
  detail.scrollTop=0;
  $('playing-title').focus({preventScroll:true});
+ if(file.offline){
+  playback.offline=true;
+  playback.resume=savedPosition(file.id);
+  $('player-status').textContent='Opening download…';
+  try{
+   const local=await readDownload(await downloadFolder(),file.id);
+   if(active!==playback||!detail.open)return;
+   video.src=playback.localURL=URL.createObjectURL(local.video);
+   video.hidden=false;
+   void startVideo(playback);
+  }catch{
+   if(active===playback)$('player-status').textContent='This download is unavailable. Download it again at home.';
+  }
+  return;
+ }
  if(subtitle===undefined&&settings.language){
   $('player-status').textContent='Checking for subtitles…';
   try{
@@ -602,6 +627,10 @@ video.addEventListener('error',()=>{
  if(!active||active.interrupted)return;
  if(active.stream){streamFailed(active);return;}
  const status=$('player-status');
+ if(active.offline){
+  status.textContent='This download could not play. Download it again at home.';
+  return;
+ }
  const {file,prepare,subtitle}=active;
  const position=playbackPosition(active);
  if(!prepare&&conversion&&settings.quality==='auto'){
@@ -648,8 +677,12 @@ season.onchange=()=>{
  $('files').scrollIntoView({block:'start'});
 };
 
+function playSaved(files,file){
+ const local=files.filter(f=>!f.incomplete).map(f=>({...f,offline:true}));
+ openGroup(local,local.find(f=>f.id===file.id));
+}
 function openGroup(files,file){
- if($('library').hidden||detail.open||!files.length)return;
+ if(($('library').hidden&&!file?.offline)||detail.open||!files.length)return;
  openedFiles=files;
  directPlay=!!file;
  const series=files[0].kind==='series';
@@ -701,10 +734,17 @@ detail.addEventListener('close',()=>{
  movies.clear();
  leavePlayer();
  openedFiles=undefined;
+ downloads?.refresh();
  renderPrompts();
 });
 
 async function start(){
+ if(downloads&&!navigator.onLine){
+  $('status').textContent='Connect to home Wi-Fi to browse your PC library.';
+  $('reconnect').hidden=false;
+  downloads.show();
+  return;
+ }
  try{
   const {items,browse:metadata,profiles,conversion:canConvert}=await api('/api/catalogue');
   catalogue=items;
@@ -719,11 +759,15 @@ async function start(){
   }catch{}
   selectViewer(saved||people[0]);
   $('login')?.remove();
+  $('offline-library').hidden=true;
   $('status').textContent = '';
   $('library').hidden = profile.hidden = $('open-settings').hidden = false;
   switchViewer();
   if(!saved&&people.length>1)openViewers();
- }catch(error){handleError(error);}
+ }catch(error){
+  handleError(error);
+  if(downloads&&error.status!==401)downloads.show();
+ }
 }
 
 function showLogin(){

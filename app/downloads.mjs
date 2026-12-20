@@ -20,8 +20,8 @@ export function duplicateCandidates(name,items,relativePath,kind=episodeCode(pat
   return 2*[...a].filter(x=>b.has(x)).length/(a.size+b.size)>=.88;
  }).map(i=>({id:i.id,title:i.title,year:i.year,path:i.path,name:path.basename(i.path),size:i.size}));
 }
-const same=(a,b)=>a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ino===b.ino&&a.dev===b.dev;
-const inside=(root,file)=>{const relative=path.relative(root,file);return relative&&!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative);};
+export const same=(a,b)=>a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ino===b.ino&&a.dev===b.dev;
+export const inside=(root,file)=>{const relative=path.relative(root,file);return relative&&!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative);};
 export async function hashFile(file,onBytes){
  const hash=createHash('sha256');let bytes=0;
  for await(const chunk of createReadStream(file)){hash.update(chunk);bytes+=chunk.length;onBytes?.(bytes);}
@@ -38,34 +38,58 @@ export async function pruneTransferredFolders(root,file){
   dir=path.dirname(dir);
  }
 }
-export async function verifiedTransfer(source,target,root,{replace=null,replaceSnapshot=null,snapshot=null,onProgress}={}){
- const realRoot=await fs.realpath(root),realSource=await fs.realpath(source);
- if(!inside(realRoot,realSource)||realSource.toLowerCase()===path.resolve(target).toLowerCase())throw Error('Source must be inside Downloads and different from the destination.');
- const before=await fs.lstat(source);if(before.isSymbolicLink()||!before.isFile()||snapshot&&!same(snapshot,before))throw Error('Source changed since scanning. Rescan Downloads.');
+export async function verifiedTransfer(source,target,root,{replace=null,replaceSnapshot=null,snapshot=null,onProgress,staged=null}={}){
+ const realRoot=await fs.realpath(root);
+ const realSource=await fs.realpath(source).catch(e=>{
+  if(staged&&e.code==='ENOENT')return null;
+  throw e;
+ });
+ if(!inside(realRoot,realSource||source)||(realSource||source).toLowerCase()===path.resolve(target).toLowerCase())throw Error('Source must be inside Downloads and different from the destination.');
+ const before=realSource?await fs.lstat(source):snapshot;
+ if(realSource&&(!before.isFile()||snapshot&&!same(snapshot,before)))throw Error('Source changed since scanning. Rescan Downloads.');
  if(inside(realRoot,path.resolve(target)))throw Error('Choose an HDD destination outside Downloads.');
+ if(staged&&realSource&&(before.ctimeMs!==snapshot.ctimeMs||realSource!==path.resolve(source)))throw Error('Download changed. Refresh the inbox.');
  if(!replace||path.resolve(replace).toLowerCase()!==path.resolve(target).toLowerCase()){try{await fs.lstat(target);throw Error('Destination already exists. Choose another version name or Replace.');}catch(e){if(e.code!=='ENOENT')throw e;}}
  const previous=replace?await fs.lstat(replace):null;if(previous&&(!previous.isFile()||previous.isSymbolicLink()))throw Error('Replacement target is not a regular file.');
  if(replaceSnapshot&&!same(replaceSnapshot,previous))throw Error('The version selected for replacement has changed. Review it again.');
- const temp=path.join(path.dirname(target),'.lunaflix-verified-'+randomUUID()+'.partial');
+ const temp=staged?.path||path.join(path.dirname(target),'.lunaflix-verified-'+randomUUID()+'.partial');
  let backup=null,installed=false;
  try{
-  const digest=await receive(createReadStream(source),temp,before.size,bytes=>onProgress?.('Copying',bytes));
-  const handle=await fs.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}
-  if(await hashFile(temp,bytes=>onProgress?.('Verifying copy',bytes))!==digest||!same(before,await fs.stat(source)))throw Error('Verification failed or the download is still changing. Original kept.');
+  let digest;
+  if(staged){
+   const st=await fs.lstat(temp);
+   if(!st.isFile()||!same(staged.st,st)||st.ctimeMs!==staged.st.ctimeMs||st.size!==before.size||await fs.realpath(temp)!==temp)
+    throw Error('The inbox copy changed. Refresh the inbox.');
+  }else{
+   digest=await receive(createReadStream(source),temp,before.size,bytes=>onProgress?.('Copying',bytes));
+   const handle=await fs.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}
+   if(await hashFile(temp,bytes=>onProgress?.('Verifying copy',bytes))!==digest||!same(before,await fs.stat(source)))throw Error('Verification failed or the download is still changing. Original kept.');
+  }
   if(replace){if(!same(previous,await fs.lstat(replace)))throw Error('Existing video changed. Please review again.');backup=replace+'.lunaflix-replaced-'+randomUUID();await fs.rename(replace,backup);}
-  try{try{await fs.link(temp,target);}catch(e){if(e.code==='EEXIST')throw e;await fs.copyFile(temp,target,1);}installed=true;}catch(e){if(backup){await fs.rename(backup,replace);backup=null;}if(e.code==='EEXIST')throw Error('Destination already exists. Choose another version name or Replace.');throw e;}
-  // Verify the final path too before removing any source data.
-  if(await hashFile(target,bytes=>onProgress?.('Verifying final file',bytes))!==digest)throw Error('Final verification failed. Original kept.');
+  // A link on the library volume publishes the exact verified file, exclusively.
+  // Never silently start another multi-GB copy for a staged import.
+  try{await fs.link(temp,target);}catch(e){
+   if(e.code==='EEXIST')throw Error('Destination already exists. Choose another version name or Replace.');
+   if(staged)throw Error('The inbox and destination must be on the same drive with hard link support.');
+   await fs.copyFile(temp,target,1);
+  }
+  installed=true;
+  const verified=staged?same(staged.st,await fs.lstat(target)):await hashFile(target,bytes=>onProgress?.('Verifying final file',bytes))===digest;
+  if(!verified)throw Error('Final verification failed. Original kept.');
   let warning='';
-  if(!same(before,await fs.lstat(source))||(await fs.realpath(source))!==realSource)warning='Copied, but the source changed and was kept in Downloads.';
-  else{try{await fs.unlink(source);await pruneTransferredFolders(realRoot,realSource);}catch{warning='Copied and verified, but Downloads cleanup could not finish. The remaining source was kept.';}}
+  if(realSource){
+   const after=await fs.lstat(source).catch(()=>null);
+   if(!after||!same(before,after)||before.ctimeMs!==after.ctimeMs||(await fs.realpath(source))!==realSource)warning='Imported, but the source changed and was kept in Downloads.';
+   else{try{await fs.unlink(source);await pruneTransferredFolders(realRoot,realSource);}catch{warning='Copied and verified, but Downloads cleanup could not finish. The remaining source was kept.';}}
+  }
   if(backup){await fs.unlink(backup).catch(()=>{warning+=' Previous version retained as a recovery file on the HDD.';});backup=null;}
+  if(staged)await fs.unlink(temp).catch(()=>{warning+=' Could not remove the inbox link.';});
   return {ok:true,warning,target};
  }catch(e){
   if(backup){if(installed)await fs.unlink(target).catch(()=>{});try{await fs.rename(backup,replace);}catch{throw Error('Original source kept. Previous version recovery file: '+backup);}}
   else if(installed)await fs.unlink(target).catch(()=>{});
   throw e;
- }finally{await fs.unlink(temp).catch(()=>{});}
+ }finally{if(!staged)await fs.unlink(temp).catch(()=>{});}
 }
 export class Downloads{
  constructor(override=null){this.override=override;this.entries=new Map();this.completed=new Map();this.busy=false;}
@@ -75,20 +99,26 @@ export class Downloads{
   if(process.platform==='win32')folder=await new Promise(resolve=>{const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('./Downloads-Path.ps1',import.meta.url))],{windowsHide:true,stdio:['ignore','pipe','ignore']});let output='';child.stdout.on('data',b=>output+=b);child.on('error',()=>resolve(folder));child.on('close',code=>resolve(code===0&&output.trim()?output.replace(/^\uFEFF/,'').trim():folder));});
   return fs.realpath(folder);
  }
- async scan(items){
-  const root=await this.root(),files=[],warnings=[];let count=0,unfinished=0;
+ async scan(items,{quietBefore,onlyPack}={}){
+  const root=await this.root(),files=[],warnings=[],blocked=new Set();let count=0,unfinished=0;
+  const pack=file=>path.relative(root,file).split(path.sep)[0];
   const walk=async(dir,depth=0)=>{
    if(depth>30||++count>30000)throw Error('Downloads is too large to scan in one pass.');
-   let entries;try{entries=await fs.readdir(dir,{withFileTypes:true});}catch(e){if(e.code!=='ENOENT')warnings.push('Could not read '+path.relative(root,dir));return;}
+   let entries;try{entries=await fs.readdir(dir,{withFileTypes:true});}catch(e){if(dir===root)throw e;blocked.add(pack(dir));if(e.code!=='ENOENT')warnings.push('Could not read '+path.relative(root,dir));return;}
    for(const entry of entries){if(entry.isSymbolicLink())continue;const file=path.join(dir,entry.name);
+    const base=file.replace(/\.(?:!qB|!ut|part|partial|crdownload|download|aria2|tmp)$/i,'');
+    if(onlyPack&&depth===0&&pack(base)!==onlyPack)continue;
+    if(base!==file){blocked.add(pack(base));if(entry.isDirectory())continue;}
     if(entry.isDirectory())await walk(file,depth+1);
     else if(entry.isFile()){
      // qBittorrent removes this suffix after the file finishes.
      const finalName=entry.name.replace(/\.!qB$/i,'');
      if(!isVideo(finalName)&&!isSubtitle(finalName))continue;
      if(finalName!==entry.name){unfinished++;continue;}
-     let st;try{st=await fs.stat(file);}catch(e){if(e.code==='ENOENT')continue;throw e;}if(!st.size)continue;
-     const sourceId=createHash('sha256').update(file+':'+st.size+':'+st.mtimeMs).digest('hex').slice(0,24);
+     let st;try{st=await fs.lstat(file);}catch(e){if(e.code==='ENOENT'){blocked.add(pack(file));continue;}throw e;}
+     if(!st.isFile()||!st.size||Math.max(st.mtimeMs,st.ctimeMs)>quietBefore)blocked.add(pack(file));
+     if(!st.isFile()||!st.size)continue;
+     const sourceId=createHash('sha256').update([file,st.size,st.mtimeMs,st.ctimeMs,st.dev,st.ino].join(':')).digest('hex').slice(0,24);
      const relativePath=path.relative(root,file).replaceAll('\\','/');
      const video=isVideo(file),kind=video&&episodeCode(path.parse(entry.name).name,relativePath)?'series':'movie';
      const duplicates=video?duplicateCandidates(entry.name,items,relativePath,kind):[];
@@ -100,6 +130,10 @@ export class Downloads{
     }
    }
   };await walk(root);
+  if(quietBefore!==undefined){
+   if(blocked.size)warnings.push('Waiting for '+blocked.size+' unfinished or recently changed downloads.');
+   return {path:root,files:files.filter(f=>!blocked.has(f.webkitRelativePath.split('/')[0])),warnings,blocked};
+  }
   if(unfinished)warnings.push(`Skipped ${unfinished} unfinished qBittorrent media ${unfinished===1?'file':'files'}.`);
   return {path:root,files,warnings};
  }

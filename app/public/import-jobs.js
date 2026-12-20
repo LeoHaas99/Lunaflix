@@ -1,4 +1,4 @@
-export function connectImportJobs({post, toast, load, esc}) {
+export function connectImportJobs({post, toast, load, esc, showInbox}) {
   const dialog = document.querySelector('#importJobsDialog');
   const list = document.querySelector('#importJobList');
   const count = document.querySelector('#importJobCount');
@@ -13,7 +13,7 @@ export function connectImportJobs({post, toast, load, esc}) {
       <div class="import-job-heading"><strong>${esc(job.title)}</strong><span>${esc(label)}</span></div>
       <small>${esc(job.destination)}</small>
       ${active(job) ? `<progress max="100" value="${job.percent}" aria-label="Import progress for ${esc(job.title)}"></progress>` : ''}
-      <div class="import-job-info"><span>${job.done} of ${job.total} files verified</span>${active(job) ? `<span>${job.percent}%</span>` : ''}</div>
+      <div class="import-job-info"><span>${job.done} of ${job.total} files organized</span>${active(job) ? `<span>${job.percent}%</span>` : ''}</div>
       ${job.currentFile && (job.status === 'running' || job.status === 'failed') ? `<small>${esc(job.currentFile)}</small>` : ''}
       ${job.error ? `<p class="import-job-error">${esc(job.error)}</p>` : ''}
       ${job.warnings.map(warning => `<p class="muted">${esc(warning)}</p>`).join('')}${retry}
@@ -44,6 +44,7 @@ export function connectImportJobs({post, toast, load, esc}) {
       if (!response.ok) throw Error('Could not read import activity.');
       const data = await response.json();
       if (request !== sequence) return;
+      showInbox(data.inbox);
       error.textContent = '';
       const finished = data.jobs.filter(job => !active(job) && (active(jobs.get(job.id) || {}) || (seenFirstSnapshot && !jobs.has(job.id))));
       jobs = new Map(data.jobs.map(job => [job.id, job]));
@@ -58,7 +59,7 @@ export function connectImportJobs({post, toast, load, esc}) {
     } catch {
       if (request === sequence) error.textContent = 'Could not refresh activity. Reconnecting…';
     } finally {
-      if (request === sequence) timer = setTimeout(refresh, [...jobs.values()].some(active) || dialog.open ? 1000 : 6000);
+      if (request === sequence) timer = setTimeout(refresh, [...jobs.values()].some(active) || dialog.open || document.querySelector('#sourceDialog').open ? 1000 : 6000);
     }
   }
 

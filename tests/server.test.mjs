@@ -33,7 +33,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const base = 'http://127.0.0.1:'+port;
     const source=path.dirname(fileURLToPath(new URL('../app/server.mjs',import.meta.url)));
     async function start(app=source){
-      const env={...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),APPDATA:dir,LOCALAPPDATA:dir};
+      const env={...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),REELROOM_DOWNLOAD_QUIET_MS:'0',APPDATA:dir,LOCALAPPDATA:dir};
       child=spawn(process.execPath,[path.join(app,'server.mjs')],{windowsHide:true,stdio:'ignore',env});
       done=once(child,'exit');let ready=false;
       for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
@@ -126,7 +126,12 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       await fs.unlink(extended);
       await fs.unlink(added);
       await fs.writeFile(at('downloads/Fixture.2001.1080p.WEB-DL.DDP5.1.mkv'),'test download');
-      const {files}=await (await post('import/downloads')).json();
+      let {files}=await (await post('import/downloads')).json();
+      for(let i=0;!files.length&&i<50;i++){
+        await sleep(50);
+        ({files}=await (await post('import/downloads')).json());
+      }
+      assert.equal(files.length,1);
       const name='(2001) Fixture [Version 2].mkv';
       const response=await post('import/downloads-transfer',{sourceId:files[0].sourceId,kind:'movie',folder:'',name,action:'second'});
       assert.equal(response.status,200,await response.text());

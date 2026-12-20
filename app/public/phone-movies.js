@@ -18,7 +18,7 @@ export function versionName(file,files){
  return [label,'Version '+(same.indexOf(file)+1)].filter(Boolean).join(' · ');
 }
 
-export function movieDetails({api,handleError,play,makeCard,showTitle}){
+export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}){
  const info=$('movie-info'),edition=$('edition'),primary=$('play-movie'),previous=$('previous-movie');
  const progress=$('movie-progress'),bar=progress.querySelector('progress');
  const row=$('related-movies'),syncNavigation=rowNavigation(row,$('related-controls'));
@@ -33,6 +33,7 @@ export function movieDetails({api,handleError,play,makeCard,showTitle}){
   if(file!==target){
    if(file?.groupId!==target.groupId||details.has(target))describe(details.get(target));
    file=target;
+   downloads?.title([file]);
    edition.value=file.id;
    if(!details.has(file))void load(file);
   }

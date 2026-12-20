@@ -96,7 +96,7 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
       line.hidden = check.disabled = !ready || primary === exactKey(d.folder || d.name);
     }
     links.hidden = !checks.some(c => !c.check.disabled);
-    target.textContent = !select.value ? 'Choose the folder for this copy.' : creating && !folder() ? 'Enter a name for the new folder.' : 'Copy to ' + directory();
+    target.textContent = !select.value ? 'Choose the folder for this copy.' : creating && !folder() ? 'Enter a name for the new folder.' : 'File in ' + directory();
   }
   select.addEventListener('change', () => {update(); onChange();});
   custom.addEventListener('input', () => {update(); onChange();});

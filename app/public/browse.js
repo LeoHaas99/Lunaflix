@@ -1,5 +1,5 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
-import {cinematic,decorateFeature,previewInfo,bannerMode,expandedPosition} from './cinema.js';
+import {cinematic,decorateFeature,previewInfo,bannerMode,expandedPosition,formatBadges} from './cinema.js';
 import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
@@ -274,10 +274,12 @@ let section='',titles=new Map(),catalogue=null,home=null,currentId='',mode=null;
 // It stays inside the original button, so the entire preview shares its
 // click, context menu and remote focus. Reuse the live artwork as logos load.
 let preview;
+export const previewActive=()=>!!preview;
 function closePreview(){
  if(!preview)return;
- const {timer,panel,frame}=preview;preview=null;
+ const {timer,panel,frame,meter}=preview;preview=null;
  clearTimeout(timer);
+ if(meter)frame.append(meter);
  if(panel)panel.replaceWith(frame);
 }
 function placePreview(){
@@ -291,8 +293,8 @@ function placePreview(){
   closePreview();return;
  }
  const tv=document.documentElement.dataset.screen==='tv';
- const width=Math.max(tv?320:284,rect.width*(tv?1.8:1.5));
- panel.style.width=Math.min(width,bounds.right-bounds.left,innerHeight-32)+'px';
+ const width=Math.max(tv?410:368,rect.width*(tv?1.95:1.84));
+ panel.style.width=Math.min(width,bounds.right-bounds.left,innerHeight*.9)+'px';
  // Credits can finish loading mid-animation. Measure the final, unscaled box.
  const pos=expandedPosition(rect,{width:panel.offsetWidth,height:panel.offsetHeight},bounds);
  panel.style.left=pos.left+'px';panel.style.top=pos.top+'px';
@@ -307,16 +309,32 @@ function expand(){
  const panel=document.createElement('div'),frame=card.querySelector('.poster');
  panel.className='expanded-preview';panel.popover='manual';
  panel.setAttribute('aria-hidden','true');
- panel.innerHTML='<span class="preview-copy"><span class="preview-info"></span><span class="preview-story"></span></span>';
+ panel.innerHTML=`<span class="preview-next"><svg class="icon"><use href="/icons.svg#arrow"></use></svg></span>
+  <span class="preview-copy"><span class="preview-meta"><span class="preview-info"></span></span><span class="preview-story"></span></span>`;
+ if(!group.missing&&group.kind==='movie')for(const label of formatBadges(group)){
+  const badge=document.createElement('span');
+  badge.className='format-badge';badge.textContent=label;
+  panel.querySelector('.preview-meta').append(badge);
+ }
  panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,art));
  panel.querySelector('.preview-story').textContent=art.overview||'';
- Object.assign(preview,{panel,frame});
- frame.replaceWith(panel);panel.prepend(frame);panel.showPopover();
+ const meter=frame.querySelector('.film-progress');
+ Object.assign(preview,{panel,frame,meter});
+ frame.replaceWith(panel);panel.prepend(frame);
+ if(meter)panel.append(meter);
+ // Extend the colors from this still under the synopsis without reading pixels.
+ const cover=frame.querySelector('.cover');
+ if(cover){
+  const glow=cover.cloneNode();
+  glow.className='preview-glow';glow.alt='';panel.prepend(glow);
+ }
+ panel.showPopover();
  const pos=placePreview();
  if(!pos||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const {rect,left,top}=pos;
  const start='translate('+(rect.left-left)+'px,'+(rect.top-top)+'px) scale('+rect.width/panel.offsetWidth+')';
- panel.animate([{transform:start},{transform:'none'}],{duration:220,easing:'cubic-bezier(.2,.8,.2,1)'});
+ panel.animate([{transform:start,clipPath:'inset(0 0 '+(panel.offsetHeight-frame.offsetHeight)+'px 0 round 14px)'},
+  {transform:'none',clipPath:'inset(0 round 14px)'}],{duration:300,easing:'cubic-bezier(.18,.8,.2,1)'});
 }
 function highlight(card,focused=false){
  if(mode!=='expanded'){if(card)select(card.dataset.id);return;}

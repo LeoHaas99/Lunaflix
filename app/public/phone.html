@@ -93,6 +93,22 @@
     </dialog>
     <p id="status" role="status">Connecting to your library…</p>
     <button id="reconnect" hidden>Try again</button>
+    <button id="offline-library" data-glyph="import" hidden>Open downloads</button>
+    <dialog id="downloads" aria-labelledby="downloads-title">
+      <div id="offline-head" hidden>
+        <img src="/icon-192.png" width="38" height="38" alt="Lunaflix">
+        <span>Offline</span>
+        <button id="download-reconnect" class="secondary" data-glyph="refresh">Reconnect</button>
+      </div>
+      <div class="heading"><h2 id="downloads-title">Downloads</h2>
+        <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
+      </div>
+      <p id="downloads-size"></p>
+      <p id="download-status" role="status"></p>
+      <div id="download-queue"></div>
+      <div id="download-list"></div>
+      <small>Saved on this phone for anyone using the app. Titles stay here after playback until you delete them. Clearing app data removes them.</small>
+    </dialog>
     <section id="library" aria-label="Library" hidden>
       <p id="update-notice" role="status" hidden></p>
       <div id="prompts"></div>
@@ -163,6 +179,7 @@
         <button data-view="all" data-glyph="library">Browse</button>
         <button data-view="search" data-glyph="search">Search</button>
         <button data-view="favorites" data-glyph="heart">Favorites</button>
+        <button id="open-downloads" data-glyph="import" hidden>Downloads</button>
       </nav>
     </section>
     <dialog id="filter-dialog" aria-labelledby="filter-title">
@@ -230,6 +247,7 @@
             <button id="play-movie" class="primary"></button>
             <button id="restart-movie" class="secondary" hidden>Start over</button>
           </div>
+          <button id="download-title" hidden></button>
           <div id="title-actions">
             <button id="save-title" data-glyph="heart">Favorite</button>
             <button id="mark-title" data-glyph="check">Watched</button>

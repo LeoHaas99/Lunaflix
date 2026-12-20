@@ -71,7 +71,7 @@ export function planImport({kind, folder, files}, root, downloads, items, allowE
 export async function copyImportFile(file, onProgress) {
   const target = await destination(file.root, file.kind, file.folder, file.name, file.mediaName);
   const result = await verifiedTransfer(file.source.path, target, file.source.root, {
-    replace: file.replace, replaceSnapshot: file.replaceSnapshot, snapshot: file.source.st, onProgress
+    replace: file.replace, replaceSnapshot: file.replaceSnapshot, snapshot: file.source.st, staged: file.source.staged, onProgress
   });
   return {...result, action: file.action};
 }
@@ -138,7 +138,7 @@ export class ImportJobs {
     try {
       while (job.next < job.files.length) {
         const file = job.files[job.next], size = file.source.st.size;
-        job.phase = 'Copying';
+        job.phase = file.source.staged ? 'Organizing' : 'Copying';
         job.fileProgress = 0;
         const result = await this.transfer(file, (phase, bytes) => {
           job.phase = phase;

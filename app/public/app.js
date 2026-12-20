@@ -6,7 +6,7 @@ import {connectDirectorChoices,groupLibrary,directorCounts} from './director-lin
 import {connectSeriesDetailSeasons} from './series-detail-seasons.js';
 import {connectEpisodes,episodeHeading,episodeRow,selectAfterPlayback} from './episodes.js';
 import {localAirDate,seasonName,seasonBadge,seasonId,seasonShows,seasonPlayback,ownedSeasonIndex,seasonTypeAllowed,collectionSeasonCards,createSeasonLoader} from './collection-seasons.js';
-import {connectBrowse,renderBanners,bannerPage,refreshPreviewDirectors} from './browse.js';
+import {connectBrowse,renderBanners,bannerPage,refreshPreviewDirectors,previewActive} from './browse.js';
 import {browseView} from './browse-defaults.js';
 import {favoriteCatalog,favoriteContents,favoriteSections,connectFavorites} from './favorites.js';
 import {collectionLinks,sourceKey,hasCollectionTMDB} from './collection-links.js';
@@ -1041,14 +1041,14 @@ let matchGroup=null,matchBusy=false;
 document.addEventListener('click',async e=>{if(e.target.id==='fixMatch'){matchGroup=current;const g=groups.find(g=>g.id===current);$('#matchQuery').value=g.title.replace(/\s*\(.+$/,'');$('#matchResults').innerHTML='';$('#matchMessage').textContent='';$('#matchDialog').showModal();}const choose=e.target.closest('[data-match-id]');if(choose&&!matchBusy){matchBusy=true;choose.disabled=true;$('#matchMessage').textContent='Saving cover…';try{await post('tmdb/select',{groupId:matchGroup,tmdbId:Number(choose.dataset.matchId)});await load();$('#matchDialog').close();detail(matchGroup);toast('Cover match saved');}catch(err){$('#matchMessage').textContent=err.message;}finally{matchBusy=false;choose.disabled=false;}}});
 $('#matchForm').onsubmit=async e=>{e.preventDefault();if(matchBusy)return;matchBusy=true;$('#matchSearch').disabled=true;$('#matchResults').innerHTML='';$('#matchMessage').textContent='Searching TMDB…';try{const response=await post('tmdb/search',{groupId:matchGroup,query:$('#matchQuery').value});$('#matchMessage').textContent=response.results.length?'Select the correct title below.':'No results. Try a shorter title or paste a TMDB link.';$('#matchResults').innerHTML=response.results.map(r=>`<div class="match-result">${r.poster?`<img src="${esc(r.poster)}" alt="${esc(r.title)} poster">`:'<div class="no-cover">No poster</div>'}<div><strong>${esc(r.title)} (${esc(r.year)})</strong><p class="muted">${esc(r.overview.slice(0,230))}</p><button class="primary" data-match-id="${r.id}">Use this match</button></div></div>`).join('');}catch(err){$('#matchMessage').textContent=err.message;}finally{matchBusy=false;$('#matchSearch').disabled=false;}};
 let selectedImportFiles=[];
-const importActivity=connectImportJobs({post,toast,load,esc});
+const importActivity=connectImportJobs({post,toast,load,esc,showInbox});
 let importSubmitting=false,importGeneration=0,importQueue=[],lastApproval=null;
 const importDialog=$('#importDialog');
 let importFolderOptions=[];
 function previewImportTarget(){
  const series=$('#importKind').value==='series';
  $('#importTarget').hidden=!series;
- if(series){const relative=seriesDestination();$('#importTarget').textContent='Copy to '+library.settings.series+(relative?' / '+relative:'');}
+ if(series){const relative=seriesDestination();$('#importTarget').textContent='File in '+library.settings.series+(relative?' / '+relative:'');}
 }
 function seriesDestination(){
  const mode=$('#importFolder').value;
@@ -1069,7 +1069,7 @@ function importDestination(){
  $('#seriesFolderHelper').hidden=!series||!creating;
  $('#importSeason').disabled=!series||!creating;
  $('#newSeason').hidden=!series||!mode.startsWith('folder:');
- $('#importHint').textContent=series?'Show and season are suggested from the selected filenames. Check the destination before copying. Episode numbers and titles are preserved from filenames.':'Review the destination for each film. You can change any suggestion before the transfer.';
+ $('#importHint').textContent=series?'Show and season are suggested from the selected filenames. Check the destination before importing. Episode numbers and titles are preserved from filenames.':'Review the destination for each film. You can change any suggestion before importing.';
  previewImportTarget();
 }
 $('#importShow').oninput=fillSeriesPath;
@@ -1095,7 +1095,7 @@ async function prepareReview(){
 }
 $('#addMedia').onclick=async()=>{
  if(importSubmitting)return;
- $('#importSubmit').textContent='Approve & transfer';
+ $('#importSubmit').textContent='Approve & import';
  lastApproval=null;$('#importNew').value='';$('#importShow').value='';$('#importSeason').value='';
  selectedImportFiles=[];importQueue=[];$('#importRows').innerHTML='';$('#importMessage').textContent='';$('#importSubmit').disabled=true;
  openDownloads();
@@ -1103,7 +1103,7 @@ $('#addMedia').onclick=async()=>{
 $('#importFolder').onchange=importDestination;
 $('#importKind').onchange=async()=>{$('#importNew').value='';$('#importShow').value='';$('#importSeason').value='';try{await prepareReview();}catch(e){$('#importMessage').textContent=e.message;}};
 async function prepareImports(generation,kind){
- importQueue=[];$('#importRows').innerHTML='';$('#importSubmit').disabled=true;$('#importSubmit').textContent='Approve & transfer';
+ importQueue=[];$('#importRows').innerHTML='';$('#importSubmit').disabled=true;$('#importSubmit').textContent='Approve & import';
  const selected=selectedImportFiles;
  if(selected.length>300){$('#importMessage').textContent='Choose up to 300 files at a time.';return;}
  $('#importMessage').textContent=selected.length?(kind==='movie'?'Looking up film titles and directors…':'Looking up titles and years…'):'';
@@ -1324,7 +1324,9 @@ async function refreshPlayback(fresh=false){
   if(!r.ok)return;
   const {states,...next}=await r.json();
   if(headers['X-Lunaflix-Profile']!==viewerHeaders()['X-Lunaflix-Profile'])return;
-  if(library?.profile.id===headers['X-Lunaflix-Profile']&&
+  // Replacing the grid would dismiss the preview under the pointer or remote.
+  // The next poll picks up any changes once the user leaves the card.
+  if(!previewActive()&&library?.profile.id===headers['X-Lunaflix-Profile']&&
      (JSON.stringify(next)!==JSON.stringify(library.playback)||JSON.stringify(states)!==JSON.stringify(library.states))){
    library.playback=next;library.states=states;render();if($('#details').open)detail(current);
   }
@@ -1415,7 +1417,7 @@ $('#importRows').addEventListener('input',updateSubtitleNames);
 $('#importRows').addEventListener('change',updateSubtitleNames);
 
 
-let downloadFiles=[],downloadWarnings=[],downloadBusy=false,downloadChoices=new Map(),manualSubtitles=new Set();
+let downloadFiles=[],inboxRevision=-1,downloadBusy=false,downloadChoices=new Map(),manualSubtitles=new Set();
 function visibleDownloadVideos(){
  const kind=$('#downloadsKind').value,showEpisodes=kind==='movie'&&$('#downloadsShowEpisodes').checked;
  return downloadFiles.filter(f=>isVideo(f.name)&&(f.kind===kind||showEpisodes))
@@ -1456,15 +1458,36 @@ function renderDownloads(){
  if(unmatched.length)$('#sourceEntries').insertAdjacentHTML('beforeend','<h3>Subtitles needing a match</h3>'+unmatched.map(f=>`<label class="download-entry"><input type="checkbox" data-manual-sub="${f.sourceId}" ${manualSubtitles.has(f.sourceId)?'checked':''}> Include for manual matching: ${esc(f.webkitRelativePath)}</label>`).join(''));
  const selected=videos.filter(f=>downloadChoices.get(f.sourceId).action!=='skip').length,pending=videos.some(f=>downloadChoices.get(f.sourceId).action==='pending');
  const next=multi?($('#downloadsKind').value==='movie'?'Choose a destination for each film on the next screen.':'Selected episodes share one series destination.'):'Click a title or episode folder to select it.';
- $('#sourceMessage').textContent=videos.length?`${videos.length} videos · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':next}`:'No video files found for this category.';
- if(downloadWarnings.length)$('#sourceMessage').textContent+=' '+downloadWarnings.join(' · ');
+ $('#sourceMessage').textContent=videos.length?`${videos.length} videos · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':next}`:'No verified videos ready in this category.';
  $('#sourceConfirm').disabled=!selected||pending;
 }
-async function scanDownloads(){
- if(downloadBusy)return;downloadBusy=true;$('#sourceConfirm').disabled=true;$('#scanDownloads').disabled=true;$('#sourceMessage').textContent='Scanning Downloads and subfolders…';
- downloadFiles=[];downloadWarnings=[];$('#sourceEntries').replaceChildren();
- try{const data=await post('import/downloads');downloadFiles=data.files;downloadWarnings=data.warnings;downloadChoices.clear();manualSubtitles.clear();$('#downloadsPath').textContent=data.path;renderDownloads();}
- catch(e){$('#sourceMessage').textContent='Could not scan Downloads. '+e.message;}finally{downloadBusy=false;$('#scanDownloads').disabled=false;}
+function showInbox(inbox){
+ if(!inbox)return;
+ const {current,ready,checking,revision,warnings}=inbox;
+ const fraction=current?current.bytes/current.size:0;
+ const status=current?`${current.phase} · ${Math.floor(fraction*100)}% · ${current.name}`:checking?'Checking Downloads…':`${ready} files ready in the inbox`;
+ $('#inboxActivity').textContent=status;
+ if(!$('#sourceDialog').open)return;
+ $('#inboxStatus').textContent=status;
+ $('#inboxProgress').hidden=!current;
+ $('#inboxProgress').value=fraction;
+ $('#inboxWarnings').textContent=warnings.join(' · ');
+ if(revision!==inboxRevision&&!downloadBusy)void scanDownloads(true);
+}
+async function scanDownloads(refresh=false){
+ if(downloadBusy)return;
+ downloadBusy=true;$('#sourceConfirm').disabled=true;$('#scanDownloads').disabled=true;
+ if(refresh!==true){
+  $('#sourceMessage').textContent='Checking the inbox…';
+  downloadFiles=[];downloadChoices.clear();manualSubtitles.clear();$('#sourceEntries').replaceChildren();
+ }
+ try{
+  const data=await post('import/downloads',{listOnly:refresh===true});
+  downloadFiles=data.files;inboxRevision=data.inbox.revision;
+  $('#downloadsPath').textContent=data.path||'';
+  showInbox(data.inbox);renderDownloads();
+ }catch(e){$('#sourceMessage').textContent='Could not check the inbox. '+e.message;}
+ finally{downloadBusy=false;$('#scanDownloads').disabled=false;}
 }
 function openDownloads(){if(importSubmitting)return;importGeneration++;if(importDialog.open)importDialog.close();$('#downloadsMulti').checked=false;$('#downloadsShowEpisodes').checked=false;$('#downloadsKind').value=$('#importKind').value;$('#downloadsShowEpisodesLabel').hidden=$('#downloadsKind').value!=='movie';$('#sourceDialog').showModal();scanDownloads();}
 $('#chooseImportSources').onclick=openDownloads;$('#scanDownloads').onclick=scanDownloads;$('#downloadsKind').onchange=()=>{downloadChoices.clear();manualSubtitles.clear();renderDownloads();};

@@ -1,8 +1,27 @@
-// Keep only this static fallback. Library data, credentials and streams stay network-only.
+// Only the server's public assets are eligible for the shell. Explicit
+// downloads and their posters live separately and survive shell upgrades.
+const shell=self.phoneShell;
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(shell.name);
+ await cache.addAll(shell.paths);
+ await self.skipWaiting();
+})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ for(const name of await caches.keys()){
+  if(name.startsWith('lunaflix-shell-')&&name!==shell.name)await caches.delete(name);
+ }
+ await self.clients.claim();
+})()));
 self.addEventListener('fetch',event=>{
  const {request}=event;
- if(request.mode!=='navigate'||request.method!=='GET'||new URL(request.url).pathname!=='/')return;
- event.respondWith(openPhone(request));
+ if(request.method!=='GET')return;
+ const url=new URL(request.url);
+ if(shell&&url.origin===self.location.origin&&shell.paths.includes(url.pathname)){
+  event.respondWith((async()=>{
+   const cached=await (await caches.open(shell.name)).match(url.pathname);
+   return cached||(request.mode==='navigate'?openPhone(request):fetch(request));
+  })());
+ }else if(request.mode==='navigate'&&url.pathname==='/')event.respondWith(openPhone(request));
 });
 
 async function openPhone(request){
