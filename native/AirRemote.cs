@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -21,6 +22,7 @@ internal static class AirRemote {
     static readonly Stopwatch launching=new Stopwatch();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder title,int size);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder name,int size);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
 
     static string Receiver(bool consumer){
@@ -59,6 +61,54 @@ internal static class AirRemote {
             return !found;
         },IntPtr.Zero);
         return found;
+    }
+    static bool PlaybackWindow(IntPtr h,uint pid){
+        var tagged=GetProp(h,"Lunaflix.PlayerWindow.1");
+        if(tagged!=IntPtr.Zero)return tagged.ToInt64()==pid;
+        // Players open across an update can still have the old remote
+        // binding. Only their main MPC window may receive WM_CLOSE.
+        var name=new StringBuilder(128);
+        GetClassName(h,name,name.Capacity);
+        string cls=name.ToString();
+        return (cls=="MPC-BE" || cls.StartsWith("MediaPlayerClassic",StringComparison.Ordinal)) && Player(h);
+    }
+    internal static void CloseAfterStream(WaitHandle cancel){
+        var windows=new List<IntPtr>();
+        EnumWindows(delegate(IntPtr h,IntPtr unused){windows.Add(h);return true;},IntPtr.Zero);
+        BlackScreenInput.Signal(BlackScreenInput.WakeName);
+        CloseWindows(windows,cancel,SunshineStream.Connected);
+    }
+    internal static void CloseWindows(IEnumerable<IntPtr> windows,WaitHandle cancel,Func<bool?> connected){
+        const uint Close=0x10;
+        var players=new List<Process>();
+        var libraries=new Dictionary<IntPtr,uint>();
+        try{
+            foreach(var h in windows){
+                uint pid=Owner(h);
+                if(pid==0)continue;
+                if(Library(h)){libraries[h]=pid;continue;}
+                if(!PlaybackWindow(h,pid))continue;
+                if(cancel.WaitOne(0))return;
+                // A normal MPC-BE close writes the resume point. Its overlay and
+                // return helper follow the player out, even in the background.
+                try{
+                    var player=Process.GetProcessById((int)pid);
+                    players.Add(player);
+                    if(Owner(h)==pid && PlaybackWindow(h,pid))PostMessage(h,Close,IntPtr.Zero,IntPtr.Zero);
+                }catch(ArgumentException){} // Already exited.
+            }
+            var wait=Stopwatch.StartNew();
+            foreach(var player in players){
+                while(wait.ElapsedMilliseconds<10000 && !player.WaitForExit(100))
+                    if(cancel.WaitOne(0))return;
+            }
+        }finally{foreach(var player in players)player.Dispose();}
+        // The server stays up to collect playback history. Never force-quit
+        // a blocked player or close a new library opened during the wait.
+        if(libraries.Count==0 || cancel.WaitOne(0) || (players.Count>0 && connected()==true))return;
+        foreach(var pair in libraries)
+            if(Owner(pair.Key)==pair.Value && Library(pair.Key))
+                PostMessage(pair.Key,Close,IntPtr.Zero,IntPtr.Zero);
     }
     static void Press(bool standby){
         var foreground=GetForegroundWindow();
@@ -154,6 +204,10 @@ internal static class AirRemote {
     [STAThread] static int Main(string[] args){
         try{
             if(args.Length==1){
+                if(args[0]=="--watch-lg" || args[0]=="--cancel-lg-watch"){
+                    MoonlightWatch.Run(args[0]=="--watch-lg");
+                    return 0;
+                }
                 var target=GetForegroundWindow();
                 if(args[0]=="--black-screen" && Library(target))BlackScreen.Run(target);
                 return 0;

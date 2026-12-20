@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -13,6 +15,7 @@ internal static class PlayerChecks {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string name);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int key);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool SetProp(IntPtr h,string name,IntPtr value);
     static IntPtr RefreshWindow(){
         int pid=System.Diagnostics.Process.GetCurrentProcess().Id;
         IntPtr h=IntPtr.Zero;
@@ -22,6 +25,69 @@ internal static class PlayerChecks {
         }
         return IntPtr.Zero;
     }
+    static void CheckDisconnect(){
+        int elapsed=0;
+        Check(!MoonlightWatch.Disconnected(()=>false,ms=>(elapsed+=ms)>30000) && elapsed==30000,
+              "a failed LG connection expires without closing anything");
+        elapsed=0;
+        Func<bool?> stream=()=>{
+            if(elapsed==500 || elapsed==3500)return true; // startup, then a quick reconnect
+            if(elapsed==6000)return null; // UDP table changed while reading
+            return false;
+        };
+        Check(MoonlightWatch.Disconnected(stream,ms=>(elapsed+=ms)>9500) && elapsed==9500,
+              "require three seconds offline after the first reliable negative sample at 6500 ms");
+        Check(!MoonlightWatch.Disconnected(()=>true,ms=>true),"superseded LG session");
+    }
+    // A hidden window in a separate process lets us check normal exit and
+    // ordering without targeting any real app windows on the test desktop.
+    static int TestPlayer(){
+        using(var form=new System.Windows.Forms.Form())
+        using(var timeout=new System.Windows.Forms.Timer{Interval=5000}){
+            timeout.Tick+=delegate{System.Windows.Forms.Application.ExitThread();};
+            form.FormClosed+=delegate{Thread.Sleep(200);System.Windows.Forms.Application.ExitThread();};
+            timeout.Start();
+            Console.WriteLine(form.Handle.ToInt64());
+            System.Windows.Forms.Application.Run();
+            return form.IsDisposed?0:1;
+        }
+    }
+    static void CheckWindowClose(){
+        using(var desktop=new System.Windows.Forms.Form())
+        using(var tv=new System.Windows.Forms.Form())
+        using(var other=new System.Windows.Forms.Form{Text="Lunaflix"})
+        using(var cancel=new ManualResetEvent(false))
+        using(var player=Process.Start(new ProcessStartInfo(typeof(PlayerChecks).Assembly.Location,"--test-player"){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
+        })){
+            var target=new IntPtr(long.Parse(player.StandardOutput.ReadLine()));
+            Check(SetProp(target,"Lunaflix.PlayerWindow.1",new IntPtr(player.Id)),"mark playback");
+            Check(SetProp(desktop.Handle,"Lunaflix.RemoteWindow.1",new IntPtr(1)) &&
+                  SetProp(tv.Handle,"Lunaflix.RemoteWindow.1",new IntPtr(1)),"mark both libraries");
+            Check(SetProp(other.Handle,"Lunaflix.PlayerWindow.1",new IntPtr(player.Id)),"stale player marker");
+            var windows=new[]{desktop.Handle,other.Handle,target,tv.Handle};
+            cancel.Set();
+            AirRemote.CloseWindows(windows,cancel,()=>false);
+            System.Windows.Forms.Application.DoEvents();
+            Check(!player.HasExited && !desktop.IsDisposed && !tv.IsDisposed,"new launch cancels pending closes");
+            cancel.Reset();
+            bool early=false;
+            desktop.FormClosing+=delegate{early|=!player.HasExited;};
+            tv.FormClosing+=delegate{early|=!player.HasExited;};
+            var closing=System.Threading.Tasks.Task.Run(()=>AirRemote.CloseWindows(windows,cancel,()=>false));
+            while(!closing.Wait(10))System.Windows.Forms.Application.DoEvents();
+            System.Windows.Forms.Application.DoEvents();
+            Check(player.HasExited && player.ExitCode==0 && !early,"wait for player exit before closing libraries");
+            Check(desktop.IsDisposed && tv.IsDisposed && !other.IsDisposed,"close both roles and ignore unrelated windows");
+        }
+        using(var desktop=new System.Windows.Forms.Form())
+        using(var cancel=new ManualResetEvent(false)){
+            Check(SetProp(desktop.Handle,"Lunaflix.RemoteWindow.1",new IntPtr(1)),"desktop only");
+            AirRemote.CloseWindows(new[]{desktop.Handle},cancel,()=>false);
+            System.Windows.Forms.Application.DoEvents();
+            Check(desktop.IsDisposed,"close desktop when TV library and player are already gone");
+        }
+    }
     static void CheckMoonlight(){
         var table=new byte[4+3*12];
         BitConverter.GetBytes(3).CopyTo(table,0);
@@ -30,9 +96,9 @@ internal static class PlayerChecks {
             table[offset+4]=(byte)(port>>8);table[offset+5]=(byte)port;
             BitConverter.GetBytes(201).CopyTo(table,offset+8);
         }
-        Check(MoonlightRefresh.OwnsStreamPorts(table,201),"Sunshine stream on consecutive UDP ports");
+        Check(SunshineStream.OwnsStreamPorts(table,201),"Sunshine stream on consecutive UDP ports");
         BitConverter.GetBytes(202).CopyTo(table,12);
-        Check(!MoonlightRefresh.OwnsStreamPorts(table,201),"another process cannot complete the stream");
+        Check(!SunshineStream.OwnsStreamPorts(table,201),"another process cannot complete the stream");
         bool connected=false;
         Func<bool,bool> wait=visible=>System.Threading.SpinWait.SpinUntil(()=> (RefreshWindow()!=IntPtr.Zero)==visible,1500);
         using(var refresh=new MoonlightRefresh(()=>connected)){
@@ -57,6 +123,8 @@ internal static class PlayerChecks {
             Check(wait(true),"reconnect");
         }
         Check(wait(false),"player exit removes corner");
+        CheckDisconnect();
+        CheckWindowClose();
     }
     static void CheckControlFades(RenderTargetBitmap frame){
         // Sample a strip away from the title, timeline and transport controls.
@@ -238,6 +306,7 @@ internal static class PlayerChecks {
 
     [STAThread] static int Main(string[] args) {
         try {
+            if(args.Length==1 && args[0]=="--test-player")return TestPlayer();
             if(args.Length==2)CheckPreviews(args[0],args[1]);
             var clicks=new PlayerMouse.Clicks();
             Check(!clicks.Down(true,100,50,50) && !clicks.Up(),"pass the first click to MPC");

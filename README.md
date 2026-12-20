@@ -26,6 +26,8 @@ Hover over the timeline to see a frame and timestamp without interrupting playba
 
 **Smoother playback on LG through Moonlight.** Open Lunaflix TV in Moonlight and play a movie or TV episode. When the paired Sunshine client name contains the word LG or webOS, Lunaflix updates a dark 4 × 4 pixel square in the upper-left corner of the player at the display refresh rate. This helps Sunshine send frames evenly during camera pans. The video keeps its original frame rate, resolution and HDR. The extra refresh uses more encoder time and stops when you pause, blank the screen, switch away, disconnect or close the video. It works with either set of playback controls. Desktop playback stays unchanged.
 
+**When the LG TV disconnects.** After three seconds without a stream, Lunaflix asks its players to close normally so MPC-BE can save your position. It then closes all Lunaflix TV and desktop windows, including ones you opened before streaming. A quick reconnect cancels cleanup. Standalone MPC-BE windows, other browser windows and the Lunaflix background server stay open.
+
 **Appearance.** Each video picks up your saved library theme, including custom colors. The timeline, focus underline and track selection use your accent. Dark accents brighten for visibility, and light backgrounds become tinted shadows behind the controls. TV layout uses the TV text size from Settings.
 
 The paw pointer follows your accent in the library and fullscreen controls. Aim with the arrow tip or the raised toe over a button. On the timeline, the vertical mark shows the exact position, and a double arrow appears while dragging. Text fields keep the standard caret. Windows and standalone MPC-BE keep their own cursors.

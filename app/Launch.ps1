@@ -9,6 +9,19 @@ if (Test-Path -LiteralPath $installConfig) {
 }
 . (Join-Path $appFolder 'Server-Watch.ps1')
 if ($Watch) { Start-LunaflixWatch $appFolder $dataFolder; exit }
+$tvLaunch=$TV -or $env:SUNSHINE_APP_NAME -in @('Lunaflix','Lunaflix TV')
+$role=if($tvLaunch){'tv'}else{'desktop'}
+$remote = Join-Path $appFolder 'Lunaflix-AirRemote.exe'
+if (!$Stop -and !$NoWindow) {
+    . (Join-Path $appFolder 'App-Window.ps1')
+    # Observe the stream even during a cold start or after the TV window
+    # closes while playback continues. Local launches leave the watch alone.
+    if ($tvLaunch -and $env:SUNSHINE_APP_NAME) {
+        $lg = [ReelroomAppWindow]::IsLgLaunch($role,$env:SUNSHINE_APP_NAME,$env:SUNSHINE_CLIENT_NAME)
+        $mode = if ($lg) { '--watch-lg' } else { '--cancel-lg-watch' }
+        Start-Process -FilePath $remote -ArgumentList $mode -WindowStyle Hidden -ErrorAction SilentlyContinue
+    }
+}
 $url = 'http://127.0.0.1:47831'
 $expectedVersion = [IO.File]::ReadAllText((Join-Path $appFolder 'version.txt')).Trim()
 if (!$Stop -and !$Restart) {
@@ -49,13 +62,10 @@ try {
 } catch { throw 'Lunaflix could not load its updated server. Close Lunaflix and run Start Lunaflix.cmd again.' }
 if ($NoWindow) { exit }
 $windowUrl = $url + '/?v=' + $expectedVersion
-$tvLaunch=$TV -or $env:SUNSHINE_APP_NAME -in @('Lunaflix','Lunaflix TV')
-$role=if($tvLaunch){'tv'}else{'desktop'}
 $windowUrl += '&launcher='+$role
 if ($tvLaunch) { $windowUrl += '&layout=tv' }
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 if (Test-Path -LiteralPath $edge) {
-    . (Join-Path $appFolder 'App-Window.ps1')
     # Each app window owns its Edge settings. Seed a new app profile before Edge
     # starts so it won't register and download its optional scareware image model.
     $profileName=if($tvLaunch){'TV Browser'}else{'Desktop Browser'}
@@ -96,7 +106,7 @@ if (Test-Path -LiteralPath $edge) {
                 # Sunshine launches the library, but a shared background server launches
                 # the player. Refresh the client marker even when Edge reuses a window.
                 [ReelroomAppWindow]::MarkLgStream($window,$role,$env:SUNSHINE_APP_NAME,$env:SUNSHINE_CLIENT_NAME)
-                Start-Process -FilePath (Join-Path $appFolder 'Lunaflix-AirRemote.exe') -WindowStyle Hidden -ErrorAction SilentlyContinue
+                Start-Process -FilePath $remote -WindowStyle Hidden -ErrorAction SilentlyContinue
             }
         }
     }

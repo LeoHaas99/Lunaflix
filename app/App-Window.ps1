@@ -42,8 +42,11 @@ public static class ReelroomAppWindow {
  public static bool Mark(IntPtr h,string role){return Array.IndexOf(Find(),h)>=0&&SetProp(h,Tag(role),new IntPtr(1));}
  public static bool MarkRemote(IntPtr h){return IsLibraryWindow(h)&&SetProp(h,"Lunaflix.RemoteWindow.1",new IntPtr(1));}
  const string LgStream="Lunaflix.LgStream.1";
+ public static bool IsLgLaunch(string role,string app,string client){
+  return role=="tv" && !String.IsNullOrEmpty(app) && System.Text.RegularExpressions.Regex.IsMatch(client??"", @"\b(LG|webOS)\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+ }
  public static void MarkLgStream(IntPtr h,string role,string app,string client){
-  if(role=="tv" && !String.IsNullOrEmpty(app) && System.Text.RegularExpressions.Regex.IsMatch(client??"", @"\b(LG|webOS)\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+  if(IsLgLaunch(role,app,client))
    SetProp(h,LgStream,new IntPtr(1));
   else RemoveProp(h,LgStream);
  }

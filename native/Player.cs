@@ -66,7 +66,7 @@ internal sealed class Player : IDisposable {
         title=label;style=overlayStyle;
         previews=previewSource;
         session=new MpcSession(channel);
-        if(lgStream)refresh=new MoonlightRefresh(MoonlightRefresh.HasStream);
+        if(lgStream)refresh=new MoonlightRefresh(()=>SunshineStream.Connected()==true);
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
         timer.Start();

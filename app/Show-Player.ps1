@@ -10,6 +10,7 @@ public static class ReelroomWindow {
  public delegate bool Callback(IntPtr hwnd, IntPtr extra);
  [DllImport("user32.dll")] public static extern bool EnumWindows(Callback cb, IntPtr extra);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool SetProp(IntPtr hwnd,string key,IntPtr data);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string name);
  public static int Receiver(uint pid,string name) {
   uint owner;
@@ -113,6 +114,8 @@ $playerName = [IO.Path]::GetFileNameWithoutExtension($Player)
 for ($attempt=0; $attempt -lt 50; $attempt++) {
  $candidates = @(Get-Process -Name $playerName -ErrorAction SilentlyContinue | Sort-Object @{Expression={if($_.Id -eq $startedId){0}else{1}}})
  foreach ($candidate in $candidates) {
+  # Only fall back to a reused window once the forwarding process has exited.
+  if($candidate.Id -ne $startedId -and $startedId -in $candidates.Id){continue}
   if($candidate.Path -ne $Player){continue}
   $handle = [ReelroomWindow]::Find([uint32]$candidate.Id)
   if ($handle -eq [IntPtr]::Zero) { continue }
@@ -124,6 +127,8 @@ for ($attempt=0; $attempt -lt 50; $attempt++) {
   [ReelroomWindow]::Activate($handle)
   Start-Sleep -Milliseconds 150
   if ([ReelroomWindow]::IsWindowVisible($handle)) {
+   # Identify this exact MPC window even with the overlay or return shortcut off.
+   $null=[ReelroomWindow]::SetProp($handle,'Lunaflix.PlayerWindow.1',[IntPtr]$candidate.Id)
    # A new launch takes over the existing binding and captures the window that started this title.
    try{$old=[Threading.EventWaitHandle]::OpenExisting('Local\Lunaflix.TV.Stop.'+$candidate.Id);try{[void]$old.Set()}finally{$old.Dispose()}}catch{}
    $shortcut=$false
