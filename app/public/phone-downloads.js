@@ -1,4 +1,5 @@
 import {glyph} from './avatar-presets.js';
+import {runDownload} from './phone-transfer.js';
 import {installedMobile,savedTitles,deleteDownload,savedPosition,loadPoster,removePoster,pendingDownloads,saveQueue} from './phone-storage.js';
 
 const $=id=>document.getElementById(id);
@@ -115,8 +116,31 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
  const picker=downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show});
- const pending=pendingDownloads();
- let active,worker,fault='',available=false;
+ let pending=pendingDownloads();
+ const awake=$('download-awake'),keepAwake=awake.querySelector('input');
+ let screenLock;
+ function syncAwake(){
+  awake.hidden=!navigator.wakeLock||!active||!!active.background;
+  if(!awake.hidden&&keepAwake.checked)return;
+  keepAwake.checked=false;
+  screenLock?.release().catch(()=>{});
+  screenLock=null;
+ }
+ keepAwake.onchange=async()=>{
+  if(!keepAwake.checked)return syncAwake();
+  keepAwake.disabled=true;
+  try{
+   const lock=screenLock=await navigator.wakeLock.request('screen');
+   lock.onrelease=()=>{
+    if(screenLock===lock){screenLock=null;keepAwake.checked=false;}
+   };
+   syncAwake();
+  }catch{
+   keepAwake.checked=false;
+   $('download-status').textContent='This phone couldn’t keep the screen awake. Downloads will resume when you return.';
+  }finally{keepAwake.disabled=false;}
+ };
+ let active,fault='',available=false;
  const posters=new Map();
  $('download-reconnect').onclick=()=>location.reload();
  dialog.onclose=()=>{
@@ -143,8 +167,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  }
  function cancel(job){
   if(job===active){
-   worker.postMessage({cancel:true});
    job.cancelled=true;
+   job.controller.abort();
    job.status='Cancelling…';
   }else jobs.delete(job.file.id);
   saveQueue(jobs.values());
@@ -153,13 +177,11 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  function pump(){
   if(active)return;
   const job=[...jobs.values()].find(entry=>!entry.error);
-  if(!job){
-   worker?.terminate();worker=null;
-   return;
-  }
+  if(!job)return;
   active=job;
   job.status=canConvert()?'Preparing':'Downloading';
   job.percent=job.size=job.minutes=null;
+  job.background=false;
   update();
   const finish=({saved:file,error})=>{
    active=null;
@@ -178,25 +200,28 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
    if(!active)update();
   };
   try{
-   worker??=new Worker('/phone-writer.js',{type:'module'});
-   worker.onmessage=({data})=>{
-    if(data.status){
-     if(job.cancelled)return;
-     job.percent=data.percent;
-     job.status=data.status+(data.percent==null?'':' · '+data.percent+'%');
-     job.size=data.size;
-     job.minutes=data.minutes;
-     const status=$('current-download');
-     if(status)progress(status,job);
-     describe(titleButton);
-    }else finish(data);
-   };
-   worker.onerror=()=>{
-    worker.terminate();worker=null;
-    finish({error:'Could not start the download. Reopen the app at home.'});
-   };
-   worker.postMessage({file:job.file,conversion:canConvert(),quality:job.quality});
+   job.controller=new AbortController();
+   runDownload(job,canConvert(),job.controller.signal,data=>{
+    if(job.cancelled)return;
+    job.percent=data.percent;
+    job.status=data.status+(data.percent==null?'':' · '+data.percent+'%');
+    job.size=data.size;
+    job.minutes=data.minutes;
+    if(data.background&&!job.background&&!dialog.open)notify('Downloading in the background. You can lock your phone.');
+    job.background=data.background;
+    syncAwake();
+    const status=$('current-download');
+    if(status)progress(status,job);
+    if(dialog.open)$('download-status').textContent=queueMessage();
+    describe(titleButton);
+   }).then(saved=>finish({saved}),error=>finish({error:error.message}));
   }catch{finish({error:'Downloads are unavailable. Reopen the app at home.'});}
+ }
+ function queueMessage(){
+  if(active?.background)return 'You can lock your phone. Stay on home Wi-Fi.'+
+   (jobs.size>1?' Reopen Lunaflix to start the next item.':'');
+  if(active?.status==='Reconnecting…')return 'Waiting for home Wi-Fi. Saved progress will be kept.';
+  return 'Keep Lunaflix open on home Wi-Fi. Interrupted downloads resume here.';
  }
  function enqueue(files,quality){
   if(!files.length||!available)return show();
@@ -204,7 +229,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   for(const file of files)jobs.set(file.id,{file,quality,status:'Queued'});
   const persisted=saveQueue(jobs.values());
   if(active)update();else pump();
-  notify(persisted?'Saving to Downloads. Keep Lunaflix open on home Wi-Fi.':'Keep Lunaflix open. This phone couldn’t save the queue.');
+  notify(persisted?'Added to Downloads.':'Keep Lunaflix open. This phone couldn’t save the queue.');
  }
  function describe(button){
   const files=actions.get(button);
@@ -235,6 +260,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   for(const button of document.querySelectorAll('.download-episode'))describe(button);
  }
  function update(){
+  syncAwake();
   refreshButtons();
   picker.refresh();
   if(dialog.open)render();
@@ -246,6 +272,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   try{
    for(const file of files){
     await deleteDownload(file.id);
+    if(pending.some(entry=>entry.id===file.id)){
+     pending=pending.filter(entry=>entry.id!==file.id);
+     saveQueue(pending);
+    }
     saved.delete(file.id);
     if(file.groupId&&![...saved.values()].some(f=>f.groupId===file.groupId)){
      await removePoster(file.groupId).catch(()=>{});
@@ -277,7 +307,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   const total=all.reduce((sum,file)=>sum+(file.size||0),0);
   $('downloads-size').textContent=total?bytes(total)+' on this phone':'Watch movies and episodes without Wi-Fi.';
   $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
-   jobs.size?'Keep Lunaflix open on home Wi-Fi while saving.':all.length?'':'Choose Download on a movie or show to save it here.');
+   jobs.size?queueMessage():all.length?'':'Choose Download on a movie or show to save it here.');
   queue.replaceChildren();
   if(jobs.size>1){
    const heading=node('div',null,'heading');
@@ -327,7 +357,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
     const copy=node('span');
     const position=savedPosition(file.id);
     copy.append(node('strong',series?label(file):file.edition||file.year||'Movie'),
-     node('small',file.incomplete?'Remove and try again':(position?'Resume · ':'Play · ')+bytes(file.size)));
+     node('small',file.incomplete?(pending.some(job=>job.id===file.id)?'Paused · Reconnect at home':'Remove and try again'):
+      (position?'Resume · ':'Play · ')+bytes(file.size)));
     play.append(glyph('play'),copy);
     const del=control('Delete',()=>remove([file]),'secondary');
     del.setAttribute('aria-label','Delete '+label(file));
@@ -340,6 +371,13 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  async function init(){
   try{
    for(const file of await savedTitles())saved.set(file.id,file);
+   // The browser may have completed an item after the window closed. Clear
+   // it from the queue even on an offline launch, before it can be deleted.
+   const unfinished=pending.filter(({id})=>!saved.has(id)||saved.get(id).incomplete);
+   if(unfinished.length!==pending.length){
+    pending=unfinished;
+    saveQueue(pending);
+   }
    if(!navigator.serviceWorker||!navigator.locks)throw Error();
    // On the first launch after an upgrade, ready can resolve to the previous
    // worker before the new shell finishes installing.

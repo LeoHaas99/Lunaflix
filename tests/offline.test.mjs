@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
- pendingDownloads,saveQueue,resumeDownload} from '../app/public/phone-storage.js';
+ pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON} from '../app/public/phone-storage.js';
 import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
 
@@ -117,8 +117,20 @@ class Folder extends Map{
   if(!this.has(key)&&!create)throw new DOMException('Missing','NotFoundError');
   return {
    getFile:async()=>new Blob([this.get(key)]),
+   createWritable:async({keepExistingData}={})=>{
+    let data=keepExistingData?this.get(key):Buffer.alloc(0);
+    return {
+     truncate:async offset=>{data=data.subarray(0,offset);},
+     seek:async offset=>assert.equal(offset,data.length),
+     write:async part=>{
+      const chunk=typeof part==='string'?Buffer.from(part):Buffer.from(await part.arrayBuffer());
+      data=Buffer.concat([data,chunk]);
+     },
+     close:async()=>this.set(key,data)
+    };
+   },
    createSyncAccessHandle:async()=>({
-    truncate:()=>this.set(key,Buffer.alloc(0)),
+    truncate:offset=>this.set(key,offset?this.get(key).subarray(0,offset):Buffer.alloc(0)),
     write:(chunk,{at})=>{
      assert.equal(this.get(key).length,at);
      this.set(key,Buffer.concat([this.get(key),chunk]));
@@ -136,7 +148,7 @@ function storage(t){
  const local=new Map();
  for(const [object,key,value] of [
   [navigator,'storage',{getDirectory:async()=>root,estimate:async()=>space}],
-  [navigator,'locks',{request:async(id,options,run)=>run({})}],
+  [navigator,'locks',{request:async(id,options,run)=>(run??options)({})}],
   [globalThis,'localStorage',{getItem:id=>local.get(id),setItem:(id,v)=>local.set(id,v),removeItem:id=>local.delete(id)}]
  ]){
   const old=Object.getOwnPropertyDescriptor(object,key);
@@ -198,4 +210,69 @@ test('quota, cancellation, partial responses and wrong sizes never publish incom
  space.quota=5;
  await assert.rejects(run(video()),/Not enough room/);
  assert.deepEqual(await savedTitles(),[]);
+});
+
+const fragment=(text,range,etag='"v1"')=>new Response(text,{status:range?206:200,headers:{
+ 'Content-Type':'video/mp4',ETag:etag,'Content-Length':range?String(text.length):'6',
+ ...(range?{'Content-Range':range}:{})
+}});
+
+test('a partial file resumes at its byte offset only with matching range, size, format and validator',async t=>{
+ const {root}=storage(t),{signal}=new AbortController();
+ await assert.rejects(saveDownload(file,fragment('abc'),signal),/interrupted/);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads');
+ assert.equal(await resumeDownload(folder,file.id),undefined);
+ const partial=await partialDownload(folder,file.id);
+ assert.deepEqual(partial,{offset:3,size:6,etag:'"v1"',format:'mp4'});
+ assert.equal((await savedTitles())[0].incomplete,true);
+ for(const response of [fragment('def','bytes 2-4/6'),fragment('def','bytes 3-5/6','"v2"'),
+  fragment('def','bytes 3-5/7'),fragment('de','bytes 3-4/5')]){
+  await assert.rejects(saveDownload(file,response,signal,null,partial),/safely/);
+  assert.deepEqual(await partialDownload(folder,file.id),partial);
+ }
+ const progress=[];
+ await saveDownload(file,fragment('def','bytes 3-5/6'),signal,n=>progress.push(n),partial);
+ assert.deepEqual(progress,[3,6]);
+ assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdef');
+ assert.equal(await partialDownload(folder,file.id),undefined);
+});
+
+test('a stale If-Range starts the replacement from byte zero without mixing copies',async t=>{
+ const {root}=storage(t),{signal}=new AbortController();
+ await assert.rejects(saveDownload(file,fragment('abc'),signal),/interrupted/);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads');
+ const partial=await partialDownload(folder,file.id);
+ await saveDownload(file,fragment('uvwxyz',null,'"v2"'),signal,null,partial);
+ assert.equal(await (await readDownload(folder,file.id)).video.text(),'uvwxyz');
+});
+
+test('background completion preserves only consecutive matching parts and publishes once complete',async t=>{
+ const {root}=storage(t),events={};
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'self');
+ Object.defineProperty(globalThis,'self',{configurable:true,value:{addEventListener(type,handler){events[type]=handler;}}});
+ t.after(()=>{if(previous)Object.defineProperty(globalThis,'self',previous);else delete globalThis.self;});
+ await import('../app/public/phone-background.js');
+ const folder=await root.getDirectoryHandle('lunaflix-downloads',{create:true});
+ const token='lunaflix-'+file.id+'-1',name=file.id+'.job';
+ const part=(key,offset,data,tag='"v1"')=>({
+  request:new Request('https://example.test/video?part='+key),
+  responseReady:Promise.resolve(new Response(data,{headers:{
+   'Content-Type':'video/mp4','Content-Length':String(data.length),'ETag':tag,
+   'X-Video-Size':'9','X-Video-Offset':String(offset)
+  }}))
+ });
+ async function receive(type,records){
+  let finished;
+  events[type]({registration:{id:token,matchAll:async()=>records},waitUntil(promise){finished=promise;}});
+  await finished;
+ }
+ await writeJSON(folder,name,{file,token,offset:0,parts:3,state:'running'});
+ await receive('backgroundfetchfail',[part('2-3-0',6,'ghi'),part('0-3-0',0,'abc'),part('1-3-0',3,'def','"v2"')]);
+ assert.equal((await partialDownload(folder,file.id)).offset,3);
+ assert.equal((await readJSON(folder,name)).state,'retry');
+ assert.equal((await savedTitles())[0].incomplete,true);
+ await writeJSON(folder,name,{file,token,offset:3,parts:2,etag:'"v1"',state:'running'});
+ await receive('backgroundfetchsuccess',[part('1-2-3',6,'ghi'),part('0-2-3',3,'def')]);
+ assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdefghi');
+ assert.equal(folder.has(name),false);
 });

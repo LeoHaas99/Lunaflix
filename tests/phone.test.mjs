@@ -300,6 +300,27 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal(range.headers.get('content-range'),'bytes 2-5/10');
  assert.equal(await range.text(),'2345');
  assert.equal((await fetch(base+'/video/'+item.id,{headers:{...headers,Range:'bytes=10-'}})).status,416);
+ const video=base+'/video/'+item.id,etag=range.headers.get('etag');
+ assert.match(etag,/^"[a-f0-9]{64}"$/);
+ const resume=await fetch(video,{headers:{...headers,Range:'bytes=6-','If-Range':etag}});
+ assert.equal(resume.status,206);
+ assert.equal(await resume.text(),'6789');
+ assert.equal((await fetch(video+'?part=1-2-0')).status,401);
+ for(const invalid of ['2-2-0','0-0-0','0-257-0','0-2--1'])
+  assert.equal((await fetch(video+'?part='+invalid,{headers})).status,400);
+ const parts=await Promise.all([0,1,2].map(i=>fetch(video+'?part='+i+'-3-2',{headers:{...headers,'If-Match':etag}})));
+ assert.deepEqual(parts.map(r=>r.headers.get('x-video-offset')),['2','4','7']);
+ assert.ok(parts.every(r=>r.headers.get('etag')===etag&&r.headers.get('x-video-size')==='10'));
+ assert.equal((await Promise.all(parts.map(r=>r.text()))).join(''),'23456789');
+ const within=await fetch(video+'?part=1-2-0',{headers:{...headers,Range:'bytes=2-'}});
+ assert.equal(within.headers.get('content-range'),'bytes 2-4/5');
+ assert.equal(await within.text(),'789');
+ await writeFile(item.path,'replacement');
+ const fresh=await fetch(video,{headers:{...headers,Range:'bytes=6-','If-Range':etag}});
+ assert.equal(fresh.status,200);
+ assert.notEqual(fresh.headers.get('etag'),etag);
+ assert.equal(await fresh.text(),'replacement');
+ assert.equal((await fetch(video+'?part=0-2-0',{headers:{...headers,'If-Match':etag}})).status,412);
  assert.deepEqual(await (await post('/api/history',{id:item.id,position:300,duration:2000,heartbeat:true},headers)).json(),{ok:true});
  assert.equal(profiles.startTime(profiles.get(guest.id),item.id,{}),300);
  assert.equal(profiles.startTime(profiles.get(),item.id,{}),0);

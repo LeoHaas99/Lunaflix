@@ -448,6 +448,7 @@ input[type=checkbox] { appearance:auto; -webkit-appearance:checkbox; accent-colo
 #downloads>.heading { position:sticky; top:0; background:var(--bg); padding-block:.8rem; z-index:1; }
 #downloads-size,#download-status,#downloads small { display:block; color:var(--muted); font-size:.86rem; }
 #download-status:not(:empty) { margin-top:.8rem; padding:.85rem 1rem; border-radius:.55rem; background:var(--tone); }
+#download-awake { display:flex; align-items:center; gap:.65rem; min-height:48px; margin-top:.4rem; font-size:.92rem; }
 #download-list,#download-queue:not(:empty) { margin:1.15rem 0; }
 #download-list section { margin-top:1.45rem; }
 #download-list .heading { justify-content:flex-start; gap:.9rem; }

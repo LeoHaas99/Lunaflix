@@ -58,6 +58,8 @@ const assets = {
  '/icon-512.png':['icon-512.png','image/png'],
  '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],
  '/phone-worker.js':['phone-worker.js','text/javascript; charset=utf-8'],
+ '/phone-background.js':['phone-background.js','text/javascript; charset=utf-8'],
+ '/phone-transfer.js':['phone-transfer.js','text/javascript; charset=utf-8'],
  '/phone-downloads.js':['phone-downloads.js','text/javascript; charset=utf-8'],
  '/phone-storage.js':['phone-storage.js','text/javascript; charset=utf-8'],
  '/phone-writer.js':['phone-writer.js','text/javascript; charset=utf-8'],
@@ -95,10 +97,12 @@ async function readJSON(req){
  return JSON.parse(body);
 }
 
-function mediaHeaders(req,res,type,size){
+function mediaHeaders(req,res,type,size,etag){
  let start=0,end=size-1;
- if(req.headers.range){
-  const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+ const requested=req.headers.range;
+ const partial=requested&&(!req.headers['if-range']||req.headers['if-range']===etag);
+ if(partial){
+  const range=/^bytes=(\d*)-(\d*)$/.exec(requested);
   if(range?.[1]) {
    start=Number(range[1]);
    if(range[2])end=Math.min(end,Number(range[2]));
@@ -111,20 +115,34 @@ function mediaHeaders(req,res,type,size){
   }
   res.setHeader('Content-Range',`bytes ${start}-${end}/${size}`);
  }
- res.writeHead(req.headers.range?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1});
+ res.writeHead(partial?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1});
  return {start,end};
 }
 
-async function streamVideo(req,res,file,type){
+async function streamVideo(req,res,file,type,part){
  const handle=await open(file,'r').catch(()=>null);
  if(!handle)return json(res,404,{error:'This video is unavailable. Check the media drive.'});
  try{
-  const {size}=await handle.stat();
-  const range=mediaHeaders(req,res,type,size);
+  const {size,mtimeMs,ctimeMs,ino}=await handle.stat();
+  const etag='"'+digest(JSON.stringify([file,ino,size,mtimeMs,ctimeMs])).toString('hex')+'"';
+  res.setHeader('ETag',etag);
+  if(req.headers['if-match']&&req.headers['if-match']!==etag)return res.writeHead(412).end();
+  let offset=0,length=size;
+  if(part){
+   // Each browser-managed request is independently resumable, even when
+   // the final MP4 size wasn't known when the phone scheduled the work.
+   const [index,count,from]=part;
+   if(from>=size||count>size-from)return res.writeHead(416).end();
+   offset=from+Math.floor((size-from)*index/count);
+   length=from+Math.floor((size-from)*(index+1)/count)-offset;
+   res.setHeader('X-Video-Offset',offset);
+   res.setHeader('X-Video-Size',size);
+  }
+  const range=mediaHeaders(req,res,type,length,etag);
   if(!range)return;
   const {start,end}=range;
   if(req.method==='HEAD'||size===0)return res.end();
-  await pipeline(handle.createReadStream({start,end,autoClose:false}),res);
+  await pipeline(handle.createReadStream({start:start+offset,end:end+offset,autoClose:false}),res);
  }finally{await handle.close();}
 }
 
@@ -173,7 +191,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
   const current=preparation={key,id:item.id,state:'pending',copyHEVC,subtitle:subtitle??null,quality};
-  void (async()=>{
+  current.finished=(async()=>{
    try{
     if(await matchesPrepared(preparedFile,key)){
      current.state='ready';
@@ -400,17 +418,32 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
     const item=items().find(file=>file.id===match[1]);
+    let part;
+    if(url.searchParams.has('part')){
+     const value=url.searchParams.get('part');
+     if(!/^\d{1,3}-\d{1,3}-\d{1,16}$/.test(value))return res.writeHead(400).end();
+     part=value.split('-').map(Number);
+     if(part[0]>=part[1]||part[1]>256||!Number.isSafeInteger(part[2]))return res.writeHead(400).end();
+    }
     if(url.searchParams.has('prepared')){
+     // Only wait for a conversion already started by an authenticated POST.
+     // Locking the screen can suspend the phone's normal preparation poll.
+     if(part&&item&&preparation?.id===item.id&&preparation.state==='pending'&&
+        preparation.subtitle===null&&preparation.quality===url.searchParams.get('quality')){
+      const keepAlive=setInterval(()=>{if(!res.destroyed)res.writeProcessing();},15000);
+      try{await preparation.finished;}finally{clearInterval(keepAlive);}
+      if(res.destroyed)return;
+     }
      if(!item||preparation?.id!==item.id||preparation.state!=='ready'||preparation.subtitle!==url.searchParams.get('subtitle')||
         preparation.quality!==(url.searchParams.get('quality')??'auto'))
       return json(res,404,{error:'The phone copy is unavailable.'});
      preparedReaders++;
-     try{return await streamVideo(req,res,preparedFile,'video/mp4');}
+     try{return await streamVideo(req,res,preparedFile,'video/mp4',part);}
      finally{preparedReaders--;}
     }
     const type=item&&videoTypes[path.extname(item.path).toLowerCase()];
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
-    return await streamVideo(req,res,item.path,type);
+    return await streamVideo(req,res,item.path,type,part);
    }
    const favoriteChange=route==='/api/favorites'&&req.method==='POST'&&saveFavorite;
    if((route==='/api/history'&&['GET','POST'].includes(req.method))||favoriteChange){

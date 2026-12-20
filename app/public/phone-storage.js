@@ -20,7 +20,7 @@ export function pendingDownloads(){
 }
 
 export function saveQueue(jobs){
- const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,quality})=>({id:file.id,quality}));
+ const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality})=>({id:file?.id??id,quality}));
  try{
   if(entries.length)localStorage.setItem(queueKey,JSON.stringify(entries));
   else localStorage.removeItem(queueKey);
@@ -55,19 +55,53 @@ export async function downloadFolder(){
 }
 
 const readFile=async(folder,name)=>(await folder.getFileHandle(name)).getFile();
+export const readJSON=async(folder,name)=>JSON.parse(await (await readFile(folder,name)).text());
+
+export async function writeJSON(folder,name,value){
+ const file=await folder.getFileHandle(name,{create:true});
+ const text=JSON.stringify(value);
+ // Only dedicated workers have sync access handles. Service workers publish
+ // browser-managed downloads with an atomic asynchronous write instead.
+ if(file.createWritable){
+  const stream=await file.createWritable();
+  await stream.write(text);
+  await stream.close();
+ }else{
+  const blob=new Blob([text]);
+  await writeFile(folder,name,blob.stream(),blob.size,new AbortController().signal);
+ }
+}
+
+export function offlineMetadata({id,groupId,kind,title,year,season,episode,episodeTitle,edition}){
+ return {id,groupId,kind,title,year,season,episode,episodeTitle,edition};
+}
+
+export async function partialDownload(root,id){
+ if(!idPattern.test(id))throw Error('Invalid download.');
+ try{
+  const folder=await root.getDirectoryHandle(id);
+  const {size,etag,format}=await readJSON(folder,'partial.json');
+  if(!Number.isSafeInteger(size)||size<1||!/^"[^"]+"$/.test(etag)||!['mp4','webm'].includes(format))return;
+  const video=await readFile(folder,'video.'+format);
+  if(video.size>size)return;
+  return {size,etag,format,offset:Math.min(video.size,size-1)};
+ }catch(error){
+  if(error.name!=='NotFoundError'&&!(error instanceof SyntaxError))throw error;
+ }
+}
 
 export async function readDownload(root,id){
  if(!idPattern.test(id))throw Error('Invalid download.');
  const folder=await root.getDirectoryHandle(id);
- const file=JSON.parse(await (await readFile(folder,'title.json')).text());
+ const file=await readJSON(folder,'title.json');
  if(file.id!==id||!file.size||!['mp4','webm'].includes(file.format))throw Error('Incomplete download.');
  const video=await readFile(folder,'video.'+file.format);
  if(video.size!==file.size)throw Error('Incomplete download.');
  return {file,video};
 }
 
-// A reload can kill the writer before it flushes the video and publishes
-// title.json. Only the next writer holding the same lock can reclaim it.
+// Never reclaim a completed copy. A partial with an entity tag is safe to
+// resume. Only an unidentified, unpublished file needs a fresh start.
 export async function resumeDownload(root,id){
  try{return (await readDownload(root,id)).file;}
  catch(error){
@@ -80,6 +114,7 @@ export async function resumeDownload(root,id){
  try{await folder.getFileHandle('title.json');}
  catch(error){
   if(error.name!=='NotFoundError')throw error;
+  if(await partialDownload(root,id))return;
   await root.removeEntry(id,{recursive:true});
   return;
  }
@@ -123,12 +158,12 @@ export function savePosition(id,position){
  try{localStorage.setItem('lunaflix-position-'+id,String(position));}catch{}
 }
 
-async function writeFile(folder,name,source,size,signal,progress){
+async function writeFile(folder,name,source,size,signal,progress,offset=0){
  const file=await folder.getFileHandle(name,{create:true});
  const handle=await file.createSyncAccessHandle();
- let bytes=0;
+ let bytes=offset,flushed=offset;
  try{
-  handle.truncate(0);
+  handle.truncate(offset);
   const reader=source.getReader();
   for(;;){
    signal.throwIfAborted();
@@ -138,40 +173,54 @@ async function writeFile(folder,name,source,size,signal,progress){
    const written=handle.write(value,{at:bytes});
    if(written!==value.length)throw Error('Could not save the complete file. Check free space.');
    bytes+=written;
+   if(bytes-flushed>=8*1024*1024){handle.flush();flushed=bytes;}
    progress?.(bytes,size);
   }
   if(bytes!==size)throw Error('Transfer interrupted. Reconnect to home Wi-Fi and retry.');
-  handle.flush();
- }finally{handle.close();}
+ }finally{
+  try{handle.flush();}finally{handle.close();}
+ }
 }
 
-export async function saveDownload(file,response,signal,progress){
+export async function saveDownload(file,response,signal,progress,partial){
  if(!idPattern.test(file.id))throw Error('Invalid download.');
- const size=Number(response.headers.get('Content-Length'));
+ const length=Number(response.headers.get('Content-Length'));
+ const etag=response.headers.get('ETag');
+ const offset=response.status===206?partial?.offset:0;
+ const size=offset+length;
  const format={'video/mp4':'mp4','video/webm':'webm'}[response.headers.get('Content-Type')?.split(';')[0]];
- if(response.status!==200||!Number.isSafeInteger(size)||size<=0||!format||!response.body)
+ if(response.status===206&&(!offset||partial.etag!==etag||partial.format!==format||partial.size!==size||
+    response.headers.get('Content-Range')!=='bytes '+offset+'-'+(size-1)+'/'+size))
+  throw Error('Could not resume a complete video safely.');
+ if(![200,206].includes(response.status)||!Number.isSafeInteger(size)||length<=0||!format||!response.body)
   throw Error('Could not get a complete video from the PC. Try again at home.');
  const space=await navigator.storage.estimate?.();
- if(space&&space.quota-space.usage<size)throw Error('Not enough room. Free some phone storage and retry.');
+ if(space&&space.quota-space.usage<length)throw Error('Not enough room. Free some phone storage and retry.');
  const root=await downloadFolder();
  // Never truncate a previously completed download, even on a stale retry.
  const exists=await root.getDirectoryHandle(file.id).then(()=>true,error=>{
   if(error.name!=='NotFoundError')throw error;
   return false;
  });
- if(exists)throw Error('Remove the previous copy in Downloads first.');
+ if(exists){
+  if(!partial||await resumeDownload(root,file.id))throw Error('Remove the previous copy in Downloads first.');
+  // If-Range returns 200 when the source changed. Discard only stale bytes.
+  if(!offset)await root.removeEntry(file.id,{recursive:true});
+ }
  const folder=await root.getDirectoryHandle(file.id,{create:true});
+ const resumable=/^"[^"]+"$/.test(etag);
  try{
-  await writeFile(folder,'video.'+format,response.body,size,signal,progress);
+  if(resumable&&!offset)await writeJSON(folder,'partial.json',{etag,size,format});
+  if(offset)progress?.(offset,size);
+  await writeFile(folder,'video.'+format,response.body,size,signal,progress,offset);
   signal.throwIfAborted();
-  const {id,groupId,kind,title,year,season,episode,episodeTitle,edition}=file;
-  const saved={id,groupId,kind,title,year,season,episode,episodeTitle,edition,size,format,playable:true};
-  const metadata=new Blob([JSON.stringify(saved)]);
-  await writeFile(folder,'title.json',metadata.stream(),metadata.size,signal);
+  const saved={...offlineMetadata(file),size,format,playable:true};
+  await writeJSON(folder,'title.json',saved);
+  await folder.removeEntry('partial.json').catch(()=>{});
   return saved;
  }catch(error){
   // Only this writer's uncommitted directory is removed on failure.
-  await root.removeEntry(file.id,{recursive:true}).catch(()=>{});
+  if(!resumable||signal.aborted)await root.removeEntry(file.id,{recursive:true}).catch(()=>{});
   throw error;
  }
 }

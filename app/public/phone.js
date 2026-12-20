@@ -21,7 +21,9 @@ const subtitles = $('subtitles');
 const season = $('season');
 const settings = phoneSettings();
 if('serviceWorker' in navigator&&window.isSecureContext){
- navigator.serviceWorker.register('/phone-worker.js').catch(()=>{});
+ const background=window.ServiceWorkerRegistration&&'backgroundFetch' in ServiceWorkerRegistration.prototype;
+ navigator.serviceWorker.register(background?'/phone-background.js':'/phone-worker.js',
+  {type:background?'module':'classic',updateViaCache:'none'}).catch(()=>{});
 }
 $('reconnect').onclick=()=>location.reload();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
