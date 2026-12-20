@@ -159,7 +159,7 @@ html[data-look=cinema] {
     gap:0;
     .poster {aspect-ratio:16/9;padding:0;container-type:inline-size;isolation:isolate;box-shadow:none}
     .poster :is(.stamp,.year,.poster-title) {display:none}
-    .cover {transition:opacity .2s}
+    &.missing-title .cover {transition:opacity .2s}
     .availability {font-size:clamp(10px,5.6cqw,26px)}
   }
   /* Leave room for the same focus outline as Movies at both page edges. */
@@ -177,7 +177,6 @@ html[data-look=cinema] {
     font:600 clamp(10px,5.25cqw,23px)/1.2 "Segoe UI",sans-serif;
     text-shadow:0 1px 5px #000;white-space:nowrap;
   }
-  .resume-copy .icon {width:.95em;height:.95em}
   .landscape-tile .season-badge {inset:.55em .55em auto auto}
   .card .poster-title {font-size:max(14px,1.12vw)}
   .poster .year {font-size:max(10px,.7vw)}

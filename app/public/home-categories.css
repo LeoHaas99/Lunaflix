@@ -20,5 +20,27 @@
 }
 :is(.resume-tile,.resume-play) .movie-brand img {bottom:24%;height:46%}
 :is(.resume-tile,.resume-play) .movie-brand strong {margin-bottom:13%}
+/* Move the layers inside the card so the pointer and TV focus stay put. */
+:is(.resume-tile,.resume-play) :is(.resume-copy,small) .icon {
+ box-sizing:content-box;width:.95em;height:.95em;padding:0;border-radius:50%;
+}
+@media (prefers-reduced-motion:no-preference) {
+ :is(.resume-tile,.resume-play) {
+  --reveal:.36s cubic-bezier(.2,.75,.25,1);
+  :is(.cover,.frame>img) {transition:transform .45s ease-out}
+  .movie-brand :is(img,strong) {transform-origin:50% 100%;transition:transform var(--reveal)}
+  :is(.resume-copy,small) .icon {
+   transition:padding var(--reveal),background-color .22s,color .22s;
+  }
+  progress {transform-origin:bottom;transition:transform var(--reveal)}
+ }
+ /* The banner tracks the last input, even with a mouse parked over another card. */
+ :is(.resume-tile.featured:is(:hover,:focus),.resume-play:is(:focus-visible,:active)) {
+  :is(.cover,.frame>img) {transform:scale(1.12);transition-duration:1.1s}
+  .movie-brand :is(img,strong) {transform:translateY(-6cqw) scale(.9)}
+  :is(.resume-copy,small) .icon {padding:.51em;color:#10151d;background-color:#fff}
+  progress {transform:scaleY(1.5)}
+ }
+}
 .movie-brand img[data-tone=black] {filter:brightness(0) invert(1) drop-shadow(0 2px 4px #000c)}
 .movie-brand img[data-tone=dark] {filter:brightness(1.2) drop-shadow(0 0 1px #fffc) drop-shadow(0 2px 5px #0009)}

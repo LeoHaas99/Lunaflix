@@ -152,7 +152,6 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 #missing-movie p { margin-block:1rem; }
 #missing-movie a { display:block; text-align:center; padding:.8rem; border-radius:5px; text-decoration:none; }
 .resume-play small { display:flex; align-items:center; gap:.35em; position:absolute; bottom:7%; left:4%; max-width:92%; white-space:nowrap; overflow:hidden; font-size:clamp(10px,5.8cqw,15px); font-weight:600; color:white; }
-.resume-play small .icon { width:.95em; height:.95em; }
 .resume-info { position:absolute; right:0; top:0; display:grid; justify-items:end; align-items:start; background:transparent; width:44px; height:44px; padding:5px; color:white; }
 .resume-info .icon { width:1.28rem; height:1.28rem; border-radius:50%; background:#05080e9c; }
 .shelf {
