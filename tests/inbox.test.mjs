@@ -37,6 +37,9 @@ test('waits for a quiet folder including nested incomplete markers and empty vid
  await write('Third/another.mkv');
  await write('Loose.mkv');
  await write('Loose.mkv.aria2');
+ await write('Finished/Sample/Sample.mkv');
+ await write('Finished/Film.sample.mkv');
+ await write('Finished/Film.sample.en.srt');
  const inbox=worker();
  await inbox.check();
  assert.deepEqual(inbox.list([]).files,[]);
@@ -117,4 +120,25 @@ test('a verified copy can still be filed when the owner already removed the orig
  const [approved]=plan(inbox,[{sourceId,name:'(2010) Film.mkv'}]);
  await copyImportFile(approved);
  assert.equal(await fs.readFile(approved.target,'utf8'),'example');
+});
+
+test('a staged replacement stays bound to the reviewed library file',async t=>{
+ const {worker,write,from,at}=await fixture(t);
+ const existing={kind:'movie',id:'old',path:at('Movies','(2024) Film.mkv'),title:'Film',year:'2024'};
+ await fs.writeFile(existing.path,'first version');
+ await write('Film.2024.mkv','second version');
+ const inbox=worker();
+ await inbox.check();
+ const [{sourceId}]=inbox.list([existing]).files;
+ const replacement=()=>planImport({kind:'movie',folder:'',files:[
+  {sourceId,name:'(2024) Film.mkv',action:'replace',replaceId:'old'}
+ ]},at('Movies'),inbox.downloads,[existing])[0];
+ const stale=replacement();
+ await fs.writeFile(existing.path,'changed');
+ await assert.rejects(copyImportFile(stale),/changed/);
+ assert.equal(await fs.readFile(from('Film.2024.mkv'),'utf8'),'second version');
+ assert.equal(await fs.readFile(existing.path,'utf8'),'changed');
+ await copyImportFile(replacement());
+ assert.equal(await fs.readFile(existing.path,'utf8'),'second version');
+ assert.deepEqual(await fs.readdir(at('Movies')),['(2024) Film.mkv']);
 });

@@ -1458,14 +1458,14 @@ function renderDownloads(){
  if(unmatched.length)$('#sourceEntries').insertAdjacentHTML('beforeend','<h3>Subtitles needing a match</h3>'+unmatched.map(f=>`<label class="download-entry"><input type="checkbox" data-manual-sub="${f.sourceId}" ${manualSubtitles.has(f.sourceId)?'checked':''}> Include for manual matching: ${esc(f.webkitRelativePath)}</label>`).join(''));
  const selected=videos.filter(f=>downloadChoices.get(f.sourceId).action!=='skip').length,pending=videos.some(f=>downloadChoices.get(f.sourceId).action==='pending');
  const next=multi?($('#downloadsKind').value==='movie'?'Choose a destination for each film on the next screen.':'Selected episodes share one series destination.'):'Click a title or episode folder to select it.';
- $('#sourceMessage').textContent=videos.length?`${videos.length} videos · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':next}`:'No verified videos ready in this category.';
+ $('#sourceMessage').textContent=videos.length?`${countLabel(videos.length,'video')} · ${selected} selected. ${pending?'Choose Replace or Second version for the duplicate matches.':next}`:'No verified videos ready in this category.';
  $('#sourceConfirm').disabled=!selected||pending;
 }
 function showInbox(inbox){
  if(!inbox)return;
  const {current,ready,checking,revision,warnings}=inbox;
  const fraction=current?current.bytes/current.size:0;
- const status=current?`${current.phase} · ${Math.floor(fraction*100)}% · ${current.name}`:checking?'Checking Downloads…':`${ready} files ready in the inbox`;
+ const status=current?`${current.phase} · ${Math.floor(fraction*100)}% · ${current.name}`:checking?'Checking Downloads…':countLabel(ready,'file')+' ready in the inbox';
  $('#inboxActivity').textContent=status;
  if(!$('#sourceDialog').open)return;
  $('#inboxStatus').textContent=status;

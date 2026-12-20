@@ -7,6 +7,8 @@ import {Downloads,duplicateCandidates,hashFile,inside,same} from './downloads.mj
 import {isVideo} from './public/subtitles.js';
 
 const snapshot=({dev,ino,size,mtimeMs,ctimeMs})=>({dev,ino,size,mtimeMs,ctimeMs});
+const sample=file=>/(^|\/)samples?\//i.test(file.webkitRelativePath)||
+ /(?:^|[._ -])sample(?:[._ -](?:\d+|[a-z]{2,3}))?$/i.test(path.parse(file.name).name);
 const unchanged=async(file,st)=>{
  const current=await fs.lstat(file).catch(()=>null);
  return current?.isFile()&&same(st,current)&&current.ctimeMs===st.ctimeMs&&await fs.realpath(file)===file;
@@ -77,8 +79,10 @@ export class Inbox{
   this.warnings=scan.warnings;
   // A user can remove the original after the copy is complete. Restore the
   // verified inbox entry without treating a changed original as the old one.
+  let changed=false;
   for(const [id,record] of Object.entries(this.records)){
    const {source,file}=record;
+   if(sample(file)){delete this.records[id];changed=true;continue;}
    if(source.root!==scan.path||this.scanner.entries.has(id)||scan.blocked.has(file.webkitRelativePath.split('/')[0]))continue;
    const missing=await fs.lstat(source.path).then(()=>false,e=>e.code==='ENOENT');
    if(missing&&await unchanged(record.path,record.st)){
@@ -86,16 +90,19 @@ export class Inbox{
     scan.files.push(file);
    }
   }
+  if(changed)this.save();
   const packs=new Map(),folders=new Map();
   for(const file of scan.files){
-   if(this.downloads.completed.has(file.sourceId))continue;
+   if(sample(file)||this.downloads.completed.has(file.sourceId))continue;
    const pack=file.webkitRelativePath.split('/')[0];
    if(!packs.has(pack))packs.set(pack,[]);
    packs.get(pack).push(file);
   }
   const available=new Set(scan.files.map(f=>f.sourceId));
   for(const id of this.ready.keys())if(!available.has(id))this.hide(id);
-  for(const [pack,files] of packs){
+  // Restore previously verified titles before starting another long copy.
+  const pending=files=>files.some(f=>!this.records[f.sourceId]);
+  for(const [pack,files] of [...packs].sort((a,b)=>pending(a[1])-pending(b[1]))){
    const kind=files.find(f=>isVideo(f.name))?.kind||'movie';
    try{
     if(!folders.has(kind))folders.set(kind,await inboxPath(this.settings(),scan.path,kind));

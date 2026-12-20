@@ -131,7 +131,7 @@ export class Downloads{
    }
   };await walk(root);
   if(quietBefore!==undefined){
-   if(blocked.size)warnings.push('Waiting for '+blocked.size+' unfinished or recently changed downloads.');
+   if(blocked.size)warnings.push('Waiting for '+blocked.size+' unfinished or recently changed '+(blocked.size===1?'download.':'downloads.'));
    return {path:root,files:files.filter(f=>!blocked.has(f.webkitRelativePath.split('/')[0])),warnings,blocked};
   }
   if(unfinished)warnings.push(`Skipped ${unfinished} unfinished qBittorrent media ${unfinished===1?'file':'files'}.`);
