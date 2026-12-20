@@ -402,6 +402,37 @@ input[type=checkbox] { appearance:auto; -webkit-appearance:checkbox; accent-colo
 .episode-row:has(.download-episode) { grid-template-columns:minmax(0,1fr) 2.6rem 2.6rem; }
 .download-episode { width:44px; padding:0; color:var(--muted); background:none; }
 #download-title.saved,.download-episode.saved { color:var(--highlight); }
+#download-options .heading { padding-block:.9rem; }
+#close-options { flex:none; margin-right:-.6rem; }
+#download-series select { margin-top:.65rem; }
+#download-summary { font-size:.93rem; color:var(--muted); margin-top:.8rem; }
+#download-summary:empty { display:none; }
+#download-quality { min-width:0; padding:0; margin:1.25rem 0 0; border:0; }
+#download-quality legend { padding:0; margin-bottom:.65rem; font-weight:620; }
+#download-quality label {
+ display:flex; align-items:center; gap:.6rem; padding:.9rem .75rem;
+ border-bottom:1px solid var(--line); cursor:pointer; font-weight:560;
+}
+#download-quality label:has(:checked) { background:var(--tone); border-radius:6px; border-color:transparent; }
+#download-quality input {
+ margin:0; padding:0; min-height:0; width:1.1rem; height:1.1rem; flex:none;
+ background:none; border:1px solid var(--muted); border-radius:50%;
+}
+#download-quality input:checked { border:5px solid var(--highlight); }
+#download-quality span { margin-left:auto; font-size:.88rem; font-variant-numeric:tabular-nums; font-weight:470; }
+#download-note { display:block; margin-top:.95rem; }
+#download-options .footer { display:grid; gap:.45rem; }
+#download-options .footer button { min-height:48px; }
+#view-downloads { color:var(--highlight); }
+#download-queue progress { display:block; width:100%; height:4px; margin-top:.45rem; accent-color:var(--highlight); }
+@media (max-height:660px) {
+ #download-options .heading { padding-block:.35rem; }
+ #download-name { font-size:1.15rem; }
+ #download-summary,#download-series select,#download-quality,#download-note { margin-top:.5rem; }
+ #download-quality legend { margin-bottom:.2rem; }
+ #download-quality label { min-height:44px; padding:.5rem .6rem; }
+ #download-options .footer { margin-top:.5rem; padding-block:.5rem max(.5rem,env(safe-area-inset-bottom)); }
+}
 #offline-library { margin:1rem 0; }
 #downloads { padding-bottom:var(--safe-bottom); background:var(--bg); }
 #downloads.offline {

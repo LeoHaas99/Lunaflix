@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {lstat,readFile,readdir,stat} from 'node:fs/promises';
+import {lstat,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -66,13 +66,13 @@ export function mediaProbe(ffmpeg){
   if(current?.key!==key){
    const info=ffprobe?run(ffprobe,[
     '-v','error','-protocol_whitelist','file','-show_entries',
-    'format=duration:format_tags=title:stream=index,codec_type,codec_name,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default:stream_side_data=side_data_type',
+    'format=duration:format_tags=title:stream=index,codec_type,codec_name,bit_rate,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default:stream_side_data=side_data_type',
     '-of','json',file,
    ],{windowsHide:true,timeout:10000}).then(({stdout})=>JSON.parse(stdout)).catch(()=>({})):{};
    current={key,info};
   }
   const {streams=[],format}=await current.info;
-  return {key,streams,title:format?.tags?.title,duration:Number(format?.duration)};
+  return {key,streams,title:format?.tags?.title,duration:Number(format?.duration),size:details.size};
  };
 }
 
@@ -142,8 +142,52 @@ export function videoOptions(streams,hevc,overlay,quality='auto'){
   '-maxrate',size.mbps+'M','-bufsize',size.buffer+'M',
   '-threads',String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2)))),
  ];
- const audio=a?.codec_name==='aac'&&a.profile==='LC'&&a.channels===2?['-c:a','copy']:['-c:a','aac','-ac','2','-b:a','128k'];
- return {copyHEVC,args:[...video,...audio]};
+ const copyAudio=a?.codec_name==='aac'&&a.profile==='LC'&&a.channels===2;
+ const audio=copyAudio?['-c:a','copy']:['-c:a','aac','-ac','2','-b:a','128k'];
+ return {copyHEVC,args:[...video,...audio],
+  videoRate:copyHEVC||copyH264?Number(v.bit_rate)||null:size.mbps*1e6,
+  audioRate:!a?0:copyAudio&&Number(a.bit_rate)||128000};
+}
+
+// Budget for the selected tracks and a little MP4 overhead. A variable-rate
+// encode may finish smaller. Remuxes without a video bitrate use file size.
+export function downloadSizes({streams,duration,size}){
+ const estimates={};
+ for(const quality of ['480','720','1080']){
+  const {videoRate,audioRate}=videoOptions(streams,false,null,quality);
+  estimates[quality]=!videoRate?size:duration>0?Math.ceil(duration*(videoRate+audioRate)/8*1.01):null;
+ }
+ return estimates;
+}
+
+export function preparationProgress(line,duration){
+ const match=/^out_time_us=(\d+)$/.exec(line);
+ if(!match)return;
+ const elapsed=Number(match[1])/1e6;
+ // FFmpeg still has to finish the MP4 index after the final frame.
+ return {seconds:Math.floor(elapsed),percent:duration>0?Math.min(99,Math.floor(elapsed/duration*100)):undefined};
+}
+
+// Keep only a fingerprint of the last successful conversion. Include both
+// the source/options key and the output stat so a partial file can't match.
+function preparedFingerprint({size,mtimeMs},key){
+ return createHash('sha256').update(JSON.stringify([key,size,mtimeMs])).digest('hex');
+}
+
+export async function rememberPrepared(file,key){
+ await writeFile(file+'.key',preparedFingerprint(await stat(file),key));
+}
+
+export async function preparedCopy(file){
+ try{
+  const saved=await readFile(file+'.key','utf8');
+  const info=await stat(file);
+  return {size:info.size,matches:key=>saved===preparedFingerprint(info,key)};
+ }catch{return null;}
+}
+
+export async function matchesPrepared(file,key){
+ return (await preparedCopy(file))?.matches(key)??false;
 }
 
 function trackLabel(code,description,fallback){

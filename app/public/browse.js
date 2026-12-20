@@ -273,7 +273,7 @@ let section='',titles=new Map(),catalogue=null,home=null,currentId='',mode=null;
 // A manual popover escapes the scrolling grid and the Home carousel's clip.
 // It stays inside the original button, so the entire preview shares its
 // click, context menu and remote focus. Reuse the live artwork as logos load.
-let preview;
+let preview,lastX,lastY;
 export const previewActive=()=>!!preview;
 function closePreview(){
  if(!preview)return;
@@ -325,10 +325,15 @@ function expand(){
 }
 function highlight(card,focused=false){
  if(mode!=='expanded'){if(card)select(card.dataset.id);return;}
- if(preview?.card===card)return;
+ if(preview&&preview.card===card){
+  if(preview.panel||focused)return;
+  // Wait for a pause even when crossing a single wide tile. Measure from
+  // the start of the pause so slow movement counts but hand jitter doesn't.
+  if(!preview.focused&&Math.hypot(lastX-preview.x,lastY-preview.y)<5)return;
+ }
  closePreview();
  if(!card?.matches('.catalogue-tile')||!card.showPopover)return;
- preview={card,focused,timer:setTimeout(expand,focused?750:650)};
+ preview={card,focused,x:lastX,y:lastY,timer:setTimeout(expand,focused?550:450)};
 }
 function drawPreview(g){
  const art=g.art||catalogue.artwork?.[g.id]||{},img=$('#previewImage');
@@ -414,7 +419,6 @@ document.addEventListener('pointerdown',e=>{
  if(card!==preview?.card)closePreview();
  if(card)select(card.dataset.id);
 });
-let lastX,lastY;
 document.addEventListener('pointermove',e=>{
  if(e.pointerType==='touch'||(e.clientX===lastX&&e.clientY===lastY))return;
  lastX=e.clientX;lastY=e.clientY;delete document.documentElement.dataset.remote;
@@ -428,6 +432,7 @@ document.addEventListener('pointerout',e=>{
  if(card&&e.pointerType!=='touch'&&!document.documentElement.dataset.remote&&card.contains(e.target)&&!card.contains(e.relatedTarget))closePreview();
 });
 // TV navigation may scroll a newly focused tile into view during its delay.
+document.addEventListener('wheel',closePreview,{passive:true});
 document.addEventListener('scroll',()=>{
  if(preview?.panel||!preview?.focused)closePreview();
 },true);

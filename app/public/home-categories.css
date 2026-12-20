@@ -25,6 +25,14 @@
  box-sizing:content-box;width:.95em;height:.95em;padding:0;border-radius:50%;
 }
 @media (prefers-reduced-motion:no-preference) {
+ /* Scale the artwork card in place. Continue Watching animates its own layers. */
+ .card.landscape-tile:not(.resume-tile) {
+  transition:scale .11s ease-out,transform .14s,opacity .18s;
+  &:focus-visible,html[data-remote=on] &:focus {scale:1.018}
+  @media (hover:hover) {
+   html:not([data-remote=on]) &:hover {scale:1.018}
+  }
+ }
  :is(.resume-tile,.resume-play) {
   --reveal:.36s cubic-bezier(.2,.75,.25,1);
   :is(.cover,.frame>img) {transition:transform .45s ease-out}

@@ -2,7 +2,9 @@ import http from 'node:http';
 import https from 'node:https';
 import {startPhoneHttps} from './phone-https.mjs';
 import {phoneName} from './phone-name.mjs';
-import {execFile} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {open, readFile, rm, stat} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
@@ -11,7 +13,8 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import {episodePreviews,mediaProbe,videoOptions,overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
+import {episodePreviews,mediaProbe,videoOptions,downloadSizes,preparationProgress,rememberPrepared,matchesPrepared,preparedCopy,
+ overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
@@ -21,7 +24,6 @@ const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
 const digest = value => createHash('sha256').update(value).digest();
 const defaultCodeLength=20, shortCodeLength=7;
-const run = promisify(execFile);
 const compress=promisify(gzip);
 const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm', '.mov':'video/quicktime', '.mkv':'video/x-matroska'};
 const artworkPath = /^\/artwork\/(?:movie|tv)-\d+-(?:poster|backdrop)\.(jpg|png)$/;
@@ -162,21 +164,46 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
  const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
+ const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality;
  async function prepare(item,retry,hevc,subtitle,quality){
   const source=await probe(item.path);
   const overlay=overlayIndex(source,subtitle);
   const {args,copyHEVC}=videoOptions(source.streams,hevc,overlay,quality);
-  const key=source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality;
+  const key=preparationKey(source,copyHEVC,subtitle,quality);
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
   const current=preparation={key,id:item.id,state:'pending',copyHEVC,subtitle:subtitle??null,quality};
   void (async()=>{
    try{
+    if(await matchesPrepared(preparedFile,key)){
+     current.state='ready';
+     return;
+    }
     await rm(preparedFile,{force:true});
-    await run(ffmpeg,[
-     '-hide_banner','-loglevel','error','-nostdin','-y','-protocol_whitelist','file','-i',item.path,
+    const encoder=spawn(ffmpeg,[
+     '-nostdin','-nostats','-progress','pipe:1','-y','-protocol_whitelist','file','-i',item.path,
      '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
-    ],{windowsHide:true,timeout:60*60*1000});
+    ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
+    // A long 4K source can take over an hour. Time out a stalled encoder
+    // without cutting off a healthy conversion.
+    const started=Date.now();
+    const stalled=setTimeout(()=>encoder.kill(),10*60*1000);
+    try{
+     createInterface({input:encoder.stdout}).on('line',line=>{
+      const progress=preparationProgress(line,source.duration);
+      if(!progress||progress.seconds<=(current.seconds??-1))return;
+      stalled.refresh();
+      Object.assign(current,progress);
+      const elapsed=(Date.now()-started)/1000;
+      if(elapsed>=15&&progress.seconds>0&&source.duration>0){
+       const left=elapsed*(source.duration/progress.seconds-1);
+       current.minutes=left>60?Math.ceil(left/60):undefined;
+      }
+     });
+     const [code]=await once(encoder,'close');
+     if(code!==0)throw Error('Video preparation failed.');
+    }finally{clearTimeout(stalled);}
+    await rememberPrepared(preparedFile,key).catch(()=>{});
     current.state='ready';
    }catch{
     await rm(preparedFile,{force:true}).catch(()=>{});
@@ -257,14 +284,25 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork(),files=catalogue();
     const browse=phoneBrowse(files,art,movieDirectors(),directorLinks(),collections());
-    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,addedAt,path:file})=>({
+    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,addedAt,size,path:file})=>({
      id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,poster:art[groupId]?.poster,
-     backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,
+     backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,sourceBytes:size,
      seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
     return json(res,200,{items:catalog,browse,profiles:viewers(),conversion:!!ffmpeg});
+   }
+   const sizes=/^\/api\/download-sizes\/([a-f0-9]{24})$/.exec(route);
+   if(req.method==='GET'&&sizes&&ffmpeg){
+    const item=items().find(f=>f.id===sizes[1]);
+    if(!item)return json(res,404,{error:'Title unavailable.'});
+    const source=await probe(item.path);
+    const estimates=downloadSizes(source);
+    const copy=await preparedCopy(preparedFile);
+    const ready=copy&&Object.keys(estimates).find(q=>copy.matches(preparationKey(source,false,null,q)));
+    if(ready)estimates[ready]=copy.size;
+    return json(res,200,{estimates,ready});
    }
    const season=/^\/api\/season\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&season){
@@ -357,8 +395,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const {retry,hevc,subtitle,quality}=await readJSON(req);
-    const {state,copyHEVC}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality));
-    return json(res,200,{state,copyHEVC});
+    const {state,copyHEVC,percent,seconds,minutes}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality));
+    return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
     const item=items().find(file=>file.id===match[1]);

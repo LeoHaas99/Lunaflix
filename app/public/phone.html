@@ -94,6 +94,33 @@
     <p id="status" role="status">Connecting to your library…</p>
     <button id="reconnect" hidden>Try again</button>
     <button id="offline-library" data-glyph="import" hidden>Open downloads</button>
+    <dialog id="download-options" aria-labelledby="download-name">
+      <div class="heading">
+        <h2 id="download-name"></h2>
+        <button id="close-options" class="close secondary" aria-label="Close download options">×</button>
+      </div>
+      <div id="download-series">
+        <div class="choices" role="group" aria-label="What to download">
+          <button data-scope="episode">Episode</button>
+          <button data-scope="season">Season</button>
+          <button data-scope="show">Full show</button>
+        </div>
+        <select id="download-season" aria-label="Season to download"></select>
+        <select id="download-episode" aria-label="Episode to download"></select>
+      </div>
+      <p id="download-summary" role="status"></p>
+      <fieldset id="download-quality">
+        <legend>Download quality</legend>
+        <label><input type="radio" name="download-quality" value="1080">High <small>1080p</small><span></span></label>
+        <label><input type="radio" name="download-quality" value="720">Standard <small>720p</small><span></span></label>
+        <label><input type="radio" name="download-quality" value="480">Compact <small>480p</small><span></span></label>
+      </fieldset>
+      <small id="download-note"></small>
+      <div class="footer">
+        <button id="download-confirm" class="primary" data-glyph="import">Download</button>
+        <button id="view-downloads" class="secondary" hidden>View downloads</button>
+      </div>
+    </dialog>
     <dialog id="downloads" aria-labelledby="downloads-title">
       <div id="offline-head" hidden>
         <img src="/icon-192.png" width="38" height="38" alt="Lunaflix">

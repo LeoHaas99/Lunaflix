@@ -8,6 +8,26 @@ export function installedMobile(win){
 }
 
 const idPattern=/^[a-f0-9]{24}$/;
+const queueKey='lunaflix-download-queue';
+
+// Restore against the current, authenticated catalogue. Do not cache the
+// catalogue, PC addresses or credentials in the queue.
+export function pendingDownloads(){
+ try{
+  const entries=JSON.parse(localStorage.getItem(queueKey)||'[]');
+  return entries.filter(entry=>idPattern.test(entry?.id)&&['480','720','1080'].includes(entry.quality));
+ }catch{return [];}
+}
+
+export function saveQueue(jobs){
+ const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,quality})=>({id:file.id,quality}));
+ try{
+  if(entries.length)localStorage.setItem(queueKey,JSON.stringify(entries));
+  else localStorage.removeItem(queueKey);
+  return true;
+ }catch{return false;}
+}
+
 const artCache='lunaflix-saved-posters';
 const artKey=id=>'/saved-poster/'+id;
 
@@ -44,6 +64,26 @@ export async function readDownload(root,id){
  const video=await readFile(folder,'video.'+file.format);
  if(video.size!==file.size)throw Error('Incomplete download.');
  return {file,video};
+}
+
+// A reload can kill the writer before it flushes the video and publishes
+// title.json. Only the next writer holding the same lock can reclaim it.
+export async function resumeDownload(root,id){
+ try{return (await readDownload(root,id)).file;}
+ catch(error){
+  if(error.name!=='NotFoundError')throw Error('Remove the incomplete copy and try again.');
+ }
+ const folder=await root.getDirectoryHandle(id).catch(error=>{
+  if(error.name!=='NotFoundError')throw error;
+ });
+ if(!folder)return;
+ try{await folder.getFileHandle('title.json');}
+ catch(error){
+  if(error.name!=='NotFoundError')throw error;
+  await root.removeEntry(id,{recursive:true});
+  return;
+ }
+ throw Error('Remove the incomplete copy and try again.');
 }
 
 export async function savedTitles(){

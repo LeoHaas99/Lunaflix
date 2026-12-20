@@ -749,6 +749,7 @@ async function start(){
   const {items,browse:metadata,profiles,conversion:canConvert}=await api('/api/catalogue');
   catalogue=items;
   conversion=canConvert;
+  void downloads?.restore(items);
   library=phoneLibrary(items,metadata);
   groups=library.groups.map(group=>group.files);
   people=profiles;

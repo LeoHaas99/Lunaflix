@@ -1,10 +1,13 @@
 import {glyph} from './avatar-presets.js';
-import {installedMobile,savedTitles,deleteDownload,savedPosition,loadPoster,removePoster} from './phone-storage.js';
+import {installedMobile,savedTitles,deleteDownload,savedPosition,loadPoster,removePoster,pendingDownloads,saveQueue} from './phone-storage.js';
 
 const $=id=>document.getElementById(id);
 const bytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
 const order=(a,b)=>a.title.localeCompare(b.title)||(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0);
 const downloadQuality=value=>['480','720','1080'].includes(value)?value:value==='original'?'1080':'720';
+const seasonKey=file=>String(file.season??'');
+const direct=file=>file.playable&&!file.prepareFirst;
+const sourceBytes=files=>files.reduce((sum,file)=>sum+file.sourceBytes,0);
 const node=(tag,text,cls)=>{
  const el=document.createElement(tag);
  if(text)el.textContent=text;
@@ -12,10 +15,107 @@ const node=(tag,text,cls)=>{
  return el;
 };
 
+export function downloadSelection(files,scope,season,episode,saved,jobs){
+ const selected=files.filter(file=>scope==='show'||(scope==='season'?seasonKey(file)===season:file.id===episode));
+ return {selected,missing:selected.filter(file=>!saved.has(file.id)&&!jobs.has(file.id))};
+}
+
+// Probe one representative episode, even for a show with hundreds of files.
+// Scale the result by the combined input size of just the missing episodes.
+export async function estimateDownload(files,probe){
+ const sample=[...files].sort((a,b)=>a.sourceBytes-b.sourceBytes)[Math.floor(files.length/2)];
+ const {estimates,ready}=await probe(sample.id);
+ if(files.length===1)return {sizes:estimates,ready};
+ const total=sourceBytes(files);
+ const factor=sample.sourceBytes>0&&total?total/sample.sourceBytes:files.length;
+ const sizes=Object.fromEntries(Object.entries(estimates).map(([quality,size])=>[quality,Math.round(size*factor)]));
+ return {sizes};
+}
+
+function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
+ const sheet=$('download-options'),season=$('download-season'),episode=$('download-episode');
+ const quality=$('download-quality'),confirm=$('download-confirm'),view=$('view-downloads');
+ const choices=sheet.querySelectorAll('[data-scope]'),radios=quality.querySelectorAll('input');
+ let files,scope,request;
+ $('close-options').onclick=()=>sheet.close();
+ sheet.onclose=()=>request?.abort();
+ view.onclick=show;
+ async function estimate(missing){
+  const controller=request=new AbortController();
+  const display=({sizes,ready}={})=>{
+   for(const input of radios){
+    const size=sizes?.[input.value];
+    const prefix=input.value===ready?'':'≈ ';
+    input.parentElement.querySelector('span').textContent=!sizes?'…':size?prefix+bytes(size):'—';
+   }
+   if(ready)$('download-note').textContent=ready+'p is ready on the PC. Other sizes are estimates.';
+  };
+  display();
+  const result=await estimateDownload(missing,async id=>{
+   const response=await fetch('/api/download-sizes/'+id,{signal:controller.signal});
+   if(!response.ok)throw Error();
+   return response.json();
+  }).catch(()=>({sizes:{}}));
+  if(!controller.signal.aborted)display(result);
+ }
+ function refresh(){
+  if(!sheet.open)return;
+  request?.abort();
+  const series=files[0].kind==='series';
+  season.hidden=scope==='show';
+  episode.hidden=scope!=='episode';
+  for(const button of choices)button.setAttribute('aria-pressed',button.dataset.scope===scope);
+  const {selected,missing}=downloadSelection(files,scope,season.value,episode.value,saved,jobs);
+  const count=missing.length,convert=canConvert(),supported=convert||missing.every(direct);
+  const skipped=selected.length-count;
+  $('download-summary').textContent=series?
+   (count?count+(count===1?' episode':' episodes')+' to download':'')+
+   (skipped?(count?' · ':'')+skipped+' saved or queued':''):files[0].edition||'';
+  confirm.hidden=!count;
+  confirm.disabled=!supported;
+  view.hidden=!skipped;
+  quality.hidden=!convert||!count;
+  if(!quality.hidden)void estimate(missing);
+  $('download-note').textContent=!count?'':!supported?'Download unavailable for this format.':
+   convert?'Sizes are estimates. Smaller videos keep their resolution.':
+   'Original file'+(count>1?'s':'')+(sourceBytes(missing)?' · '+bytes(sourceBytes(missing)):'');
+  confirm.onclick=()=>{
+   sheet.close();
+   enqueue(missing,quality.querySelector(':checked').value);
+  };
+ }
+ function listEpisodes(id){
+  const entries=files.filter(file=>seasonKey(file)===season.value);
+  episode.replaceChildren(...entries.map(file=>new Option(label(file),file.id)));
+  episode.value=id??entries.find(f=>!saved.has(f.id)&&!jobs.has(f.id))?.id??entries[0]?.id;
+ }
+ for(const button of choices)button.onclick=()=>{scope=button.dataset.scope;refresh();};
+ season.onchange=()=>{listEpisodes();refresh();};
+ episode.onchange=refresh;
+ return {refresh,open(all,target){
+  files=all;
+  const series=files[0].kind==='series';
+  $('download-name').textContent=files[0].title;
+  $('download-series').hidden=!series;
+  scope=series?(target?'episode':'season'):'show';
+  if(series){
+   season.replaceChildren(...Array.from($('season').options,option=>option.cloneNode(true)));
+   season.value=target?seasonKey(target):$('season').value;
+   listEpisodes(target?.id);
+  }
+  for(const input of radios)input.checked=input.value===downloadQuality(settings.quality);
+  sheet.showModal();
+  refresh();
+  sheet.scrollTop=0;
+ }};
+}
+
 export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  if(!installedMobile(window))return null;
  const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
+ const picker=downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show});
+ const pending=pendingDownloads();
  let active,worker,fault='',available=false;
  const posters=new Map();
  $('download-reconnect').onclick=()=>location.reload();
@@ -29,6 +129,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  $('open-downloads').onclick=$('offline-library').onclick=show;
 
  function show(){
+  $('download-options').close();
   if($('detail').open)$('detail').close();
   $('offline-head').hidden=!$('library').hidden||!!$('login');
   dialog.classList.toggle('offline',!$('offline-head').hidden);
@@ -43,8 +144,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  function cancel(job){
   if(job===active){
    worker.postMessage({cancel:true});
+   job.cancelled=true;
    job.status='Cancelling…';
   }else jobs.delete(job.file.id);
+  saveQueue(jobs.values());
   update();
  }
  function pump(){
@@ -55,7 +158,9 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
    return;
   }
   active=job;
-  job.status='Preparing on PC';
+  job.status=canConvert()?'Preparing':'Downloading';
+  job.percent=job.size=job.minutes=null;
+  update();
   const finish=({saved:file,error})=>{
    active=null;
    if(file)saved.set(file.id,file);
@@ -64,21 +169,26 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
     notify('Download stopped. Open Downloads to retry.');
    }else{
     jobs.delete(job.file.id);
+    saveQueue(jobs.values());
     if(file&&!jobs.size)notify('Ready to watch offline');
    }
-   update();
    // Pause the batch on network or storage errors instead of repeatedly
    // starting new transcodes for every episode.
    if(!error)pump();
+   if(!active)update();
   };
   try{
    worker??=new Worker('/phone-writer.js',{type:'module'});
    worker.onmessage=({data})=>{
     if(data.status){
+     if(job.cancelled)return;
+     job.percent=data.percent;
      job.status=data.status+(data.percent==null?'':' · '+data.percent+'%');
+     job.size=data.size;
+     job.minutes=data.minutes;
      const status=$('current-download');
-     if(status)status.textContent=job.status;
-     refreshButtons();
+     if(status)progress(status,job);
+     describe(titleButton);
     }else finish(data);
    };
    worker.onerror=()=>{
@@ -88,37 +198,33 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
    worker.postMessage({file:job.file,conversion:canConvert(),quality:job.quality});
   }catch{finish({error:'Downloads are unavailable. Reopen the app at home.'});}
  }
- function enqueue(files){
-  const missing=files.filter(file=>!saved.has(file.id)&&!jobs.has(file.id));
-  if(!missing.length||!available)return show();
-  if(missing.length>1&&!confirm('Download '+missing.length+' episodes of '+files[0].title+'? Keep Lunaflix open on home Wi-Fi while they save.'))return;
+ function enqueue(files,quality){
+  if(!files.length||!available)return show();
   navigator.storage.persist?.().catch(()=>{});
-  const quality=downloadQuality(settings.quality);
-  for(const file of missing)jobs.set(file.id,{file,quality,status:'Queued'});
-  pump();
-  update();
-  notify('Saving to Downloads. Keep Lunaflix open on home Wi-Fi.');
+  for(const file of files)jobs.set(file.id,{file,quality,status:'Queued'});
+  const persisted=saveQueue(jobs.values());
+  if(active)update();else pump();
+  notify(persisted?'Saving to Downloads. Keep Lunaflix open on home Wi-Fi.':'Keep Lunaflix open. This phone couldn’t save the queue.');
  }
  function describe(button){
   const files=actions.get(button);
   if(!files)return;
-  const compact=button!==titleButton,showAll=!compact&&files[0].kind==='series';
+  const compact=button!==titleButton;
   const ready=files.filter(f=>saved.has(f.id)).length;
   const pending=files.map(f=>jobs.get(f.id)).filter(Boolean);
   const done=ready===files.length,waiting=ready+pending.length===files.length;
-  const text=done?'Downloaded · View':waiting?(pending.some(j=>j.error)?'Retry in Downloads':
-   showAll?'Downloading · '+ready+' of '+files.length:pending[0].status):
-   showAll?'Download '+(ready||pending.length?'remaining episodes':'full show'):'Download movie';
-  const supported=canConvert()||files.every(f=>f.playable&&!f.prepareFirst);
+  const current=pending.includes(active)?active:pending[0];
+  const text=done?'Downloaded · View':current?.error?'Retry in Downloads':current?.status||'Download';
+  const supported=waiting||canConvert()||files.some(direct);
   const description=!supported?'Download unavailable for this format':!available?
    (fault?'Offline storage unavailable':'Setting up downloads…'):text;
   button.hidden=false;
   button.disabled=!available||!supported;
-  button.replaceChildren(glyph(done?'check':waiting?'jobs':'import'));
+  button.replaceChildren(glyph(done?'check':current?'jobs':'import'));
   button.classList.toggle('saved',done);
   if(compact)button.setAttribute('aria-label',description+' · '+label(files[0]));
-  else button.append(description+(supported&&available&&!waiting&&canConvert()?' · '+downloadQuality(settings.quality)+'p':''));
-  button.onclick=()=>enqueue(files);
+  else button.append(description);
+  button.onclick=waiting?show:()=>picker.open(actions.get(titleButton),compact?files[0]:null);
  }
  function bind(button,files){
   actions.set(button,files);
@@ -130,6 +236,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  }
  function update(){
   refreshButtons();
+  picker.refresh();
   if(dialog.open)render();
  }
  async function remove(files){
@@ -159,26 +266,40 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   img.src=posters.get(id);img.alt='';img.onerror=()=>img.remove();
   heading.prepend(img);
  }
+ function progress(status,job){
+  status.textContent=job.status+(job.size?' of '+bytes(job.size):job.minutes?' · About '+job.minutes+' min left':'');
+  const bar=status.nextElementSibling;
+  bar.hidden=job.percent==null;
+  if(!bar.hidden)bar.value=job.percent;
+ }
  function render(){
   const all=[...saved.values()].sort(order);
   const total=all.reduce((sum,file)=>sum+(file.size||0),0);
   $('downloads-size').textContent=total?bytes(total)+' on this phone':'Watch movies and episodes without Wi-Fi.';
-  $('download-status').textContent=fault||(jobs.size?'Keep Lunaflix open on home Wi-Fi while saving.':all.length?'':'Choose Download on a movie or show to save it here.');
+  $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
+   jobs.size?'Keep Lunaflix open on home Wi-Fi while saving.':all.length?'':'Choose Download on a movie or show to save it here.');
   queue.replaceChildren();
   if(jobs.size>1){
    const heading=node('div',null,'heading');
    heading.append(node('h3',jobs.size+' in queue'),control('Cancel all',()=>{
     if(!confirm('Cancel all unfinished downloads?'))return;
     jobs.clear();
-    if(active)cancel(active);else update();
+    if(active)cancel(active);else{saveQueue([]);update();}
    },'secondary'));
    queue.append(heading);
   }
   for(const job of jobs.values()){
    const row=node('div',null,'download-row'),info=node('div');
    const status=node('small',job.error||job.status);
-   if(active===job)status.id='current-download';
    info.append(node('strong',job.file.title+(job.file.kind==='series'?' · '+label(job.file):'')),status);
+   if(active===job){
+    status.id='current-download';
+    const bar=node('progress');
+    bar.max=100;
+    bar.setAttribute('aria-labelledby',status.id);
+    info.append(bar);
+    progress(status,job);
+   }
    row.append(info);
    if(job.error)row.append(control('Retry',()=>{job.error='';pump();update();}));
    row.append(control('Cancel',()=>{cancel(job);if(job.error)pump();},'secondary'));
@@ -231,8 +352,21 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   }catch{fault='Offline storage is unavailable. Check free space and reopen the installed app on home Wi-Fi.';}
   update();
  }
- void init();
- return {show,refresh:update,title:files=>bind(titleButton,files),episode(row,file){
+ const initialized=init();
+ async function restore(items){
+  await initialized;
+  if(!available||!pending.length)return;
+  const catalogue=new Map(items.map(file=>[file.id,file]));
+  for(const {id,quality} of pending.splice(0)){
+   const file=catalogue.get(id);
+   if(!file||(saved.has(id)&&!saved.get(id).incomplete))continue;
+   saved.delete(id);
+   jobs.set(id,{file,quality,status:'Queued'});
+  }
+  saveQueue(jobs.values());
+  if(jobs.size)pump();else update();
+ }
+ return {show,restore,refresh:update,title:files=>bind(titleButton,files),episode(row,file){
   const button=node('button',null,'download-episode');
   row.querySelector('.mark-episode').after(button);
   bind(button,[file]);

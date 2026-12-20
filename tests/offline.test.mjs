@@ -1,8 +1,65 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import vm from 'node:vm';
-import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition} from '../app/public/phone-storage.js';
+import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
+ pendingDownloads,saveQueue,resumeDownload} from '../app/public/phone-storage.js';
+import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
+import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
+
+test('only a finalized, unchanged PC copy matches the same source and quality after restart',async t=>{
+ const data=await mkdtemp(path.join(tmpdir(),'lunaflix-prepared-'));
+ t.after(()=>rm(data,{recursive:true,force:true}));
+ const file=path.join(data,'phone-prepared.mp4');
+ const key='movie|size|timestamp|false||720';
+ await writeFile(file,'finished');
+ assert.equal(await matchesPrepared(file,key),false);
+ await rememberPrepared(file,key);
+ assert.equal(await matchesPrepared(file,key),true);
+ assert.equal(await matchesPrepared(file,key.replace('720','1080')),false);
+ assert.equal(await matchesPrepared(file,key.replace('movie','episode')),false);
+ await writeFile(file,'partial');
+ assert.equal(await matchesPrepared(file,key),false);
+});
+
+test('episode, season and full-show downloads skip saved and queued episodes before estimating',async()=>{
+ const files=[0,1,1,2,2,null].map((season,id)=>({id:String(id),season,sourceBytes:100*(id+1)}));
+ const choose=(scope,season,id)=>downloadSelection(files,scope,season,id,new Map([['1',{}]]),new Map([['3',{}]]));
+ assert.deepEqual(choose('episode','1','2').missing,[files[2]]);
+ assert.deepEqual(choose('episode','2','3').missing,[]);
+ assert.deepEqual(choose('season','1'),{selected:[files[1],files[2]],missing:[files[2]]});
+ assert.deepEqual(choose('season','0').missing,[files[0]]);
+ assert.deepEqual(choose('season','').missing,[files[5]]);
+ const {missing}=choose('show');
+ assert.deepEqual(missing,[files[0],files[2],files[4],files[5]]);
+ const probes=[];
+ const probe=async id=>{probes.push(id);return {estimates:{720:250,1080:500},ready:'720'};};
+ assert.deepEqual(await estimateDownload(missing,probe),{sizes:{720:750,1080:1500}});
+ assert.deepEqual(probes,['4']);
+ assert.deepEqual(await estimateDownload([files[4]],probe),{sizes:{720:250,1080:500},ready:'720'});
+});
+
+test('download sizes use encoder limits for conversions and stream sizes for copies',()=>{
+ const video={codec_type:'video',codec_name:'h264',level:41,pix_fmt:'yuv420p',width:1920,height:1080};
+ const source={streams:[video,{codec_type:'audio',codec_name:'ac3'}],duration:100,size:95000000};
+ const sizes=downloadSizes(source);
+ assert.equal(sizes[480],Math.ceil(100*(2e6+128000)/8*1.01));
+ assert.equal(sizes[720],Math.ceil(100*(5e6+128000)/8*1.01));
+ assert.equal(sizes[1080],source.size);
+ video.bit_rate='6000000';
+ assert.equal(downloadSizes(source)[1080],Math.ceil(100*(6e6+128000)/8*1.01));
+ assert.equal(downloadSizes({...source,duration:NaN})[720],null);
+});
+
+test('phone preparation reports encoded time and leaves the last percent for MP4 finalization',()=>{
+ assert.deepEqual(preparationProgress('out_time_us=37500000',150),{seconds:37,percent:25});
+ assert.equal(preparationProgress('out_time_us=160000000',150).percent,99);
+ assert.deepEqual(preparationProgress('out_time_us=1500000',NaN),{seconds:1,percent:undefined});
+ for(const line of ['out_time_us=N/A','out_time_us=-20','out_time_ms=5000000','progress=end'])
+  assert.equal(preparationProgress(line,100),undefined);
+});
 
 test('only a secure, installed mobile window offers downloads',()=>{
  const phone=(userAgent,standalone,options={})=>installedMobile({
@@ -92,6 +149,28 @@ const video=(size=6,status=200)=>new Response(new ReadableStream({start(controll
  for(const part of ['abc','def'])controller.enqueue(new TextEncoder().encode(part));
  controller.close();
 }}),{status,headers:{'Content-Type':'video/mp4','Content-Length':String(size)}});
+
+test('reloads retain download order and quality without saving cancelled jobs or catalogue records',t=>{
+ storage(t);
+ const other={...file,id:'b'.repeat(24)};
+ assert.equal(saveQueue([{file,quality:'1080'},{file:other,quality:'480'},
+  {file:{id:'c'.repeat(24)},quality:'720',cancelled:true}]),true);
+ assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080'},{id:other.id,quality:'480'}]);
+ saveQueue([]);
+ assert.deepEqual(pendingDownloads(),[]);
+});
+
+test('a restarted writer reclaims an interrupted transfer and keeps a completed copy',async t=>{
+ const {root}=storage(t);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads',{create:true});
+ const partial=await folder.getDirectoryHandle(file.id,{create:true});
+ partial.set('video.mp4',Buffer.from('abc'));
+ assert.equal(await resumeDownload(folder,file.id),undefined);
+ assert.equal(folder.has(file.id),false);
+ await saveDownload(file,video(),new AbortController().signal);
+ assert.deepEqual(await resumeDownload(folder,file.id),(await savedTitles())[0]);
+ assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdef');
+});
 
 test('saved episodes and local positions survive replay and completion until manual deletion',async t=>{
  const {root}=storage(t),progress=[];
