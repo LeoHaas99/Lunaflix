@@ -81,13 +81,12 @@ export function previewInfo(group, year) {
   return posterInfo(group, year, '', credits);
 }
 
-// Three contiguous slots, including the selected poster. Measure the grid
-// rather than counting siblings so a partly filled final row can use its gaps.
-export function previewShift(grid, poster, gap) {
-  const pitch = poster.width + gap;
-  if (!poster.width || Math.round((grid.width + gap) / pitch) < 3) return null;
-  const right = Math.round((grid.right - poster.right) / pitch);
-  return Math.max(0, Math.min(2, 2 - right));
+// Home's playback banner and Classic's lower preview are independent of Spotlight.
+export function bannerMode(view, row, cinema, previews, hasTitles) {
+  if (view === 'home' && (!cinema || row !== 'search')) return 'feature';
+  if (!hasTitles) return null;
+  if (!cinema) return 'classic';
+  return previews ? 'spotlight' : null;
 }
 
 const recentLimit = 30;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,previewShift,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
+import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -82,18 +82,24 @@ test('A preview shows up to two director names and summarizes longer credits wit
  assert.equal(previewInfo({...film,files:undefined,missing:true},2008),'2008 · 3 directors · Missing from library');
  assert.equal(previewInfo(show,2001),'2001 · 1 season · 1 episode');
 });
-test('The preview stays on the right and the poster only moves inward at the last two columns',()=>{
- for(const columns of [3,7,8,10,11]){
-  const width=161.25,gap=15.75,pitch=width+gap;
-  const grid={width:columns*pitch-gap,right:42+columns*pitch-gap};
-  for(let i=0;i<columns;i++){
-   const poster={width,right:42+i*pitch+width+.1};
-   const shift=previewShift(grid,poster,gap);
-   assert.equal(shift,Math.max(0,i+3-columns));
-   assert.ok(poster.right+(2-shift)*pitch<=grid.right+.5);
-  }
+test('Spotlight follows the Cinema preview preference on title grids and Home search',()=>{
+ for(const section of ['movie','series','favorites','collections','home']){
+  const row=section==='home'?'search':'watch';
+  assert.equal(bannerMode(section,row,true,true,true),'spotlight');
+  assert.equal(bannerMode(section,row,true,false,true),null);
+  assert.equal(bannerMode(section,row,true,true,false),null);
  }
- assert.equal(previewShift({width:210,right:215},{width:100,right:105},10),null);
+});
+test('Spotlight leaves the playback banner and Classic previews intact',()=>{
+ for(const enabled of [true,false]){
+  for(const row of ['watch','recent']){
+   assert.equal(bannerMode('home',row,true,enabled,true),'feature');
+   assert.equal(bannerMode('home',row,true,enabled,false),'feature');
+  }
+  assert.equal(bannerMode('home','watch',false,enabled,true),'feature');
+  assert.equal(bannerMode('movie','watch',false,enabled,true),'classic');
+  assert.equal(bannerMode('collections','watch',false,enabled,false),null);
+ }
 });
 test('Home finds titles and directors regardless of accents while retaining display names',()=>{
  const film={...movie,title:'Nausicaä',directors:['Agne\u0300s Varda']};

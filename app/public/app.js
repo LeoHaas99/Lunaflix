@@ -430,7 +430,8 @@ function render(){
   const cr=$('#refreshCollectionMovies');cr.hidden=!links.length;cr.disabled=!!collectionRemote?.loading;cr.title=(includeTV?'Check TMDB for new movies and TV shows now':'Check TMDB for new movies now')+(collectionRemote?.checkedAt?' · Last checked '+new Date(collectionRemote.checkedAt).toLocaleString():'');
   const context=JSON.stringify([view,movieLayout,openedCollectionId,overview&&$('#collectionSort').value,folder,$('#search').value,$('#status').value,$('#sort').value,$('#missingCovers').checked,split,missingSeasons,discover,showCollectionMissing,showHidden,includeTV,includeTV&&tvScope,(discover||showCollectionMissing)&&scope,(discover||showCollectionMissing)&&releasedOnly]);
   const contextKey=context+'|'+(saved?$('#favoriteKind').value:'');
-  if(contextKey!==browseContext){browseContext=contextKey;resetCataloguePosition();}
+  const resetGrid=contextKey!==browseContext;
+  if(resetGrid){browseContext=contextKey;resetCataloguePosition();}
   $('main').dataset.section=view;$('main').dataset.row=row;$('#catalogueToolbar').hidden=home;
   $('#gridViewport').classList.toggle('continue-viewport',home);$('#grid').classList.toggle('continue-track',home);$('#grid').style.transform='';
   $('#continueControls').hidden=!home||list.length<=pageSize();$('.hero').hidden=!home;
@@ -454,7 +455,8 @@ function render(){
   $('#grid').classList.toggle('folder-grid',overview||folderOverview);
   $('#playbackMessage').textContent=library.playback?.message||'Reading playback history…';
   $('.section-head').hidden=!home;
-  renderBanners(view,bannerList??list,groups,shelfLibrary,progressFor,detail,!overview&&!folderOverview,row);
+  const banners=titles=>renderBanners(view,titles,{row,resetGrid,groups,library:shelfLibrary,progressFor,detail});
+  if(overview||folderOverview)banners([]);
   if(overview){
    const all=library.customCollections||[],visible=paintCollections({collections:all,groups,order:browse.sortCollections,artwork:library.artwork,query:$('#search').value,esc,cinema:cinematic()});
    showPageHeading('Collections',visible===all.length?countLabel(visible,'collection'):`${visible} of ${countLabel(all.length,'collection')}`);return;
@@ -503,6 +505,7 @@ function render(){
    return `<section class="favorite-group" aria-labelledby="saved-${kind}"><h2 id="saved-${kind}">${name} <span>${items.length}</span></h2><div class="favorite-grid${shelf?' saved-shelves':''}">${cards}</div></section>`;
   }).join(''):list.map(titleCard).join('');
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
+  banners(bannerList??list);
   if(home)renderContinuePages(list);
   if(cinematic()){
    const byId=new Map(list.map(g=>[g.id,g]));

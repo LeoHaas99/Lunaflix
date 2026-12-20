@@ -83,7 +83,7 @@ test('each browsing view has its own draft, temporary filters and reset target',
  kinds[2].onclick();assert.deepEqual(home(),['series','remaining']);
  kinds[1].onclick();control.load('p',initial);assert.deepEqual(home(),['movie','remaining']);
  control.enter('series');control.enter(null);assert.deepEqual(home(),['series','remaining']);
- const artwork=[get('#featureImage'),get('#featurePoster')];
+ const artwork=[get('#featureImage'),get('#featurePoster'),get('#previewImage')];
  for(const img of artwork)Object.assign(img,{
   src:'previous-viewer.jpg',removeAttribute(key){delete this[key];},
   parentElement:{querySelector:selector=>selector==='.previous-still'?{remove(){img.stillRemoved=true;}}:null}
