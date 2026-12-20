@@ -293,8 +293,23 @@ function placePreview(){
   closePreview();return;
  }
  const tv=document.documentElement.dataset.screen==='tv';
- const width=Math.max(tv?410:368,rect.width*(tv?1.95:1.84));
- panel.style.width=Math.min(width,bounds.right-bounds.left,innerHeight*.9)+'px';
+ const width=Math.max(tv?596:520,rect.width*(tv?2.5:2.35));
+ panel.style.width=Math.min(width,bounds.right-bounds.left,Math.max(480,innerHeight*.88))+'px';
+ // Give the story its natural height. Borrow space from the still first,
+ // then shorten only a synopsis that really won't fit in this window.
+ const story=panel.querySelector('.preview-story'),height=bounds.bottom-bounds.top;
+ panel.style.removeProperty('--trim');
+ story.style.removeProperty('-webkit-line-clamp');
+ const excess=panel.offsetHeight-height;
+ if(excess>0){
+  panel.style.setProperty('--trim',Math.ceil(excess)+'px');
+  // expandedPosition can lift a tall preview over the filters.
+  const overflow=panel.offsetHeight-(bounds.bottom-8);
+  if(overflow>0&&story.offsetHeight){
+   const lineHeight=parseFloat(getComputedStyle(story).lineHeight);
+   story.style.webkitLineClamp=Math.max(1,Math.floor((story.offsetHeight-overflow)/lineHeight));
+  }
+ }
  // Credits can finish loading mid-animation. Measure the final, unscaled box.
  const pos=expandedPosition(rect,{width:panel.offsetWidth,height:panel.offsetHeight},bounds);
  panel.style.left=pos.left+'px';panel.style.top=pos.top+'px';
@@ -309,8 +324,7 @@ function expand(){
  const panel=document.createElement('div'),frame=card.querySelector('.poster');
  panel.className='expanded-preview';panel.popover='manual';
  panel.setAttribute('aria-hidden','true');
- panel.innerHTML=`<span class="preview-next"><svg class="icon"><use href="/icons.svg#arrow"></use></svg></span>
-  <span class="preview-copy"><span class="preview-meta"><span class="preview-info"></span></span><span class="preview-story"></span></span>`;
+ panel.innerHTML=`<span class="preview-copy"><span class="preview-meta"><span class="preview-info"></span></span><span class="preview-story"></span></span>`;
  if(!group.missing&&group.kind==='movie')for(const label of formatBadges(group)){
   const badge=document.createElement('span');
   badge.className='format-badge';badge.textContent=label;
@@ -333,8 +347,9 @@ function expand(){
  if(!pos||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const {rect,left,top}=pos;
  const start='translate('+(rect.left-left)+'px,'+(rect.top-top)+'px) scale('+rect.width/panel.offsetWidth+')';
- panel.animate([{transform:start,clipPath:'inset(0 0 '+(panel.offsetHeight-frame.offsetHeight)+'px 0 round 14px)'},
-  {transform:'none',clipPath:'inset(0 round 14px)'}],{duration:300,easing:'cubic-bezier(.18,.8,.2,1)'});
+ const crop=Math.max(0,panel.offsetHeight-frame.offsetHeight);
+ panel.animate([{transform:start,clipPath:'inset(0 0 '+crop+'px 0)'},
+  {transform:'none',clipPath:'inset(0)'}],{duration:300,easing:'cubic-bezier(.18,.8,.2,1)'});
 }
 function highlight(card,focused=false){
  if(mode!=='expanded'){if(card)select(card.dataset.id);return;}
