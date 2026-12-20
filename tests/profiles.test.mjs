@@ -72,7 +72,7 @@ test('opting out of the overlay keeps native fullscreen playback and resume',asy
  x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay:false});
  x.service.launch=async(...args)=>args;
  const {playerWindow}=await x.service.start(x.first,items[0],{launcher:'tv'});
- assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null]);
+ assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null,'movie']);
 });
 test('reset only the chosen viewer; reset native history only when its saved value belongs to that viewer',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();await x.service.start(x.other,items[0]);x.point('f',1200);await x.close();

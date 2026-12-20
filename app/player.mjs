@@ -9,9 +9,10 @@ export function playbackTitle(item) {
  const episode=item.episode==null?'':`S${String(item.season??0).padStart(2,'0')} E${String(item.episode).padStart(2,'0')}`;
  return [title,episode,item.episodeTitle].filter(Boolean).join('  ·  ');
 }
-export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null) {
+export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null,kind=null) {
  const args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',helper,'-Player',player,'-Media',media];
  if(['desktop','tv'].includes(launcher))args.push('-OriginRole',launcher);
+ if(launcher==='tv'&&kind==='movie')args.push('-Movie');
  if(fullscreen)args.push('-Fullscreen');
  if(Number.isFinite(startSeconds)&&startSeconds>=0)args.push('-StartMilliseconds',String(Math.round(startSeconds*1000)));
  // Keep punctuation and Unicode literal across both Windows command lines.

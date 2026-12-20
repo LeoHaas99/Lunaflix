@@ -23,6 +23,7 @@ internal sealed class Player : IDisposable {
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h,int flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Cursor cursor);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Cursor point);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -46,6 +47,7 @@ internal sealed class Player : IDisposable {
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly string title,style;
     readonly PlayerPreview previews;
+    readonly MoonlightRefresh refresh;
     PlayerView view;
     PlayerRemote remote;
     PlayerMouse mouse;
@@ -60,10 +62,11 @@ internal sealed class Player : IDisposable {
     long lastActivity,nextPoll,hideAt;
     int failures;
 
-    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource) {
+    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream) {
         title=label;style=overlayStyle;
         previews=previewSource;
         session=new MpcSession(channel);
+        if(lgStream)refresh=new MoonlightRefresh(MoonlightRefresh.HasStream);
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
         timer.Start();
@@ -92,6 +95,7 @@ internal sealed class Player : IDisposable {
     }
     void ShowBlackScreen() {
         if(!active || black.Active || GetForegroundWindow()!=session.Target)return;
+        if(refresh!=null)refresh.Stop();
         fading=resumed=false;
         view.Reset();
         black.Open(session.Paused);
@@ -123,12 +127,16 @@ internal sealed class Player : IDisposable {
         Bounds area;
         if(Fullscreen(out area))session.DismissToolbar(area.right-area.left,area.bottom-area.top);
     }
-    bool Fullscreen(out Bounds r) {
-        r=new Bounds();
+    bool Foreground() {
         var h=session.Target;
         if(GetForegroundWindow()!=h || !IsWindowEnabled(h) || IsIconic(h))return false;
         var gui=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
-        if(GetGUIThreadInfo(0,ref gui) && (gui.flags&0x1e)!=0)return false; // menus and modal loops
+        return !GetGUIThreadInfo(0,ref gui) || (gui.flags&0x1e)==0; // menus and modal loops
+    }
+    bool Fullscreen(out Bounds r) {
+        r=new Bounds();
+        if(!Foreground())return false;
+        var h=session.Target;
         var monitor=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
         return GetMonitorInfo(MonitorFromWindow(h,0),ref monitor) && GetWindowRect(h,out r) &&
                r.Equals(monitor.screen) && (GetWindowLong(h,-16)&0xc00000)==0;
@@ -186,6 +194,7 @@ internal sealed class Player : IDisposable {
     }
     void Deactivate() {
         active=false;
+        if(refresh!=null)refresh.Stop();
         if(mouse!=null){mouse.Dispose();mouse=null;}
         if(remote!=null)remote.Release();
         Hide();
@@ -201,13 +210,35 @@ internal sealed class Player : IDisposable {
     }
     internal static int IdleDelay(bool paused,bool resumed) {return paused?5200:resumed?380:3000;}
 
+    bool ConfirmSession() {
+        // A reused MPC window replies only to its most recent /slave receiver.
+        if(session.ReadPosition()){failures=0;return true;}
+        Deactivate();
+        if(++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
+        return false;
+    }
+    void UpdateRefresh(long now) {
+        if(refresh==null)return;
+        var corner=new Cursor();
+        bool playing=!session.Paused && ClientToScreen(session.Target,ref corner);
+        refresh.Update(now,playing,corner.x,corner.y);
+    }
     void Tick(object sender,EventArgs args) {
         long now=clock.ElapsedMilliseconds;
         if(session.Target==IntPtr.Zero && now<15000)return;
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
         Bounds bounds;
-        if(!session.Loaded || !Fullscreen(out bounds)) {
+        if(!session.Loaded || title==null || !Fullscreen(out bounds)) {
             if(active)Deactivate();
+            // Keep native controls when the overlay is disabled or MPC is windowed.
+            if(refresh!=null){
+                if(!session.Loaded || !Foreground()){refresh.Stop();return;}
+                if(now>=nextPoll){
+                    if(!ConfirmSession())return;
+                    nextPoll=now+2500;
+                }
+                UpdateRefresh(now);
+            }
             return;
         }
         if(active && blackRequest.WaitOne(0))ShowBlackScreen();
@@ -238,14 +269,7 @@ internal sealed class Player : IDisposable {
         paused=session.Paused;
         screen=bounds;
         if(!active || changed || (show && !window.IsVisible) || now>=nextPoll) {
-            // When MPC reuses this window for another launch the new /slave
-            // receiver gets the replies. Retire the old overlay in that case.
-            if(!session.ReadPosition()) {
-                Deactivate();
-                if(++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
-                return;
-            }
-            failures=0;
+            if(!ConfirmSession())return;
             if(window==null)CreateWindow();
             if(blackRequest==null){
                 uint pid;GetWindowThreadProcessId(session.Target,out pid);
@@ -268,11 +292,13 @@ internal sealed class Player : IDisposable {
         remote.Bind(now);
         remote.Poll(now,view.OnTimeline);
         if(black.Active)return;
+        UpdateRefresh(now);
         if(fading && now>=hideAt)Hide();
         if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>IdleDelay(paused,resumed))Fade();
     }
     public void Dispose() {
         timer.Stop();
+        if(refresh!=null)refresh.Dispose();
         if(blackRequest!=null)blackRequest.Dispose();
         if(black!=null)black.Dispose();
         if(mouse!=null)mouse.Dispose();
@@ -283,11 +309,15 @@ internal sealed class Player : IDisposable {
         session.Dispose();
     }
     [STAThread] static int Main(string[] args) {
-        if((args.Length!=2 && args.Length!=3 && args.Length!=5) || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
+        if(args.Length<2 || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
+        bool lgStream=args[1]=="--lg-stream";
+        int first=lgStream?2:1, count=args.Length-first;
+        if(count!=1 && count!=2 && count!=4 && !(lgStream && count==0))return 2;
         try {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
-            var previews=args.Length==5?new PlayerPreview(args[3],args[4]):null;
-            using(var player=new Player(args[0],Encoding.UTF8.GetString(Convert.FromBase64String(args[1])),args.Length>=3?args[2]:null,previews)){
+            var previews=count==4?new PlayerPreview(args[first+2],args[first+3]):null;
+            var label=count>0?Encoding.UTF8.GetString(Convert.FromBase64String(args[first])):null;
+            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream)){
                 Dispatcher.Run();
             }
             return 0;

@@ -17,6 +17,7 @@ public static class ReelroomAppWindow {
 
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr hwnd,string key);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool SetProp(IntPtr hwnd,string key,IntPtr data);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr hwnd,string key);
  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -40,6 +41,13 @@ public static class ReelroomAppWindow {
  public static IntPtr Marked(string role){foreach(var h in Find())if(GetProp(h,Tag(role))!=IntPtr.Zero)return h;return IntPtr.Zero;}
  public static bool Mark(IntPtr h,string role){return Array.IndexOf(Find(),h)>=0&&SetProp(h,Tag(role),new IntPtr(1));}
  public static bool MarkRemote(IntPtr h){return IsLibraryWindow(h)&&SetProp(h,"Lunaflix.RemoteWindow.1",new IntPtr(1));}
+ const string LgStream="Lunaflix.LgStream.1";
+ public static void MarkLgStream(IntPtr h,string role,string app,string client){
+  if(role=="tv" && !String.IsNullOrEmpty(app) && System.Text.RegularExpressions.Regex.IsMatch(client??"", @"\b(LG|webOS)\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+   SetProp(h,LgStream,new IntPtr(1));
+  else RemoveProp(h,LgStream);
+ }
+ public static bool IsLgStream(IntPtr h){return h!=IntPtr.Zero&&GetProp(h,LgStream)!=IntPtr.Zero;}
  public static bool FullBounds(IntPtr h){Rect r;var m=new Monitor();m.size=Marshal.SizeOf(typeof(Monitor));
   if(!GetWindowRect(h,out r)||!GetMonitorInfo(MonitorFromWindow(h,2),ref m))return false;
   return Math.Abs(r.l-m.bounds.l)<=2 && Math.Abs(r.t-m.bounds.t)<=2 && Math.Abs(r.r-m.bounds.r)<=2 && Math.Abs(r.b-m.bounds.b)<=2;}

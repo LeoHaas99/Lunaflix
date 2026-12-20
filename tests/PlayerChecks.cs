@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -9,6 +10,54 @@ using System.Windows.Threading;
 
 internal static class PlayerChecks {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string name);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int key);
+    static IntPtr RefreshWindow(){
+        int pid=System.Diagnostics.Process.GetCurrentProcess().Id;
+        IntPtr h=IntPtr.Zero;
+        while((h=FindWindowEx(IntPtr.Zero,h,"Static","Lunaflix Moonlight"))!=IntPtr.Zero){
+            uint owner;GetWindowThreadProcessId(h,out owner);
+            if(owner==pid)return h;
+        }
+        return IntPtr.Zero;
+    }
+    static void CheckMoonlight(){
+        var table=new byte[4+3*12];
+        BitConverter.GetBytes(3).CopyTo(table,0);
+        for(int i=0;i<3;i++){
+            int port=48000-i,offset=4+i*12;
+            table[offset+4]=(byte)(port>>8);table[offset+5]=(byte)port;
+            BitConverter.GetBytes(201).CopyTo(table,offset+8);
+        }
+        Check(MoonlightRefresh.OwnsStreamPorts(table,201),"Sunshine stream on consecutive UDP ports");
+        BitConverter.GetBytes(202).CopyTo(table,12);
+        Check(!MoonlightRefresh.OwnsStreamPorts(table,201),"another process cannot complete the stream");
+        bool connected=false;
+        Func<bool,bool> wait=visible=>System.Threading.SpinWait.SpinUntil(()=> (RefreshWindow()!=IntPtr.Zero)==visible,1500);
+        using(var refresh=new MoonlightRefresh(()=>connected)){
+            refresh.Update(0,true,0,0);
+            Check(RefreshWindow()==IntPtr.Zero,"idle Sunshine");
+            connected=true;
+            refresh.Update(1000,true,0,0);
+            Check(wait(true),"stream starts");
+            var window=RefreshWindow();
+            Check((GetWindowLong(window,-20)&0x080800a8)==0x080800a8,"click-through, layered and never activated");
+            refresh.Update(1100,true,0,0);
+            Check(RefreshWindow()==window,"same window on repeated polls");
+            refresh.Update(1200,false,0,0);
+            Check(wait(false),"pause stops refresh");
+            refresh.Update(1500,true,0,0);
+            Check(wait(true),"resume");
+            connected=false;
+            refresh.Update(2500,true,0,0);
+            Check(wait(false),"disconnect");
+            connected=true;
+            refresh.Update(3500,true,0,0);
+            Check(wait(true),"reconnect");
+        }
+        Check(wait(false),"player exit removes corner");
+    }
     static void CheckControlFades(RenderTargetBitmap frame){
         // Sample a strip away from the title, timeline and transport controls.
         const int width=128;
@@ -198,6 +247,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(false,10020,250,110) && !clicks.Up(),"leave other windows and buttons alone");
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
+            CheckMoonlight();
             CheckBlackScreen();
             CheckPlayerBlackScreen();
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){

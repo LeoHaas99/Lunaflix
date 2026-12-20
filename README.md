@@ -24,6 +24,8 @@ In Cinema Settings, select a section on the left. On TV, press Up or Down to swi
 
 Hover over the timeline to see a frame and timestamp without interrupting playback. Click or release a drag to seek. Double-clicking the picture keeps Lunaflix playback fullscreen. Previews use the configured FFmpeg or ffmpeg.exe on PATH and keep up to 32 images in memory for the current video. If a preview is unavailable, the timestamp still works.
 
+**Smoother movies on LG through Moonlight.** Open Lunaflix TV in Moonlight and play a movie. When the paired Sunshine client name contains the word LG or webOS, Lunaflix updates a dark 4 × 4 pixel square in the upper-left corner of the player at the display refresh rate. This helps Sunshine send frames evenly during camera pans. The movie keeps its original frame rate, resolution and HDR. The extra refresh uses more encoder time and stops when you pause, blank the screen, switch away, disconnect or close the movie. It works with either set of playback controls. Desktop playback and TV episodes stay unchanged.
+
 **Appearance.** Each video picks up your saved library theme, including custom colors. The timeline, focus underline and track selection use your accent. Dark accents brighten for visibility, and light backgrounds become tinted shadows behind the controls. TV layout uses the TV text size from Settings.
 
 The paw pointer follows your accent in the library and fullscreen controls. Aim with the arrow tip or the raised toe over a button. On the timeline, the vertical mark shows the exact position, and a double arrow appears while dragging. Text fields keep the standard caret. Windows and standalone MPC-BE keep their own cursors.

@@ -122,7 +122,7 @@ $native = Join-Path $PSScriptRoot 'native'
   "/win32icon:$(Join-Path $InstallDir 'Lunaflix.ico')" "/out:$InstallDir\Lunaflix-Player.exe" `
   "/resource:$native\Player.xaml,Player.xaml" "$native\Player.cs" "$native\MpcSession.cs" "$native\PlayerView.cs" "$native\PlayerRemote.cs" `
   "/resource:$public\pointers.svg,pointers.svg" "$native\PlayerCursor.cs" "$native\PlayerMouse.cs" "$native\PlayerPreview.cs" `
-  "$native\BlackScreenInput.cs" "$native\PlayerBlackScreen.cs"
+  "$native\BlackScreenInput.cs" "$native\PlayerBlackScreen.cs" "$native\MoonlightRefresh.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not build Lunaflix Player.' }
 if ($Restore) {
   $tempDb = Join-Path $DataDir ('restore-'+[guid]::NewGuid().ToString('N')+'.sqlite')

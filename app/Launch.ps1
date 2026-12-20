@@ -93,6 +93,9 @@ if (Test-Path -LiteralPath $edge) {
         $browser = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerId" -ErrorAction SilentlyContinue
         if ($browser.CommandLine -and $browser.CommandLine.IndexOf($screenProfile,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
             if ([ReelroomAppWindow]::MarkRemote($window)) {
+                # Sunshine launches the library, but a shared background server launches
+                # the player. Refresh the client marker even when Edge reuses a window.
+                [ReelroomAppWindow]::MarkLgStream($window,$role,$env:SUNSHINE_APP_NAME,$env:SUNSHINE_CLIENT_NAME)
                 Start-Process -FilePath (Join-Path $appFolder 'Lunaflix-AirRemote.exe') -WindowStyle Hidden -ErrorAction SilentlyContinue
             }
         }
