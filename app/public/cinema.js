@@ -89,6 +89,14 @@ export function bannerMode(view, row, cinema, previews, hasTitles) {
   return previews ? 'expanded' : null;
 }
 
+// Keep a single footprint across shelves, search results and different titles.
+export function expandedSize(width, height, tv) {
+  const desired = tv ? Math.max(568, width * .35) : Math.max(492, width * .33);
+  const ratio = tv ? .66 : .62;
+  const panelWidth = Math.floor(Math.min(desired, width * .88, (height - 16) / ratio));
+  return {width: panelWidth, height: Math.round(panelWidth * ratio)};
+}
+
 // Keep the expanded surface over its tile, including on the last row and
 // at either edge of a shelf. Short windows can borrow space above the grid.
 export function expandedPosition(card, panel, bounds) {

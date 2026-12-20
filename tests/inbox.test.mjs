@@ -6,6 +6,8 @@ import fs from 'node:fs/promises';
 import {Downloads} from '../app/downloads.mjs';
 import {Inbox} from '../app/inbox.mjs';
 import {planImport,copyImportFile} from '../app/import-jobs.mjs';
+import {scanRoot} from '../app/library.mjs';
+import {importNames} from '../app/public/film-destination.js';
 
 async function fixture(t){
  const temp=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'lunaflix-inbox-'));
@@ -85,6 +87,30 @@ test('staging survives restart and approval publishes the verified NTFS file wit
  assert.deepEqual(await fs.readdir(at('Lunaflix Inbox')),[]);
  await assert.rejects(fs.stat(from('Feature')),{code:'ENOENT'});
  assert.equal(await fs.readFile(at('Movies','(2001) Film.en.srt'),'utf8'),'subtitles');
+});
+
+test('two movies and an extra version share one new director folder and keep their own subtitles',async t=>{
+ const {worker,write,at,plan}=await fixture(t);
+ const inputs=['Film.2023.1080p.mkv','Film.2023.2160p.mkv','Other.2021.mkv','Film.2023.2160p.en.srt'];
+ for(const name of inputs)await write(name,name);
+ const inbox=worker();
+ await inbox.check();
+ const reserve=importNames('movie',[]);
+ const id=name=>inbox.list([]).files.find(file=>file.name===name).sourceId;
+ const files=inputs.slice(0,3).map((file,i)=>({
+  sourceId:id(file),folder:'One Director',name:reserve(i===2?'(2021) Other.mkv':'(2023) Film.mkv','add')
+ }));
+ files.push({sourceId:id(inputs[3]),videoSourceId:files[1].sourceId,name:'(2023) Film [Version 2].en.srt'});
+ for(const entry of plan(inbox,files)){
+  await copyImportFile(entry);
+  inbox.imported(entry.sourceId);
+ }
+ assert.deepEqual(await fs.readdir(at('Movies')),['One Director']);
+ for(const [i,file] of files.entries())assert.equal(await fs.readFile(at('Movies','One Director',file.name),'utf8'),inputs[i]);
+ const {items}=await scanRoot(at('Movies'),'movie');
+ assert.equal(items.length,3);
+ assert.equal(new Set(items.map(i=>i.groupId)).size,2);
+ assert.equal(items.filter(i=>i.title==='Film').length,2);
 });
 
 test('changed inbox files, destination collisions and modified originals never delete sources',async t=>{

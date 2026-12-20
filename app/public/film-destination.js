@@ -1,6 +1,28 @@
 const exactKey = name => name.normalize('NFC').toLowerCase();
 const looseKey = name => exactKey(name).normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
 
+// The library groups movie versions by title and year, regardless of folder
+// or extension. Reserve each suggestion while building this review.
+export function importNames(kind, items) {
+  const stem = name => name.split(/[\\/]/).at(-1).replace(/\.[^.]+$/, '');
+  const existing = new Set(items.filter(item => item.kind === kind).map(item => exactKey(stem(item.path))));
+  const selected = new Set();
+  return (name, action) => {
+    const title = stem(name);
+    const repeated = kind === 'movie' && selected.has(exactKey(title));
+    if (action === 'second' || (repeated && action !== 'replace')) {
+      const base = title.replace(/ \[Version \d+\]$/i, '');
+      let number = 2, candidate;
+      do {
+        candidate = base + ' [Version ' + number++ + ']';
+      } while (selected.has(exactKey(candidate)) || existing.has(exactKey(candidate)));
+      name = candidate + name.slice(title.length);
+    }
+    selected.add(exactKey(stem(name)));
+    return name;
+  };
+}
+
 export function directorFolderLookup(folders) {
   const exact = new Map(), loose = new Map();
   for (const folder of new Set(folders)) {

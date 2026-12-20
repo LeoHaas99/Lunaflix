@@ -14,7 +14,7 @@ import {createFilmography,createMovieDirectorCredits,filmSearchURL} from './dire
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
-import {filmDestination} from './film-destination.js';
+import {filmDestination,importNames} from './film-destination.js';
 import {continueFor,continueList} from './continue.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
@@ -1110,12 +1110,17 @@ async function prepareImports(generation,kind){
  const videos=selected.filter(f=>isVideo(f.name)),subtitles=selected.filter(f=>isSubtitle(f.name));
  if(selected.length&&!videos.length){$('#importMessage').textContent='Select the matching video files together with their subtitles.';return;}
  if(videos.length+subtitles.length!==selected.length){$('#importMessage').textContent='Supported subtitles: SRT, ASS, SSA and VTT.';return;}
+ const reserveName=importNames(kind,library.items);
  for(const file of videos){
   try{
    const replacement=file.action==='replace'?file.duplicates.find(d=>d.id===file.replaceId):null;
    const suggestion=replacement&&kind==='movie'?{}:await post('import/suggest',{kind,name:file.name,sourceId:file.sourceId});
    if(replacement){suggestion.name=replacement.name.replace(/\.[^.]+$/,'.'+file.name.split('.').pop().toLowerCase());suggestion.year=true;suggestion.note='Replaces '+replacement.path;}
-   if(file.action==='second'){const stem=suggestion.name.replace(/\.[^.]+$/,''),ext='.'+file.name.split('.').pop().toLowerCase();let number=2;while(library.items.some(i=>i.path.toLowerCase().endsWith((stem+' [Version '+number+']'+ext).toLowerCase())))number++;suggestion.name=stem+' [Version '+number+']'+ext;suggestion.note='Additional version; existing files are kept.';}
+   const name=reserveName(suggestion.name,file.action);
+   if(name!==suggestion.name){
+    suggestion.name=name;
+    suggestion.note=file.action==='second'?'Additional version. Existing files are kept.':'Same movie in this import. This copy will be saved as a separate version.';
+   }
    if(generation!==importGeneration||!importDialog.open)return;
    const index=importQueue.length,entry={file,suggestion};importQueue.push(entry);
    $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>${esc(file.name)} · ${(file.size/1e9).toFixed(2)} GB</small><label>Filename on HDD<input data-import-name="${index}" value="${esc(suggestion.name)}" ${file.action==='replace'?'readonly':''} required></label><small>${esc(suggestion.note)}${!suggestion.year?' Year unknown — please add (YYYY).':''}</small></div>`);

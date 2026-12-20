@@ -807,70 +807,56 @@ html[data-look=cinema] {
   #grid .catalogue-tile:has(> .expanded-preview) {width:100%;aspect-ratio:16/9}
   #grid .expanded-preview {
     position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:hidden;isolation:isolate;
-    container-type:inline-size;transform-origin:top left;cursor:pointer;text-align:left;
-    background:#06080e;color:white;border-radius:0;
-    box-shadow:0 1.4em 4em #000c,0 .25em 1.2em #0007;
-    &::backdrop {background:#02040a78;backdrop-filter:blur(2px);pointer-events:none}
-    .preview-glow {
-      position:absolute;inset:-10%;width:120%;height:120%;object-fit:cover;
-      opacity:.24;filter:blur(42px) saturate(1.45);pointer-events:none;
-    }
+    container-type:inline-size;cursor:pointer;text-align:left;background:#080b12;color:white;border-radius:0;
+    box-shadow:0 1em 3em #000a,0 .25em 1em #0006;
+    &:popover-open {display:flex;flex-direction:column}
+    &::backdrop {background:#01040a91;pointer-events:none}
     .preview-copy {
-      position:relative;display:grid;gap:.65em;padding:0 5.2cqw 4.7cqw;
-      background:linear-gradient(transparent,#02040a66);
-      font:400 max(15px,2.65cqw)/1.46 "Segoe UI Variable Text","Segoe UI",sans-serif;
+      flex:none;position:relative;display:grid;gap:.57em;padding:0 5cqw 4.6cqw;
+      font:400 max(14.5px,2.76cqw)/1.42 "Segoe UI Variable Text","Segoe UI",sans-serif;
+      background:linear-gradient(transparent,#080b12 66%);
     }
     .preview-meta {
-      display:flex;align-items:center;gap:.65em;color:#fff;font-size:.95em;font-weight:600;line-height:1.35;
-      text-shadow:0 1px 5px #000a;
+      display:flex;align-items:center;gap:.62em;color:#fff;font-size:.95em;font-weight:600;line-height:1.35;
+      text-shadow:0 1px 5px #000a;min-width:0;
     }
+    .preview-info {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
     .preview-meta .format-badge {flex:none;margin:0;color:#ffffffdf;font-size:.78em;letter-spacing:.03em;border-radius:2px}
-    :is(.preview-info,.preview-story) {white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
-    .preview-story {color:#ffffffe0;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical}
+    .preview-story {
+      color:#ffffffe0;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;
+      overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:4;
+    }
     .preview-meta:has(.preview-info:empty):not(:has(.format-badge)),.preview-story:empty {display:none}
     .film-progress {
       position:absolute;bottom:0;left:0;width:100%;height:max(3px,.55cqw);
       border:none;appearance:none;background:#ffffff24;
     }
   }
+  /* Let the artwork take the space above short descriptions without resizing the card. */
   #catalogueScroll #grid .catalogue-tile .expanded-preview .poster {
-    /* The right-hand still fades into the copy. Keep the title clear of the credits
-       as the space for artwork shrinks on short screens. */
-    --art-height:max(21cqw,36cqw - var(--trim,0px));
-    margin-bottom:calc(var(--art-height) - 56.25cqw);
-    border-radius:0;outline:none;filter:none;background:transparent;
+    flex:1;min-height:0;aspect-ratio:auto;overflow:visible;border-radius:0;outline:none;filter:none;background:transparent;
     .cover {
-      left:14%;width:103%;height:calc(var(--art-height) + 11cqw);object-position:50% 27%;
-      mask-image:linear-gradient(90deg,transparent,#000 46%),linear-gradient(#000 33%,#000a 62%,transparent 100%);
-      mask-composite:intersect;
+      left:15%;width:100%;height:min(56.25cqw,100% + 14cqw);object-position:50% 30%;
+      mask-image:radial-gradient(ellipse 60% 100% at 60% 0%,#000 34%,#000a 63%,transparent 99%);
     }
-    .movie-brand {
-      justify-content:flex-start;height:calc(var(--art-height) - 3.6cqw);background:none;
-    }
-    .movie-brand img {inset:auto auto 0 5.2%;width:48%;height:67%;object-position:left bottom}
-    .movie-brand strong {
-      text-align:left;font-size:min(6cqw,var(--art-height) / 4);max-width:61%;margin:0 0 0 5.2%;
-    }
+    .movie-brand {justify-content:flex-start;bottom:3cqw;background:none}
+    .movie-brand img {inset:auto auto 0 5%;width:48%;height:min(21cqw,80%);object-position:left bottom}
+    .movie-brand strong {text-align:left;font-size:6cqw;max-width:61%;margin:0 0 0 5%}
     .availability {display:none}
   }
   #grid .catalogue-tile:focus-visible .expanded-preview,
   &[data-remote=on] #grid .catalogue-tile:focus .expanded-preview {outline:2px solid var(--focus-color)}
   &[data-screen=tv] #grid .expanded-preview .preview-copy {font-size:max(17px,3.02cqw)}
   &[data-screen=tv][data-tv-text=extra] #grid .expanded-preview .preview-copy {font-size:max(19px,3.36cqw)}
-  @media (max-height:540px) {
-    #grid .expanded-preview .preview-copy {gap:.4em;padding-bottom:1em}
-  }
   @media (prefers-reduced-motion:no-preference) {
     #grid .expanded-preview {
-      &::backdrop {animation:preview-dim .28s ease-out}
-      .preview-copy {animation:preview-rise .24s .08s both ease-out}
-      .cover {animation:preview-push 10s ease-out forwards;transform-origin:50% 34%}
+      animation:preview-open .17s cubic-bezier(.2,.75,.25,1);
+      &::backdrop {animation:preview-dim .16s ease-out}
     }
   }
 }
-@keyframes preview-rise {from {opacity:0;transform:translateY(.55em)}}
-@keyframes preview-dim {from {background:transparent;backdrop-filter:blur(0)}}
-@keyframes preview-push {to {scale:1.065}}
+@keyframes preview-open {from {opacity:.35;transform:scale(.94)}}
+@keyframes preview-dim {from {opacity:0}}
 /* Secondary options sit at the edge of the library; the main grid stays visible. */
 html[data-look=cinema] {
   #filterDialog .close {

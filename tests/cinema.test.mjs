@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
+import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,expandedSize,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -99,6 +99,16 @@ test('Expanded cards leave the playback banner and Classic previews intact',()=>
   assert.equal(bannerMode('home','watch',false,enabled,true),'feature');
   assert.equal(bannerMode('movie','watch',false,enabled,true),'classic');
   assert.equal(bannerMode('collections','watch',false,enabled,false),null);
+ }
+});
+test('Cinema preview dimensions depend only on the screen and fit short windows',()=>{
+ for(const tv of [true,false]){
+  const size=expandedSize(1280,720,tv);
+  assert.ok(size.width>400 && size.height<400);
+  assert.deepEqual(expandedSize(1280,1000,tv),size);
+  const short=expandedSize(1280,290,tv);
+  assert.ok(short.height<=274 && short.width>short.height);
+  assert.ok(expandedSize(480,720,tv).width<=464);
  }
 });
 test('An expanded card stays centered over its tile until it reaches a grid edge',()=>{

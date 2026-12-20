@@ -3,10 +3,34 @@ import assert from 'node:assert/strict';
 import {DirectorReview,importDirectorRecord} from '../app/director-review.mjs';
 import {includeLinkedDirectors} from '../app/public/director-links.js';
 import {suggest} from '../app/importer.mjs';
-import {filmFolderChoices} from '../app/public/film-destination.js';
+import {filmFolderChoices,importNames} from '../app/public/film-destination.js';
 
 const film={id:42,title:'Daylight',original_title:'Lumière',release_date:'2020-03-17'};
 const source='Daylight.2020.1080p.mkv';
+test('a review reserves new movie versions across containers, ignoring case and keeping remakes separate',()=>{
+ const reserve=importNames('movie',[]);
+ assert.equal(reserve('(2020) Daylight.mkv','add'),'(2020) Daylight.mkv');
+ assert.equal(reserve('(2020) DAYLIGHT.mp4','add'),'(2020) DAYLIGHT [Version 2].mp4');
+ assert.equal(reserve('(1995) Daylight.mkv','add'),'(1995) Daylight.mkv');
+ assert.equal(reserve('(2020) Daylight.mkv','add'),'(2020) Daylight [Version 3].mkv');
+ const series=importNames('series',[]);
+ const episode='(2020) Daylight S01E01.mkv';
+ assert.equal(series(episode,'add'),episode);
+ assert.equal(series(episode,'add'),episode);
+});
+
+test('existing and pending version numbers are reserved without redirecting an explicit replacement',()=>{
+ const name='(2020) Daylight.mkv';
+ const reserve=importNames('movie',[
+  {kind:'movie',path:'Films/'+name},
+  {kind:'movie',path:'D:\\Films\\(2020) Daylight [Version 2].mp4'}
+ ]);
+ assert.equal(reserve(name,'replace'),name);
+ assert.equal(reserve(name,'second'),'(2020) Daylight [Version 3].mkv');
+ assert.equal(reserve(name,'second'),'(2020) Daylight [Version 4].mkv');
+ assert.equal(reserve(name,'replace'),name);
+});
+
 const person=(id,name,job='Director')=>({id,name,job});
 function lookup({results=[film],crew=[],configured=true,fail=''}={}){
  const data=new Map(),calls=[];

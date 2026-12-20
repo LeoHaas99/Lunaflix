@@ -1,5 +1,5 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
-import {cinematic,decorateFeature,previewInfo,bannerMode,expandedPosition,formatBadges} from './cinema.js';
+import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,formatBadges} from './cinema.js';
 import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
@@ -282,47 +282,33 @@ function closePreview(){
  if(meter)frame.append(meter);
  if(panel)panel.replaceWith(frame);
 }
-function placePreview(){
- const {card,panel}=preview;
+function previewLayout(card){
  const rect=card.getBoundingClientRect(),viewport=$('#gridViewport').getBoundingClientRect();
  const bounds={
   left:Math.max(8,viewport.left),right:Math.min(innerWidth-8,viewport.right),
   top:Math.max(8,$('#catalogueScroll').getBoundingClientRect().top),bottom:innerHeight-8
  };
- if(rect.bottom<=bounds.top||rect.top>=bounds.bottom||rect.right<=bounds.left||rect.left>=bounds.right){
-  closePreview();return;
- }
- const tv=document.documentElement.dataset.screen==='tv';
- const width=Math.max(tv?596:520,rect.width*(tv?2.5:2.35));
- panel.style.width=Math.min(width,bounds.right-bounds.left,Math.max(480,innerHeight*.88))+'px';
- // Give the story its natural height. Borrow space from the still first,
- // then shorten only a synopsis that really won't fit in this window.
- const story=panel.querySelector('.preview-story'),height=bounds.bottom-bounds.top;
- panel.style.removeProperty('--trim');
- story.style.removeProperty('-webkit-line-clamp');
- const excess=panel.offsetHeight-height;
- if(excess>0){
-  panel.style.setProperty('--trim',Math.ceil(excess)+'px');
-  // expandedPosition can lift a tall preview over the filters.
-  const overflow=panel.offsetHeight-(bounds.bottom-8);
-  if(overflow>0&&story.offsetHeight){
-   const lineHeight=parseFloat(getComputedStyle(story).lineHeight);
-   story.style.webkitLineClamp=Math.max(1,Math.floor((story.offsetHeight-overflow)/lineHeight));
-  }
- }
- // Credits can finish loading mid-animation. Measure the final, unscaled box.
- const pos=expandedPosition(rect,{width:panel.offsetWidth,height:panel.offsetHeight},bounds);
- panel.style.left=pos.left+'px';panel.style.top=pos.top+'px';
- return {rect,...pos};
+ if(rect.bottom<=bounds.top||rect.top>=bounds.bottom||rect.right<=bounds.left||rect.left>=bounds.right)return;
+ const size=expandedSize(innerWidth,innerHeight,document.documentElement.dataset.screen==='tv');
+ const {left,top}=expandedPosition(rect,size,bounds);
+ const x=Math.max(8,left),y=Math.max(8,top);
+ return {
+  width:size.width+'px',height:size.height+'px',left:x+'px',top:y+'px',
+  transformOrigin:(rect.left+rect.width/2-x)+'px '+(rect.top+rect.height/2-y)+'px'
+ };
 }
 function expand(){
  const {card,focused}=preview;
  const group=titles.get(card.dataset.id);
  if(!group||!card.isConnected||card.closest('[inert],[hidden]')||!card.matches(focused?':focus':':hover')||
     document.querySelector('dialog[open]')||!$('#cardMenu').hidden)return closePreview();
+ // Read the grid once, before moving artwork or showing the popover.
+ const layout=previewLayout(card);
+ if(!layout)return closePreview();
  const art=group.art||catalogue.artwork?.[group.id]||{};
  const panel=document.createElement('div'),frame=card.querySelector('.poster');
  panel.className='expanded-preview';panel.popover='manual';
+ Object.assign(panel.style,layout);
  panel.setAttribute('aria-hidden','true');
  panel.innerHTML=`<span class="preview-copy"><span class="preview-meta"><span class="preview-info"></span></span><span class="preview-story"></span></span>`;
  if(!group.missing&&group.kind==='movie')for(const label of formatBadges(group)){
@@ -336,27 +322,14 @@ function expand(){
  Object.assign(preview,{panel,frame,meter});
  frame.replaceWith(panel);panel.prepend(frame);
  if(meter)panel.append(meter);
- // Extend the colors from this still under the synopsis without reading pixels.
- const cover=frame.querySelector('.cover');
- if(cover){
-  const glow=cover.cloneNode();
-  glow.className='preview-glow';glow.alt='';panel.prepend(glow);
- }
  panel.showPopover();
- const pos=placePreview();
- if(!pos||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- const {rect,left,top}=pos;
- const start='translate('+(rect.left-left)+'px,'+(rect.top-top)+'px) scale('+rect.width/panel.offsetWidth+')';
- const crop=Math.max(0,panel.offsetHeight-frame.offsetHeight);
- panel.animate([{transform:start,clipPath:'inset(0 0 '+crop+'px 0)'},
-  {transform:'none',clipPath:'inset(0)'}],{duration:300,easing:'cubic-bezier(.18,.8,.2,1)'});
 }
 function highlight(card,focused=false){
  if(mode!=='expanded'){if(card)select(card.dataset.id);return;}
  if(preview?.card===card)return;
  closePreview();
  if(!card?.matches('.catalogue-tile')||!card.showPopover)return;
- preview={card,focused,timer:setTimeout(expand,focused?500:380)};
+ preview={card,focused,timer:setTimeout(expand,focused?320:230)};
 }
 function drawPreview(g){
  const art=g.art||catalogue.artwork?.[g.id]||{},img=$('#previewImage');
@@ -373,7 +346,6 @@ export function refreshPreviewDirectors(id){
  const group=titles.get(id);
  if(preview?.panel&&preview.card.dataset.id===id){
   preview.panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,group.art));
-  placePreview();
  }
  if(mode==='classic'&&currentId===id)drawPreview(group);
 }
