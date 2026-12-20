@@ -807,7 +807,7 @@ html[data-look=cinema] {
   #grid .catalogue-tile:has(> .expanded-preview) {width:100%;aspect-ratio:16/9}
   #grid .expanded-preview {
     position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:hidden;isolation:isolate;
-    container-type:inline-size;cursor:pointer;text-align:left;background:#080b12;color:white;border-radius:0;
+    container-type:inline-size;cursor:pointer;text-align:left;background:#080b12;color:white;border-radius:var(--round);
     box-shadow:0 1em 3em #000a,0 .25em 1em #0006;
     &:popover-open {display:flex;flex-direction:column}
     &::backdrop {background:#01040a91;pointer-events:none}
