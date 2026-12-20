@@ -108,6 +108,17 @@ export function expandedPosition(card, panel, bounds) {
   };
 }
 
+// Match the original tile's width and center, even when the preview has
+// shifted away from a screen edge. A single scale keeps the still undistorted.
+export function previewStart(card, panel) {
+  const scale = card.width / panel.width;
+  return {
+    x: card.left - panel.left,
+    y: card.top - panel.top + (card.height - panel.height * scale) / 2,
+    scale
+  };
+}
+
 const recentLimit = 30;
 export function homeTitles(groups, query = '') {
   const q = searchKey(query.trim());

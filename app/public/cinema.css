@@ -850,12 +850,15 @@ html[data-look=cinema] {
   &[data-screen=tv][data-tv-text=extra] #grid .expanded-preview .preview-copy {font-size:max(19px,3.36cqw)}
   @media (prefers-reduced-motion:no-preference) {
     #grid .expanded-preview {
-      animation:preview-open .17s cubic-bezier(.2,.75,.25,1);
-      &::backdrop {animation:preview-dim .16s ease-out}
+      transform-origin:top left;
+      animation:preview-open .36s cubic-bezier(.32,.1,.2,1);
+      &::backdrop {animation:preview-dim .3s ease-out}
+      .preview-copy {animation:preview-copy-in .22s .14s backwards ease-out}
     }
   }
 }
-@keyframes preview-open {from {opacity:.35;transform:scale(.94)}}
+@keyframes preview-open {from {transform:var(--preview-from)}}
+@keyframes preview-copy-in {from {opacity:0;transform:translateY(.8em)}}
 @keyframes preview-dim {from {opacity:0}}
 /* Secondary options sit at the edge of the library; the main grid stays visible. */
 html[data-look=cinema] {

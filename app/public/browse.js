@@ -1,5 +1,5 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
-import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,formatBadges} from './cinema.js';
+import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,previewStart,formatBadges} from './cinema.js';
 import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
@@ -290,12 +290,9 @@ function previewLayout(card){
  };
  if(rect.bottom<=bounds.top||rect.top>=bounds.bottom||rect.right<=bounds.left||rect.left>=bounds.right)return;
  const size=expandedSize(innerWidth,innerHeight,document.documentElement.dataset.screen==='tv');
- const {left,top}=expandedPosition(rect,size,bounds);
- const x=Math.max(8,left),y=Math.max(8,top);
- return {
-  width:size.width+'px',height:size.height+'px',left:x+'px',top:y+'px',
-  transformOrigin:(rect.left+rect.width/2-x)+'px '+(rect.top+rect.height/2-y)+'px'
- };
+ const pos=expandedPosition(rect,size,bounds);
+ const box={...size,left:Math.max(8,pos.left),top:Math.max(8,pos.top)};
+ return {box,start:previewStart(rect,box)};
 }
 function expand(){
  const {card,focused}=preview;
@@ -308,7 +305,9 @@ function expand(){
  const art=group.art||catalogue.artwork?.[group.id]||{};
  const panel=document.createElement('div'),frame=card.querySelector('.poster');
  panel.className='expanded-preview';panel.popover='manual';
- Object.assign(panel.style,layout);
+ const {box,start}=layout;
+ Object.assign(panel.style,{width:box.width+'px',height:box.height+'px',left:box.left+'px',top:box.top+'px'});
+ panel.style.setProperty('--preview-from',`translate(${start.x}px,${start.y}px) scale(${start.scale})`);
  panel.setAttribute('aria-hidden','true');
  panel.innerHTML=`<span class="preview-copy"><span class="preview-meta"><span class="preview-info"></span></span><span class="preview-story"></span></span>`;
  if(!group.missing&&group.kind==='movie')for(const label of formatBadges(group)){
@@ -329,7 +328,7 @@ function highlight(card,focused=false){
  if(preview?.card===card)return;
  closePreview();
  if(!card?.matches('.catalogue-tile')||!card.showPopover)return;
- preview={card,focused,timer:setTimeout(expand,focused?320:230)};
+ preview={card,focused,timer:setTimeout(expand,focused?750:650)};
 }
 function drawPreview(g){
  const art=g.art||catalogue.artwork?.[g.id]||{},img=$('#previewImage');

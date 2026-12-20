@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,expandedSize,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
+import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,expandedSize,previewStart,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -117,6 +117,17 @@ test('An expanded card stays centered over its tile until it reaches a grid edge
  assert.deepEqual(expandedPosition(card,panel,bounds),{left:510,top:263});
  assert.deepEqual(expandedPosition({...card,left:50,top:130},panel,bounds),{left:50,top:130});
  assert.deepEqual(expandedPosition({...card,left:1050,top:598},panel,bounds),{left:950,top:424});
+});
+test('the preview grows from its own tile at the center and edges of the screen',()=>{
+ const bounds={left:50,top:130,right:1250,bottom:710},size=expandedSize(1280,720,false);
+ for(const [left,top] of [[50,130],[530,370],[1050,598]]){
+  const card={left,top,width:200,height:112};
+  const box={...size,...expandedPosition(card,size,bounds)};
+  const {x,y,scale}=previewStart(card,box);
+  assert.equal(box.left+x,card.left);
+  assert.equal(box.width*scale,card.width);
+  assert.equal(box.top+y+box.height*scale/2,card.top+card.height/2);
+ }
 });
 test('A short window can fit the preview above the bottom of the grid',()=>{
  const card={left:40,top:200,width:190,height:107};
