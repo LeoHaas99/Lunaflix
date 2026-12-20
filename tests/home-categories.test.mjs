@@ -133,6 +133,38 @@ test('one background pass combines Discover, full-library matches and logos with
  assert.equal(calls.length,10);
 });
 
+test('a manual rotation changes all five rows until local midnight, even after restart',async()=>{
+ const {read,create,advance}=setup();
+ const ids=rows=>rows.map(r=>r.id);
+ read();await setImmediate();
+ const original=ids(read().rows);
+ assert.deepEqual(original,ids(dailyThemes(day)));
+ assert.deepEqual(ids(read({rotate:'false'}).rows),original);
+ read({rotate:true});await setImmediate();
+ const refreshed=read(),rotated=ids(refreshed.rows);
+ assert.equal(refreshed.day,day);
+ assert.equal(refreshed.refreshIn,4000);
+ assert.equal(rotated.length,5);
+ assert.ok(rotated.every(id=>!original.includes(id)));
+ const restarted=create();
+ assert.deepEqual(ids(restarted().rows),rotated);
+ advance(4000);
+ restarted();await setImmediate();
+ const tomorrow=ids(restarted().rows);
+ assert.deepEqual(tomorrow,ids(dailyThemes('2026-12-21')));
+ assert.ok(tomorrow.every(id=>!rotated.includes(id)));
+});
+
+test('repeat rotations change every row and keep adjacent days out of the mix',()=>{
+ const reserved=new Set(['2026-12-19',day,'2026-12-21'].flatMap(date=>dailyThemes(date).map(t=>t.id)));
+ let previous=dailyThemes(day);
+ for(let rotation=1;rotation<=12;rotation++){
+  const rows=dailyThemes(day,rotation);
+  assert.ok(rows.every(t=>!reserved.has(t.id)&&!previous.some(p=>p.id===t.id)));
+  previous=rows;
+ }
+});
+
 test('midnight switches themes, cached movie tags are reused, and a TMDB outage backs off',async()=>{
  const {read,calls,advance,art}=setup();
  read();await setImmediate();

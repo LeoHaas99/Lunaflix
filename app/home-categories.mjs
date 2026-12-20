@@ -64,11 +64,13 @@ const themes=[
  ],
 ];
 
-export function dailyThemes(date){
+export function dailyThemes(date,rotation=0){
  const n=Date.parse(date)/day;
  return themes.map((_,i)=>{
   const pool=themes[(n+i)%themes.length];
-  const [name,rule]=pool[n%pool.length];
+  // Manual rotations step back through each pool, skipping yesterday, today and tomorrow.
+  const back=rotation?2+(rotation-1)%(pool.length-3):0;
+  const [name,rule]=pool[(n+pool.length-back)%pool.length];
   return {id:name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),name,rule};
  });
 }
@@ -143,8 +145,14 @@ export function homeCategories(art,get,put,now=Date.now){
    loading=false;
   }
  }
- return ()=>{
-  const today=localDateKey(now()),themes=dailyThemes(today),files=art.items(),links=get('movieDirectorLinks',{});
+ return ({rotate=false}={})=>{
+  const today=localDateKey(now()),saved=get('homeCategoryRotation');
+  let rotation=saved?.day===today?saved.rotation:0;
+  if(rotate===true){
+   rotation++;
+   put('homeCategoryRotation',{day:today,rotation});
+  }
+  const themes=dailyThemes(today,rotation),files=art.items(),links=get('movieDirectorLinks',{});
   const movies=new Map(),logos={};
   for(const f of files){
    if(f.kind!=='movie')continue;

@@ -521,7 +521,7 @@ const server=http.createServer(async(req,res)=>{
     if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
     return json(res,200,suggestion);
    }
-   if(url.pathname==='/api/home/categories')return json(res,200,readHomeCategories());
+   if(url.pathname==='/api/home/categories')return json(res,200,readHomeCategories({rotate:arg?.rotate}));
    if(url.pathname==='/api/card-logos'){
     if(!Array.isArray(arg?.ids)||arg.ids.length>8)return json(res,400,{error:'Choose up to eight titles.'});
     return json(res,200,await logos.cards(arg.ids,true));
