@@ -35,7 +35,7 @@ import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
-import {scanRoot,assignMovieDates,backfillMovieDates} from './library.mjs';
+import {scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart} from './library.mjs';
 import {Artwork} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
@@ -50,7 +50,9 @@ const put=(k,v)=>db.prepare('INSERT OR REPLACE INTO kv VALUES (?,?)').run(k,JSON
 let settings=get('settings',{movies:'E:\\Filme',series:'E:\\Serien',player:'C:\\Program Files\\MPC-BE\\mpc-be64.exe',fullscreen:true});
 let playerOverlay=get('playerOverlay',true);
 let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
-if(fs.existsSync(settings.movies)&&await backfillMovieDates(items))put('items',items);
+let catalogueChanged=fs.existsSync(settings.movies)&&await backfillMovieDates(items);
+for(const item of items)if(assignSeriesPart(item))catalogueChanged=true;
+if(catalogueChanged)put('items',items);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
 // Edition labels are library metadata. Keep scanned file and group identities intact.
 function itemsWithEditionLabels() {

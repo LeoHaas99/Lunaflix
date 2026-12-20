@@ -6,6 +6,21 @@ export function clean(text) { return text.replace(/[._]/g,' ').replace(/\s+/g,' 
 export function showTitle(folder) {
  return clean(folder).replace(/\s*\(?(?:19|20)\d{2}.*$/,'').replace(/\s+(?:Season\s*\d+|S\d{1,2}\b|COMPLETE|1080p|2160p|720p).*$/i,'').trim() || clean(folder);
 }
+// Some miniseries use "Show 2 - Title" directly in the show folder or
+// inside a folder named after the part. Don't guess across season folders.
+export function assignSeriesPart(item) {
+ if(item.kind!=='series'||item.season!=null||item.episode!=null||!item.relative)return false;
+ const parts=item.relative.split(path.sep),name=path.parse(item.relative).name;
+ const ownFolder=parts.length===3&&parts[1]===name;
+ if(parts.length!==2&&!ownFolder)return false;
+ if(/\b(?:Season\s*|S)\d{1,2}\b/i.test(clean(parts[0])))return false;
+ const part=name.match(/^(.+?)\s+(\d{1,3})\s+-\s+(.+)$/);
+ if(!part||!Number(part[2])||clean(part[1]).toLowerCase()!==item.title.toLowerCase())return false;
+ item.season=1;
+ item.episode=Number(part[2]);
+ item.episodeTitle=part[3];
+ return true;
+}
 export function parseFile(file, root, kind, size) {
  const relative = path.relative(root,file), parts = relative.split(path.sep), name = path.basename(file,path.extname(file));
  if (parts.some(p=>/^(extras?|samples?|featurettes?|bonus)$/i.test(p)) || /^(sample|extra\d|trailer|\d{2}-(?!Star\.Wars))/i.test(name)) return null;
@@ -20,7 +35,9 @@ export function parseFile(file, root, kind, size) {
  const baseTitle = edition ? title.slice(0,-edition.length).trim() : title;
  let episodeTitle = ep ? clean(name.slice(ep.index+ep[0].length)).replace(/^\s*-\s*/,'').replace(/\s*\[?\b(?:2160p|1080p|720p|480p|WEB|BluRay|HEVC|HDTV|REPACK)\b.*$/i,'').trim() : clean(name);
  const collection = parts.slice(0,-1).find(p=>!p.startsWith('_')) || 'Loose movies';
- return {id:id(file),groupId:id(kind+'|'+baseTitle+'|'+(kind==='movie'?year:'')),kind,title:baseTitle,year,edition,path:file,relative,size,collection:kind==='series'?title:collection,season:ep?Number(ep[1]):null,episode:ep?Number(ep[2]):null,episodeTitle,importedWatched:parts.some(p=>/^_(un)?sorted watched$/i.test(p))};
+ const item={id:id(file),groupId:id(kind+'|'+baseTitle+'|'+(kind==='movie'?year:'')),kind,title:baseTitle,year,edition,path:file,relative,size,collection:kind==='series'?title:collection,season:ep?Number(ep[1]):null,episode:ep?Number(ep[2]):null,episodeTitle,importedWatched:parts.some(p=>/^_(un)?sorted watched$/i.test(p))};
+ assignSeriesPart(item);
+ return item;
 }
 const fileDate=st=>st.birthtimeMs>0?st.birthtimeMs:st.mtimeMs;
 
