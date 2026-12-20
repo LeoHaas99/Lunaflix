@@ -442,11 +442,12 @@ input[type=checkbox] { appearance:auto; -webkit-appearance:checkbox; accent-colo
 #offline-head { display:flex; gap:.65rem; align-items:center; padding-top:max(.65rem,env(safe-area-inset-top)); color:var(--muted); font-size:.91rem; }
 #download-reconnect { margin-left:auto; padding-right:0; font-size:.85rem; color:var(--text); }
 #download-reconnect .icon { width:1rem; }
-#downloads.offline>.heading { position:static; background:none; padding:1.1rem 0 .4rem; }
+#downloads.offline>.heading:has(#downloads-title) { position:static; background:none; padding:1.1rem 0 .4rem; }
 #downloads.offline h2 { font-size:2rem; }
 #downloads.offline #close-downloads { display:none; }
-#downloads>.heading { position:sticky; top:0; background:var(--bg); padding-block:.8rem; z-index:1; }
+#downloads>.heading:has(#downloads-title) { position:sticky; top:0; background:var(--bg); padding-block:.8rem; z-index:1; }
 #downloads-size,#download-status,#downloads small { display:block; color:var(--muted); font-size:.86rem; }
+#sync-status:not(:empty) { margin-block:.4rem; }
 #download-status:not(:empty) { margin-top:.8rem; padding:.85rem 1rem; border-radius:.55rem; background:var(--tone); }
 #download-awake { display:flex; align-items:center; gap:.65rem; min-height:48px; margin-top:.4rem; font-size:.92rem; }
 #download-list,#download-queue:not(:empty) { margin:1.15rem 0; }

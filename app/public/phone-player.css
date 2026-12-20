@@ -13,7 +13,8 @@
  position:absolute; inset:0; z-index:10; width:100%; height:100%; background:#000;
  border:0; border-radius:0; opacity:1; outline:0; transition:none; transform:none;
 }
-#player:has(#wake:not([hidden])) :is(#video,#player-controls,#playback-message,#subtitle-status) { visibility:hidden; }
+#player:has(#wake:not([hidden])) :is(#video,#subtitle-art,#player-controls,#playback-message,#subtitle-status) { visibility:hidden; }
+#subtitle-art { position:absolute; inset:0; margin:auto; pointer-events:none; }
 #video { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%; object-fit: contain; }
 video::cue { font-size: clamp(14px,3.8vw,26px); }
 [data-captions=small] video::cue { font-size: clamp(12px,3vw,21px); }

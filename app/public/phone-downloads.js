@@ -1,6 +1,7 @@
 import {glyph} from './avatar-presets.js';
 import {runDownload} from './phone-transfer.js';
-import {installedMobile,savedTitles,deleteDownload,savedPosition,loadPoster,removePoster,pendingDownloads,saveQueue} from './phone-storage.js';
+import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
+import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedPosition,loadPoster,removePoster,pendingDownloads,saveQueue} from './phone-storage.js';
 
 const $=id=>document.getElementById(id);
 const bytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
@@ -111,12 +112,48 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  }};
 }
 
-export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
+export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSubtitles}){
  if(!installedMobile(window))return null;
  const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
  const picker=downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show});
- let pending=pendingDownloads();
+ let pending=pendingDownloads(),catalogue;
+ const sync=$('sync-subtitles'),syncStatus=$('sync-status');
+ sync.onclick=()=>syncSubtitles(true);
+ async function syncSubtitles(manual=false){
+  if(!catalogue||sync.disabled)return;
+  const files=[...saved.values()].filter(file=>!file.incomplete&&catalogue.has(file.id)&&
+   (manual||!file.subtitles||file.subtitles.incomplete));
+  if(!files.length)return;
+  sync.disabled=true;
+  let failed=0;
+  for(const [i,file] of files.entries()){
+   if(saved.get(file.id)!==file)continue;
+   syncStatus.textContent='Syncing subtitles'+(files.length>1?' · '+(i+1)+' of '+files.length:'…');
+   try{
+    const response=await fetchSubtitles(file.id,file.subtitles?.etag);
+    if(response.status===304)continue;
+    if(!response.ok)throw Error('Subtitles unavailable.');
+    const blob=await response.blob();
+    // Only lock the final write. A user can delete a title while its PC
+    // is extracting tracks. A late response must not recreate the entry.
+    await navigator.locks.request('lunaflix-'+file.id,async()=>{
+     if(saved.get(file.id)!==file)return;
+     await readDownload(await downloadFolder(),file.id);
+     file.subtitles=await saveSubtitles(file.id,response,blob);
+     if(file.subtitles.incomplete)failed++;
+     if(file.subtitles.count)onSubtitles(file.id);
+    });
+    if(dialog.open)render();
+   }catch{
+    failed++;
+    if(!navigator.onLine)break;
+   }
+  }
+  sync.disabled=false;
+  syncStatus.textContent=failed?'Some subtitles couldn’t be saved. Retry on home Wi-Fi.':
+   manual?'Subtitles up to date.':'';
+ }
  const awake=$('download-awake'),keepAwake=awake.querySelector('input');
  let screenLock;
  function syncAwake(){
@@ -183,9 +220,13 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
   job.percent=job.size=job.minutes=null;
   job.background=false;
   update();
-  const finish=({saved:file,error})=>{
+  const finish=async({saved:file,error})=>{
+   if(file){
+    file.subtitles=await subtitleInfo(file.id).catch(()=>null);
+    saved.set(file.id,file);
+    if(!file.subtitles||file.subtitles.incomplete)syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
+   }
    active=null;
-   if(file)saved.set(file.id,file);
    if(error){
     job.error=error;
     notify('Download stopped. Open Downloads to retry.');
@@ -304,7 +345,9 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  }
  function render(){
   const all=[...saved.values()].sort(order);
-  const total=all.reduce((sum,file)=>sum+(file.size||0),0);
+  const total=all.reduce((sum,file)=>sum+(file.size||0)+(file.subtitles?.size||0),0);
+  sync.hidden=!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
+  if(!all.length)syncStatus.textContent='';
   $('downloads-size').textContent=total?bytes(total)+' on this phone':'Watch movies and episodes without Wi-Fi.';
   $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
    jobs.size?queueMessage():all.length?'':'Choose Download on a movie or show to save it here.');
@@ -356,9 +399,11 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
     play.disabled=!!file.incomplete;
     const copy=node('span');
     const position=savedPosition(file.id);
+    const count=file.subtitles?.count;
+    const captions=count?' · '+count+(count===1?' subtitle':' subtitles'):count===0?' · No subtitles':'';
     copy.append(node('strong',series?label(file):file.edition||file.year||'Movie'),
      node('small',file.incomplete?(pending.some(job=>job.id===file.id)?'Paused · Reconnect at home':'Remove and try again'):
-      (position?'Resume · ':'Play · ')+bytes(file.size)));
+      (position?'Resume · ':'Play · ')+bytes(file.size)+captions));
     play.append(glyph('play'),copy);
     const del=control('Delete',()=>remove([file]),'secondary');
     del.setAttribute('aria-label','Delete '+label(file));
@@ -370,7 +415,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  }
  async function init(){
   try{
-   for(const file of await savedTitles())saved.set(file.id,file);
+   for(const file of await savedTitles()){
+    if(!file.incomplete)file.subtitles=await subtitleInfo(file.id).catch(()=>null);
+    saved.set(file.id,file);
+   }
    // The browser may have completed an item after the window closed. Clear
    // it from the queue even on an offline launch, before it can be deleted.
    const unfinished=pending.filter(({id})=>!saved.has(id)||saved.get(id).incomplete);
@@ -382,7 +430,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
    // On the first launch after an upgrade, ready can resolve to the previous
    // worker before the new shell finishes installing.
    const deadline=Date.now()+15000;
-   while(!navigator.serviceWorker.controller||!await caches.match('/phone-writer.js')){
+   while(!navigator.serviceWorker.controller||!await caches.match('/phone-subtitles.js')){
     if(Date.now()>=deadline)throw Error();
     await new Promise(resolve=>setTimeout(resolve,250));
    }
@@ -393,8 +441,9 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify}){
  const initialized=init();
  async function restore(items){
   await initialized;
-  if(!available||!pending.length)return;
-  const catalogue=new Map(items.map(file=>[file.id,file]));
+  if(!available)return;
+  catalogue=new Map(items.map(file=>[file.id,file]));
+  void syncSubtitles();
   for(const {id,quality} of pending.splice(0)){
    const file=catalogue.get(id);
    if(!file||(saved.has(id)&&!saved.get(id).incomplete))continue;

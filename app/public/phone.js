@@ -5,6 +5,7 @@ import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition} from './phone-storage.js';
+import {localSubtitles,showSubtitleImages} from './phone-subtitles.js';
 import {episodeList} from './phone-episodes.js';
 import {movieDetails} from './phone-movies.js';
 import {phoneBrowse} from './phone-browse.js';
@@ -30,7 +31,13 @@ let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = P
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
 const browse=phoneBrowse({openGroup,change,loadCategories:()=>api('/api/home/categories'),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
-const downloads=phoneDownloads({openGroup:playSaved,label,settings,canConvert:()=>conversion,notify});
+const downloads=phoneDownloads({openGroup:playSaved,label,settings,canConvert:()=>conversion,notify,onSubtitles(id){
+ // An older download may already be playing when its first tracks arrive.
+ if(active?.offline&&active.file.id===id&&!active.choices?.tracks.length){
+  active.choices=null;
+  void loadSubtitles(active);
+ }
+}});
 const episodes=episodeList({play,change,api,handleError,downloads});
 const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,downloads});
 
@@ -287,6 +294,9 @@ function stopVideo(){
  clearTimeout(active?.waiting);
  if(active?.stream)closeStream(active);
  if(active?.localURL)URL.revokeObjectURL(active.localURL);
+ active?.hideImages?.();
+ player.imageSubtitles(false);
+ if(active?.subtitleURL)URL.revokeObjectURL(active.subtitleURL);
  active = undefined;
  video.pause();
  video.replaceChildren();
@@ -401,7 +411,7 @@ function syncSubtitles(){
  if(!active?.choices)return;
  const status=$('subtitle-status');
  const copyWarning='Changing image subtitles requires preparing another MP4.';
- subtitles.dataset.hint=active.choices.tracks.some(t=>t.overlay)
+ subtitles.dataset.hint=!active.offline&&active.choices.tracks.some(t=>t.overlay)
   ?active.fullCopy?copyWarning:'Image subtitles are drawn on the video. Changing them briefly reloads playback.':'';
  if(active.subtitle?.overlay){
   subtitles.value=active.subtitle.id;
@@ -419,9 +429,44 @@ function syncSubtitles(){
 video.textTracks.addEventListener('change',()=>{
  if(!$('subtitle-picker').hidden)syncSubtitles();
 });
+function appendSubtitle(playback,{id,label,language},src){
+ const node=element('track');
+ node.dataset.id=id;
+ node.kind='subtitles';
+ node.label=label;
+ node.srclang=language;
+ node.src=src;
+ node.oncuechange=player.placeCaptions;
+ node.onload=node.onerror=()=>{if(active===playback)syncSubtitles();};
+ video.append(node);
+ if(playback.subtitle?.id===id)node.track.mode='showing';
+}
+
+// Mount just the selected local track. Some mobile browsers auto-enable
+// the first track as well when several are added after playback starts.
+function selectSavedSubtitle(playback,subtitle){
+ playback.hideImages?.();
+ playback.hideImages=null;
+ video.replaceChildren();
+ if(playback.subtitleURL)URL.revokeObjectURL(playback.subtitleURL);
+ playback.subtitleURL=null;
+ playback.subtitle=subtitle;
+ player.imageSubtitles(!!subtitle?.overlay);
+ if(subtitle?.overlay)playback.hideImages=showSubtitleImages(video,$('subtitle-art'),subtitle);
+ else if(subtitle){
+  playback.subtitleURL=URL.createObjectURL(subtitle.blob);
+  appendSubtitle(playback,subtitle,playback.subtitleURL);
+ }
+}
+
 subtitles.onchange=()=>{
  if(!active?.choices)return;
  const subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
+ if(active.offline){
+  selectSavedSubtitle(active,subtitle);
+  syncSubtitles();
+  return;
+ }
  if(active.subtitle?.overlay||subtitle?.overlay){
   void changePlayback(active,{subtitle,stream:!active.fullCopy});
   return;
@@ -437,7 +482,7 @@ async function loadSubtitles(playback){
  const status=$('subtitle-status');
  status.textContent='Checking for subtitles…';
  try{
-  playback.choices??=await api(base);
+  playback.choices??=playback.offline?await localSubtitles(playback.file.id):await api(base);
   if(active!==playback)return;
   const {tracks,hasImages}=playback.choices;
   status.textContent='';
@@ -446,20 +491,11 @@ async function loadSubtitles(playback){
    return;
   }
   subtitles.replaceChildren(new Option('Off',''));
-  for(const {id,label,language,overlay} of tracks){
-   subtitles.append(new Option(label,id));
-   if(overlay||playback.subtitle?.overlay)continue;
-   const node=element('track');
-   node.dataset.id=id;
-   node.kind='subtitles';
-   node.label=label;
-   node.srclang=language;
-   node.src=base+'/'+id+'.vtt';
-   node.oncuechange=player.placeCaptions;
-   node.onload=node.onerror=()=>{if(active===playback)syncSubtitles();};
-   video.append(node);
-   if(playback.subtitle?.id===id)node.track.mode='showing';
+  for(const track of tracks){
+   subtitles.append(new Option(track.label,track.id));
+   if(!playback.offline&&!track.overlay&&!playback.subtitle?.overlay)appendSubtitle(playback,track,base+'/'+track.id+'.vtt');
   }
+  if(playback.offline)selectSavedSubtitle(playback,preferredSubtitle(tracks,settings.language));
   $('subtitle-picker').hidden=false;
   syncSubtitles();
  }catch(error){
@@ -524,6 +560,7 @@ async function play(file,{
    video.src=playback.localURL=URL.createObjectURL(local.video);
    video.hidden=false;
    void startVideo(playback);
+   void loadSubtitles(playback);
   }catch{
    if(active===playback)$('player-status').textContent='This download is unavailable. Download it again at home.';
   }

@@ -1,4 +1,5 @@
 import {downloadFolder,offlineMetadata,partialDownload,resumeDownload,readJSON,writeJSON,withDownloadLock} from './phone-storage.js';
+import {subtitleRequest} from './phone-subtitles.js';
 
 function pause(ms,signal,reconnect=false){
  return new Promise(resolve=>{
@@ -69,10 +70,13 @@ async function schedule(manager,root,job,url,partial,size){
   part.searchParams.set('part',[index,parts,offset].join('-'));
   return new Request(part,{headers:partial?{'If-Match':partial.etag}:{}});
  });
+ // The subtitle bundle is part of the browser-owned transfer too. Its
+ // size is unknown until extraction, so do not impose a video-only byte cap.
+ requests.push(new Request(new URL(subtitleRequest(file.id),location.origin)));
  const record={file:offlineMetadata(file),poster:file.poster,token,parts,offset,etag:partial?.etag,size,state:'running'};
  try{
   await writeJSON(root,file.id+'.job',record);
-  await manager.fetch(token,requests,{title:'Lunaflix · '+file.title,...(size?{downloadTotal:size-offset}:{})});
+  await manager.fetch(token,requests,{title:'Lunaflix · '+file.title});
   return record;
  }catch{
   await root.removeEntry(file.id+'.job').catch(()=>{});
@@ -110,7 +114,8 @@ async function follow(manager,root,job,record,url,signal,report){
      }
     }catch{} // The browser may still be retrying while the phone is offline.
    }
-   if(size)report({status:'Downloading',percent:Math.min(100,Math.floor((offset+registration.downloaded)/size*100)),size,background:true});
+   if(size)report(offset+registration.downloaded>=size?{status:'Finishing download',background:true}:
+    {status:'Downloading',percent:Math.floor((offset+registration.downloaded)/size*100),size,background:true});
   }
   await pause(450,signal);
  }

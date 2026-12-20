@@ -234,23 +234,30 @@ export async function subtitleTracks(file,{key,streams},ffmpeg){
  return {tracks,hasImages};
 }
 
+// Use identical decoding and timing for streamed and saved sidecars.
+export async function sidecarText({file,format}){
+ const info=await lstat(file);
+ if(!info.isFile()||info.size>limit)throw Error('Subtitle unavailable.');
+ if(format==='srt'||format==='vtt'){
+  const bytes=await readFile(file);
+  let text;
+  try{text=new TextDecoder(bytes[0]===255&&bytes[1]===254?'utf-16le':'utf-8',{fatal:true}).decode(bytes);}
+  catch{text=new TextDecoder('windows-1252').decode(bytes);}
+  text=text.replace(/\r\n?/g,'\n').trim();
+  if(format==='vtt'&&/^WEBVTT(?:\s|$)/.test(text))return text+'\n';
+  if(format!=='srt'||!text.includes('-->'))throw Error('Invalid subtitles.');
+  const cues=text.replace(/^(\d{2,}:\d\d:\d\d)[,.](\d{3})\s*-->\s*(\d{2,}:\d\d:\d\d)[,.](\d{3}).*$/gm,'$1.$2 --> $3.$4');
+  return 'WEBVTT\n\n'+cues+'\n\n';
+ }
+}
+
 // Only paths and stream indices discovered on the server reach FFmpeg.
-export async function sendSubtitle(res,{file,format,index},ffmpeg){
+export async function sendSubtitle(res,track,ffmpeg){
+ const {file,format,index}=track;
  res.setHeader('Content-Type','text/vtt; charset=utf-8');
  if(format){
-  const info=await lstat(file);
-  if(!info.isFile()||info.size>limit)throw Error('Subtitle unavailable.');
-  if(format==='srt'||format==='vtt'){
-   const bytes=await readFile(file);
-   let text;
-   try{text=new TextDecoder(bytes[0]===255&&bytes[1]===254?'utf-16le':'utf-8',{fatal:true}).decode(bytes);}
-   catch{text=new TextDecoder('windows-1252').decode(bytes);}
-   text=text.replace(/\r\n?/g,'\n').trim();
-   if(format==='vtt'&&/^WEBVTT(?:\s|$)/.test(text))return res.end(text+'\n');
-   if(format!=='srt'||!text.includes('-->'))throw Error('Invalid subtitles.');
-   const cues=text.replace(/^(\d{2,}:\d\d:\d\d)[,.](\d{3})\s*-->\s*(\d{2,}:\d\d:\d\d)[,.](\d{3}).*$/gm,'$1.$2 --> $3.$4');
-   return res.end('WEBVTT\n\n'+cues+'\n\n');
-  }
+  const text=await sidecarText(track);
+  if(text)return res.end(text);
  }
  // Forward cues as they arrive instead of waiting for the whole movie to be read.
  const job=run(ffmpeg,[

@@ -1,3 +1,5 @@
+import {deleteSubtitles} from './phone-subtitles.js';
+
 // The installed mobile app owns a small directory per edition or episode.
 // A file becomes playable only after the writer flushes it and records its size.
 export function installedMobile(win){
@@ -146,6 +148,7 @@ export async function deleteDownload(id){
  await withDownloadLock(id,async()=>{
   const root=await downloadFolder();
   await root.removeEntry(id,{recursive:true});
+  await deleteSubtitles(id).catch(()=>{});
  });
  try{localStorage.removeItem('lunaflix-position-'+id);}catch{}
 }

@@ -48,8 +48,10 @@ export function phonePlayer(play){
  function fitVideo(){
   if(!video.videoWidth||!player.clientWidth)return;
   const scale=Math.min(player.clientWidth/video.videoWidth,player.clientHeight/video.videoHeight);
-  video.style.width=Math.round(video.videoWidth*scale)+'px';
-  video.style.height=Math.round(video.videoHeight*scale)+'px';
+  for(const layer of [video,$('subtitle-art')]){
+   layer.style.width=Math.round(video.videoWidth*scale)+'px';
+   layer.style.height=Math.round(video.videoHeight*scale)+'px';
+  }
   placeCaptions();
  }
  new ResizeObserver(fitVideo).observe(player);
@@ -225,14 +227,21 @@ export function phonePlayer(play){
 
  const expand=$('expand');
  const fullscreen=()=>document.fullscreenElement===player;
+ const canExpand=document.fullscreenEnabled&&player.requestFullscreen;
+ let images=false;
+ // A video-only native player cannot display the separate image layer.
+ function imageSubtitles(enabled){
+  images=enabled;
+  expand.hidden=!canExpand&&(images||!video.webkitEnterFullscreen);
+ }
  const native=()=>{
-  if(video.webkitEnterFullscreen&&video.readyState)video.webkitEnterFullscreen();
+  if(!images&&video.webkitEnterFullscreen&&video.readyState)video.webkitEnterFullscreen();
   else expand.hidden=true;
  };
- expand.hidden=!(document.fullscreenEnabled&&player.requestFullscreen)&&!video.webkitEnterFullscreen;
+ imageSubtitles(false);
  expand.onclick=async()=>{
   if(fullscreen())await document.exitFullscreen();
-  else if(document.fullscreenEnabled&&player.requestFullscreen){
+  else if(canExpand){
    try{await player.requestFullscreen();}catch{native();}
   }else native();
  };
@@ -259,7 +268,7 @@ export function phonePlayer(play){
   event.preventDefault();
  });
  return {
-  placeCaptions,episodes,
+  placeCaptions,episodes,imageSubtitles,
   start(){
    scrubbing=false;
    closeSheet();

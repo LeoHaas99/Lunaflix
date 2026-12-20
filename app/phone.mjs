@@ -16,6 +16,7 @@ import {gzip} from 'node:zlib';
 import {episodePreviews,mediaProbe,videoOptions,downloadSizes,preparationProgress,rememberPrepared,matchesPrepared,preparedCopy,
  overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
+import {sendOfflineSubtitles} from './phone-subtitles.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
@@ -61,6 +62,7 @@ const assets = {
  '/phone-background.js':['phone-background.js','text/javascript; charset=utf-8'],
  '/phone-transfer.js':['phone-transfer.js','text/javascript; charset=utf-8'],
  '/phone-downloads.js':['phone-downloads.js','text/javascript; charset=utf-8'],
+ '/phone-subtitles.js':['phone-subtitles.js','text/javascript; charset=utf-8'],
  '/phone-storage.js':['phone-storage.js','text/javascript; charset=utf-8'],
  '/phone-writer.js':['phone-writer.js','text/javascript; charset=utf-8'],
  '/updates.js':['updates.js','text/javascript; charset=utf-8'],
@@ -366,7 +368,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     if(!result?.image.length)return res.writeHead(204).end();
     return res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':result.image.length}).end(result.image);
    }
-   const subtitles=/^\/subtitles\/([a-f0-9]{24})(?:\/([a-f0-9]{24})\.vtt)?$/.exec(route);
+   const subtitles=/^\/subtitles\/([a-f0-9]{24})(?:\/(offline|[a-f0-9]{24}\.vtt))?$/.exec(route);
    if(req.method==='GET'&&subtitles){
     const item=items().find(file=>file.id===subtitles[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
@@ -374,7 +376,20 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
     if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
-    const track=tracks.find(t=>!t.overlay&&t.id===subtitles[2]);
+    if(subtitles[2]==='offline'){
+     if(res.destroyed)return;
+     if(subtitleReaders>=3||(ffmpeg&&!source.streams.length&&!tracks.length))return json(res,503,{error:'Retry subtitles later.'});
+     subtitleReaders++;
+     const keepAlive=setInterval(()=>{if(!res.destroyed&&!res.headersSent)res.writeProcessing();},15000);
+     try{
+      // A background download can arrive while the PC is still preparing
+      // the same title. Avoid a second competing read of the library drive.
+      if(preparation?.id===item.id&&preparation.state==='pending')await preparation.finished;
+      if(!res.destroyed)await sendOfflineSubtitles(res,tracks,ffmpeg);
+     }finally{clearInterval(keepAlive);subtitleReaders--;}
+     return;
+    }
+    const track=tracks.find(t=>!t.overlay&&t.id+'.vtt'===subtitles[2]);
     if(!track)return json(res,404,{error:'Subtitle unavailable.'});
     if(res.destroyed)return;
     if(subtitleReaders>=3)return json(res,429,{error:'Other subtitles are loading. Try again shortly.'});

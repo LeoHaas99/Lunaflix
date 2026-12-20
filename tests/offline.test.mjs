@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
  pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON} from '../app/public/phone-storage.js';
+import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
 import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
 
@@ -246,8 +247,71 @@ test('a stale If-Range starts the replacement from byte zero without mixing copi
  assert.equal(await (await readDownload(folder,file.id)).video.text(),'uvwxyz');
 });
 
+function subtitleCache(t){
+ const entries=new Map();
+ const cache={
+  match:async key=>entries.get(key)?.clone(),
+  put:async(key,value)=>entries.set(key,value),
+  delete:async key=>entries.delete(key)
+ };
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'caches');
+ Object.defineProperty(globalThis,'caches',{configurable:true,value:{open:async()=>cache}});
+ t.after(()=>{if(previous)Object.defineProperty(globalThis,'caches',previous);else delete globalThis.caches;});
+}
+
+function bundle(body,headers={}){
+ const track={id:'b'.repeat(24),label:'English',language:'en',size:Buffer.byteLength(body)};
+ const index=Buffer.from(JSON.stringify([track])),prefix=Buffer.alloc(4);
+ prefix.writeUInt32BE(index.length);
+ const bytes=Buffer.concat([prefix,index,Buffer.from(body)]);
+ return new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(bytes.length),
+  'X-Subtitle-Count':'1',ETag:'"first"',...headers}});
+}
+
+test('adding or refreshing captions keeps the saved video and position, even on an interrupted refresh',async t=>{
+ const {root}=storage(t);
+ subtitleCache(t);
+ await saveDownload(file,video(),new AbortController().signal);
+ savePosition(file.id,75);
+ assert.deepEqual(await localSubtitles(file.id),{tracks:[]});
+ const text='WEBVTT\n\n00:00.000 --> 00:04.500\nHéllo';
+ await saveSubtitles(file.id,bundle(text));
+ assert.equal((await subtitleInfo(file.id)).etag,'"first"');
+ await assert.rejects(saveSubtitles(file.id,bundle('short',{'Content-Length':'9999'})),/interrupted/);
+ await assert.rejects(saveSubtitles(file.id,bundle('partial',{'X-Subtitle-Incomplete':'1'})),/Incomplete/);
+ const {tracks}=await localSubtitles(file.id);
+ assert.equal(tracks[0].blob.type,'text/vtt');
+ assert.equal(await tracks[0].blob.text(),text);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads');
+ assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdef');
+ assert.equal(savedPosition(file.id),75);
+ await deleteDownload(file.id);
+ assert.equal(await subtitleInfo(file.id),undefined);
+});
+
+test('offline image tracks follow seeks, use the last frame at a timestamp and release the image on Off',async()=>{
+ const video=new EventTarget(),image={hidden:true,removeAttribute(name){delete this[name];}};
+ Object.assign(video,{currentTime:0,paused:true,playbackRate:1});
+ const remove=showSubtitleImages(video,image,{frames:[[100,1],[100,2],[200,1]],blob:new Blob(['abcd'])});
+ assert.equal(image.hidden,true);
+ video.currentTime=.15;
+ video.dispatchEvent(new Event('seeked'));
+ assert.equal(await (await fetch(image.src)).text(),'bc');
+ video.currentTime=.28;
+ video.dispatchEvent(new Event('timeupdate'));
+ assert.equal(await (await fetch(image.src)).text(),'d');
+ video.currentTime=0;
+ video.dispatchEvent(new Event('seeking'));
+ assert.equal(image.hidden,true);
+ remove();
+ video.currentTime=.1;
+ video.dispatchEvent(new Event('timeupdate'));
+ assert.equal(image.src,undefined);
+});
+
 test('background completion preserves only consecutive matching parts and publishes once complete',async t=>{
  const {root}=storage(t),events={};
+ subtitleCache(t);
  const previous=Object.getOwnPropertyDescriptor(globalThis,'self');
  Object.defineProperty(globalThis,'self',{configurable:true,value:{addEventListener(type,handler){events[type]=handler;}}});
  t.after(()=>{if(previous)Object.defineProperty(globalThis,'self',previous);else delete globalThis.self;});
@@ -272,7 +336,10 @@ test('background completion preserves only consecutive matching parts and publis
  assert.equal((await readJSON(folder,name)).state,'retry');
  assert.equal((await savedTitles())[0].incomplete,true);
  await writeJSON(folder,name,{file,token,offset:3,parts:2,etag:'"v1"',state:'running'});
- await receive('backgroundfetchsuccess',[part('1-2-3',6,'ghi'),part('0-2-3',3,'def')]);
+ const captions={request:new Request('https://example.test/subtitles/'+file.id+'/offline'),
+  responseReady:Promise.resolve(bundle('WEBVTT'))};
+ await receive('backgroundfetchsuccess',[part('1-2-3',6,'ghi'),captions,part('0-2-3',3,'def')]);
+ assert.equal((await localSubtitles(file.id)).tracks.length,1);
  assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdefghi');
  assert.equal(folder.has(name),false);
 });

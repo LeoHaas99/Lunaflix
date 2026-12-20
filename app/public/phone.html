@@ -130,7 +130,11 @@
       <div class="heading"><h2 id="downloads-title">Downloads</h2>
         <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
       </div>
-      <p id="downloads-size"></p>
+      <div class="heading">
+        <p id="downloads-size"></p>
+        <button id="sync-subtitles" class="secondary" hidden>Sync subtitles</button>
+      </div>
+      <small id="sync-status" role="status"></small>
       <p id="download-status" role="status"></p>
       <label id="download-awake" hidden><input type="checkbox"> Keep screen awake while downloading</label>
       <div id="download-queue"></div>
@@ -305,6 +309,7 @@
       </div>
       <section id="player" aria-labelledby="playing-title" hidden>
         <video id="video" controls playsinline hidden></video>
+        <img id="subtitle-art" alt="" hidden>
         <div id="player-controls">
           <div class="player-top">
             <button id="back-to-episodes" data-icon="back" aria-label="Back"></button>

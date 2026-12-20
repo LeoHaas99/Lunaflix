@@ -1,6 +1,7 @@
 // The browser can wake just this module after a download, with no window open.
 import './phone-worker.js';
 import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,savePoster} from './phone-storage.js';
+import {saveSubtitles,subtitleRequest} from './phone-subtitles.js';
 
 async function collect(registration,root,job){
  const {file,offset,parts}=job;
@@ -47,6 +48,8 @@ async function collect(registration,root,job){
  if(!info||bytes!==info.size)throw Error('Interrupted transfer.');
  await writeJSON(folder,'title.json',{...file,size:info.size,format:info.format,playable:true});
  await folder.removeEntry('partial.json').catch(()=>{});
+ const subtitles=records.find(record=>new URL(record.request.url).pathname===subtitleRequest(file.id));
+ if(subtitles)await subtitles.responseReady.then(response=>saveSubtitles(file.id,response)).catch(()=>{});
  await savePoster({...file,poster:job.poster}).catch(()=>{});
 }
 

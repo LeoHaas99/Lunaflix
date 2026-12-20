@@ -63,6 +63,14 @@ export function phoneSettings(){
  for(const option of quality.options)playerQuality.append(option.cloneNode(true));
  let viewer,key,values={...defaults};
  const value=button=>button.dataset.theme||button.value;
+ // Offline launches never receive a catalogue or load a viewer. Restore
+ // just their playback preferences without requiring a library connection.
+ try{
+  const id=localStorage.getItem('lunaflix-phone-profile')||'main';
+  const saved=JSON.parse(localStorage.getItem('lunaflix-phone-settings.'+id));
+  if(saved?.language)values.language=saved.language;
+  if(['small','medium','large'].includes(saved?.captions))root.dataset.captions=values.captions=saved.captions;
+ }catch{}
 
  function apply(){
   for(const group of groups){
