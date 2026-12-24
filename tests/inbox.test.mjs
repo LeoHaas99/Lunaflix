@@ -20,14 +20,141 @@ async function fixture(t){
   await fs.mkdir(path.dirname(from(name)),{recursive:true});
   await fs.writeFile(from(name),data);
  };
- let state={};
+ const state=new Map();
  const worker=(quietMs=-1000)=>new Inbox({
   settings:()=>settings,downloads:new Downloads(at('Downloads')),quietMs,
-  get:()=>structuredClone(state),put:(_,next)=>{state=structuredClone(next);}
+  get:(key,fallback)=>structuredClone(state.get(key)??fallback),put:(key,next)=>state.set(key,structuredClone(next))
  });
  const plan=(inbox,files)=>planImport({kind:'movie',folder:'',files},settings.movies,inbox.downloads,[]);
- return {worker,from,write,plan,at};
+ return {worker,from,write,plan,at,settings};
 }
+
+test('cleanup removes selected copies, keeps originals, and skips unchanged downloads until restored',async t=>{
+ const {worker,from,write,at,plan}=await fixture(t);
+ await write('Junk/Ad.mp4','video');
+ await write('Junk/Ad.srt','captions');
+ await write('Keep.mkv','keep');
+ await fs.writeFile(at('Movies','Keep.mkv'),'library copy');
+ let inbox=worker();
+ await inbox.check();
+ const id=inbox.list([]).files.find(f=>f.name==='Ad.mp4').sourceId;
+ const {files}=await inbox.reviewCleanup();
+ assert.deepEqual(files.map(f=>[f.name,f.size,f.state]),[
+  ['Junk/Ad.srt',8,'copy'],['Junk/Ad.mp4',5,'copy'],['Keep.mkv',4,'copy']
+ ]);
+ const keys=files.slice(0,2).map(f=>f.key);
+ await assert.rejects(inbox.cleanup('remove',[...keys,from('Keep.mkv')]),/review/i);
+ assert.equal((await fs.readdir(at('Lunaflix Inbox'))).length,3);
+ const revision=inbox.status().revision;
+ assert.deepEqual(await inbox.cleanup('remove',keys),{removed:2,bytes:13,skipped:[]});
+ assert.ok(inbox.status().revision>revision);
+ assert.throws(()=>plan(inbox,[{sourceId:id,name:'Ad.mp4'}]),/scan/i);
+ assert.equal(await fs.readFile(from('Junk/Ad.mp4'),'utf8'),'video');
+ assert.equal(await fs.readFile(from('Junk/Ad.srt'),'utf8'),'captions');
+ assert.equal(await fs.readFile(at('Movies','Keep.mkv'),'utf8'),'library copy');
+ assert.equal((await fs.readdir(at('Lunaflix Inbox'))).length,1);
+ await inbox.check();
+ inbox=worker();
+ await inbox.check();
+ assert.deepEqual(inbox.list([]).files.map(f=>f.name),['Keep.mkv']);
+ assert.equal((await inbox.reviewCleanup()).ignored.length,2);
+ await inbox.cleanup('restore',[id]);
+ await inbox.check();
+ assert.deepEqual(inbox.list([]).files.map(f=>f.name).sort(),['Ad.mp4','Keep.mkv']);
+ await write('Junk/Ad.srt','new captions');
+ await inbox.check();
+ assert.equal(inbox.list([]).files.length,3);
+ assert.deepEqual((await inbox.reviewCleanup()).ignored,[]);
+});
+
+test('loss of an original or a changed inbox copy invalidates the cleanup review',async t=>{
+ const {worker,from,write}=await fixture(t);
+ await write('Lost.mkv');
+ await write('Changed.mkv');
+ const inbox=worker();
+ await inbox.check();
+ const {files}=await inbox.reviewCleanup();
+ const [lost,changed]=['Lost.mkv','Changed.mkv'].map(name=>files.find(f=>f.name===name));
+ await fs.unlink(from('Lost.mkv'));
+ await assert.rejects(inbox.cleanup('remove',[lost.key]),/inbox changed/i);
+ const staged=inbox.downloads.entries.get(inbox.list([]).files.find(f=>f.name==='Changed.mkv').sourceId).staged;
+ await fs.writeFile(staged.path,'changed copy');
+ await assert.rejects(inbox.cleanup('remove',[changed.key]),/inbox changed/i);
+ const review=await inbox.reviewCleanup();
+ assert.equal(review.files.length,1);
+ assert.equal(review.files[0].state,'only');
+ assert.ok(review.warnings.length);
+ await assert.rejects(inbox.cleanup('remove',[review.files[0].key]),/only copy/);
+ assert.equal((await inbox.cleanup('remove',[review.files[0].key],true)).removed,1);
+ assert.equal(await fs.readFile(staged.path,'utf8'),'changed copy');
+ assert.equal(await fs.readFile(from('Changed.mkv'),'utf8'),'example');
+ assert.deepEqual((await inbox.reviewCleanup()).ignored,[]);
+});
+
+test('cleanup finds abandoned partials across library drives and leaves other files and links alone',async t=>{
+ const {worker,write,at,settings}=await fixture(t);
+ settings.series=at('TV','Series');
+ await fs.mkdir(settings.series,{recursive:true});
+ const inbox=worker();
+ assert.deepEqual((await inbox.reviewCleanup()).files,[]);
+ await assert.rejects(fs.stat(at('Lunaflix Inbox')),{code:'ENOENT'});
+ await write('Show.S02E03.mkv');
+ await write('Film.mkv');
+ await inbox.check();
+ const folder=at('Lunaflix Inbox'),partial=path.join(folder,'.lunaflix-'+'a'.repeat(24)+'.partial');
+ await fs.writeFile(partial,'incomplete');
+ await fs.writeFile(path.join(folder,'personal.mp4'),'unrelated');
+ await fs.writeFile(path.join(folder,'.lunaflix-custom.partial'),'unrelated');
+ await fs.link(path.join(folder,'personal.mp4'),path.join(folder,'.lunaflix-'+'b'.repeat(24)+'.partial'));
+ const {files}=await inbox.reviewCleanup();
+ assert.equal(files.length,3);
+ assert.equal(files[0].state,'partial');
+ assert.equal((await inbox.cleanup('remove',files.map(f=>f.key))).removed,3);
+ assert.deepEqual(await fs.readdir(at('TV','Lunaflix Inbox')),[]);
+ await assert.rejects(fs.stat(partial),{code:'ENOENT'});
+ assert.equal((await fs.readdir(folder)).length,3);
+ await fs.rename(folder,at('Saved'));
+ await fs.symlink(at('Saved'),folder,'junction');
+ await fs.writeFile(partial,'outside');
+ const linked=await inbox.reviewCleanup();
+ assert.deepEqual(linked.files,[]);
+ assert.match(linked.warnings.join(' '),/link or junction/);
+ assert.equal(await fs.readFile(partial,'utf8'),'outside');
+});
+
+test('removing a TV episode does not duplicate its remaining subtitles on the movie drive',async t=>{
+ const {worker,write,at,settings}=await fixture(t);
+ settings.series=at('TV','Series');
+ await fs.mkdir(settings.series,{recursive:true});
+ await write('TV/Show.S02E03.mkv');
+ await write('TV/Show.S02E03.srt');
+ const inbox=worker();
+ await inbox.check();
+ const video=(await inbox.reviewCleanup()).files.find(f=>f.name.endsWith('.mkv'));
+ await inbox.cleanup('remove',[video.key]);
+ const restarted=worker();
+ await restarted.check();
+ assert.deepEqual(restarted.list([]).files.map(f=>f.name),['Show.S02E03.srt']);
+ assert.equal((await fs.readdir(at('TV','Lunaflix Inbox'))).length,1);
+ await assert.rejects(fs.stat(at('Lunaflix Inbox')),{code:'ENOENT'});
+});
+
+test('staging and cleanup cannot run over each other',async t=>{
+ const {worker,write}=await fixture(t);
+ await write('Spam.mp4');
+ const inbox=worker();
+ await inbox.check();
+ const {files:[file]}=await inbox.reviewCleanup();
+ const scan=inbox.check();
+ await assert.rejects(inbox.cleanup('remove',[file.key]),/preparing/);
+ await scan;
+ const cleanup=inbox.cleanup('remove',[file.key]);
+ await inbox.check();
+ assert.ok(!inbox.work);
+ await assert.rejects(inbox.cleanup('remove',[file.key]),/preparing/);
+ await cleanup;
+ assert.deepEqual(inbox.list([]).files,[]);
+});
 
 test('waits for a quiet folder including nested incomplete markers and empty videos',async t=>{
  const {worker,write,from,at}=await fixture(t);

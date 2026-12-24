@@ -259,7 +259,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='POST') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token) return json(res,403,{error:'Invalid session'});
-   const limit=['/api/import/jobs','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
+   const limit=['/api/import/jobs','/api/import/inbox-cleanup','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    if(url.pathname==='/api/favorites'){
@@ -421,6 +421,16 @@ const server=http.createServer(async(req,res)=>{
      let warning='';
      if(record){try{directorReview.save(arg.id,record);}catch(e){warning='Movie moved. Director listings were not saved. '+e.message;}}
      await scan();return json(res,200,{ok:true,count:result.files.length,...(warning?{warning}:{})});
+    }finally{downloads.busy=false;}
+   }
+   if(url.pathname==='/api/import/inbox-cleanup'){
+    if(arg?.action==='review')return json(res,200,await inbox.reviewCleanup());
+    if(downloads.busy||importJobs.busy)return json(res,409,{error:'A transfer is running. Try again shortly.'});
+    downloads.busy=true;
+    try{return json(res,200,await inbox.cleanup(arg?.action,arg?.keys,arg?.confirmOnly));}
+    catch(error){
+     if(error instanceof RangeError)return json(res,409,{error:error.message});
+     throw error;
     }finally{downloads.busy=false;}
    }
    if(url.pathname==='/api/import/downloads'){
@@ -601,6 +611,7 @@ const server=http.createServer(async(req,res)=>{
     put('appearance',{preset:arg.preset,bg:arg.bg,panel:arg.panel,accent:arg.accent});return json(res,200,{ok:true});
    }
    if(url.pathname==='/api/settings') {
+    if(inbox.cleaning)return json(res,409,{error:'Inbox cleanup is in progress. Try again shortly.'});
     for(const key of ['movies','series','player']) if(typeof arg[key]!=='string' || !path.isAbsolute(arg[key])) return json(res,400,{error:'Please enter absolute Windows paths.'});
     if(!/mpc-be(?:64)?\.exe$/i.test(path.basename(arg.player))) return json(res,400,{error:'Select mpc-be.exe or mpc-be64.exe.'});
     settings={movies:arg.movies,series:arg.series,player:arg.player,fullscreen:!!arg.fullscreen};put('settings',settings);return json(res,200,{ok:true});
@@ -619,6 +630,7 @@ const server=http.createServer(async(req,res)=>{
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
   assets['/director-links.js']='director-links.js';
+  assets['/inbox-cleanup.js']='inbox-cleanup.js';
   assets['/pointers.svg']='pointers.svg';
   assets['/updates.js']='updates.js';
   assets['/favorites.js']='favorites.js';

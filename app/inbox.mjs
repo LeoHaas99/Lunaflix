@@ -14,13 +14,16 @@ const unchanged=async(file,st)=>{
  return current?.isFile()&&same(st,current)&&current.ctimeMs===st.ctimeMs&&await fs.realpath(file)===file;
 };
 
-async function inboxPath(settings,downloads,kind){
+const folderFor=library=>path.join(path.dirname(library),'Lunaflix Inbox');
+async function inboxPath(settings,downloads,kind,create=true){
  const library=await fs.realpath(kind==='series'?settings.series:settings.movies);
- const folder=path.join(path.dirname(library),'Lunaflix Inbox');
+ const folder=folderFor(library);
  for(const root of [downloads,library,settings.movies,settings.series]){
   if(!path.relative(root,folder)||inside(root,folder)||inside(folder,root))throw Error('The inbox must be separate from Downloads and the library.');
  }
- try{await fs.mkdir(folder);}catch(e){if(e.code!=='EEXIST')throw e;}
+ if(create){
+  try{await fs.mkdir(folder);}catch(e){if(e.code!=='EEXIST')throw e;}
+ }
  if(!(await fs.lstat(folder)).isDirectory()||await fs.realpath(folder)!==folder)throw Error('The inbox cannot be a link or junction.');
  return folder;
 }
@@ -35,6 +38,8 @@ export class Inbox{
   this.quietMs=quietMs;
   this.records=get('downloadInbox',{});
   this.save=()=>put('downloadInbox',this.records);
+  this.ignored=new Set(get('ignoredDownloads',[]));
+  this.saveIgnored=()=>put('ignoredDownloads',[...this.ignored]);
   this.ready=new Map();
   this.warnings=[];
   this.revision=0;
@@ -44,6 +49,7 @@ export class Inbox{
   this.timer=setInterval(()=>this.check(),30000).unref();
  }
  check(){
+  if(this.cleaning)return;
   if(!this.work)this.work=this.run().catch(e=>{this.warnings=[e.message];}).finally(()=>{this.work=null;this.current=null;});
   return this.work;
  }
@@ -72,11 +78,108 @@ export class Inbox{
   if(this.ready.delete(id))this.revision++;
   this.downloads.entries.delete(id);
  }
+ async cleanupPlan(){
+  const settings={...this.settings()},root=await this.scanner.root(),folders=new Set(),warnings=new Set();
+  // Both libraries must stay outside every cleanup folder, including junction targets.
+  for(const key of ['movies','series']){
+   try{settings[key]=await fs.realpath(settings[key]);}
+   catch(error){
+    if(error.code!=='ENOENT')throw error;
+    warnings.add('The '+(key==='movies'?'movie':'series')+' drive or folder is unavailable.');
+   }
+  }
+  const candidates=new Map(),byPath=new Map(Object.entries(this.records).map(([id,r])=>[r.path,{id,...r}]));
+  for(const kind of ['movie','series']){
+   try{folders.add(await inboxPath(settings,root,kind,false));}
+   catch(error){
+    if(error.code!=='ENOENT')warnings.add(error.message);
+   }
+  }
+  for(const folder of folders){
+   for(const entry of await fs.readdir(folder,{withFileTypes:true})){
+    if(!entry.isFile())continue;
+    const target=path.join(folder,entry.name),record=byPath.get(target);
+    const partial=/^\.lunaflix-([a-f0-9]{24})\.partial$/.exec(entry.name);
+    if(!record&&!partial)continue;
+    const id=record?.id??partial[1];
+    if(partial&&id===this.current?.sourceId)continue;
+    const st=await fs.lstat(target).catch(()=>null);
+    if(!st?.isFile()||st.nlink!==1||await fs.realpath(target).catch(()=>null)!==target||
+       record&&(!same(st,record.st)||st.ctimeMs!==record.st.ctimeMs)){
+     warnings.add('Changed or linked inbox files were left out.');
+     continue;
+    }
+    const source=record?.source;
+    const original=source&&source.root===root&&inside(root,source.path)&&await unchanged(source.path,source.st).catch(()=>false);
+    const state=partial?'partial':original?'copy':'only';
+    const name=record?.file.webkitRelativePath||entry.name;
+    // Bind selection to this file and its warning. Losing the original requires a new review.
+    const key=createHash('sha256').update(JSON.stringify([target,snapshot(st),id,state])).digest('hex');
+    candidates.set(key,{id,target,st,source,entry:{key,name,size:st.size,state}});
+   }
+  }
+  return {candidates,warnings:[...warnings]};
+ }
+ async reviewCleanup(){
+  const {candidates,warnings}=await this.cleanupPlan();
+  const files=Array.from(candidates.values(),c=>c.entry).sort((a,b)=>b.size-a.size);
+  const ignored=[];
+  for(const key of this.ignored){
+   const source=this.scanner.entries.get(key);
+   if(source)ignored.push({key,name:path.relative(source.root,source.path),size:source.st.size});
+  }
+  return {files,ignored,warnings};
+ }
+ async cleanup(action,keys,confirmOnly=false){
+  if(!['remove','restore'].includes(action)||!Array.isArray(keys)||!keys.length||new Set(keys).size!==keys.length)
+   throw new RangeError('Select the inbox files to change.');
+  if(this.work||this.cleaning)throw new RangeError('Lunaflix is preparing downloads. Try again when it finishes.');
+  if(action==='restore'){
+   if(keys.some(key=>!this.ignored.has(key)))throw new RangeError('Review skipped downloads again.');
+   for(const key of keys)this.ignored.delete(key);
+   this.saveIgnored();
+   void this.check();
+   return {restored:keys.length};
+  }
+  this.cleaning=true;
+  try{
+   const {candidates}=await this.cleanupPlan();
+   if(keys.some(key=>!candidates.has(key)))throw new RangeError('The inbox changed. Review the files again.');
+   if(confirmOnly!==true&&keys.some(key=>candidates.get(key).entry.state==='only'))
+    throw new RangeError('Confirm that you may be deleting the only copy.');
+   const skipped=[];
+   let removed=0,bytes=0;
+   for(const key of keys){
+    const {id,target,st,source,entry}=candidates.get(key);
+    try{
+     if(entry.state==='copy'&&!await unchanged(source.path,source.st))throw Error('Original changed.');
+     if(!await unchanged(target,st))throw Error('Inbox file changed.');
+     await fs.unlink(target);
+    }catch{skipped.push(entry.name);continue;}
+    if(entry.state!=='partial'){
+     this.hide(id);
+     delete this.records[id];
+    }
+    if(entry.state==='copy'||entry.state==='partial'&&this.scanner.entries.has(id)&&!this.records[id])this.ignored.add(id);
+    removed++;
+    bytes+=st.size;
+   }
+   this.saveIgnored();
+   this.save();
+   return {removed,bytes,skipped};
+  }finally{this.cleaning=false;}
+ }
  async run(){
-  this.scanner.entries.clear();
-  const scan=await this.scanner.scan([],{quietBefore:Date.now()-this.quietMs});
+  // Keep the last complete list of skipped downloads visible during a refresh.
+  const scanner=new Downloads(this.scanner.override);
+  const scan=await scanner.scan([],{quietBefore:Date.now()-this.quietMs});
+  this.scanner=scanner;
   this.scanner.override=scan.path;
   this.warnings=scan.warnings;
+  // IDs include the source path and file snapshot. Replacements are new downloads.
+  const previous=this.ignored.size;
+  for(const id of this.ignored)if(!this.scanner.entries.has(id))this.ignored.delete(id);
+  if(this.ignored.size!==previous)this.saveIgnored();
   // A user can remove the original after the copy is complete. Restore the
   // verified inbox entry without treating a changed original as the old one.
   let changed=false;
@@ -93,7 +196,7 @@ export class Inbox{
   if(changed)this.save();
   const packs=new Map(),folders=new Map();
   for(const file of scan.files){
-   if(sample(file)||this.downloads.completed.has(file.sourceId))continue;
+   if(sample(file)||this.ignored.has(file.sourceId)||this.downloads.completed.has(file.sourceId))continue;
    const pack=file.webkitRelativePath.split('/')[0];
    if(!packs.has(pack))packs.set(pack,[]);
    packs.get(pack).push(file);
@@ -102,8 +205,15 @@ export class Inbox{
   for(const id of this.ready.keys())if(!available.has(id))this.hide(id);
   // Restore previously verified titles before starting another long copy.
   const pending=files=>files.some(f=>!this.records[f.sourceId]);
+  let seriesInbox;
   for(const [pack,files] of [...packs].sort((a,b)=>pending(a[1])-pending(b[1]))){
-   const kind=files.find(f=>isVideo(f.name))?.kind||'movie';
+   // When the last episode is dismissed, keep its remaining subtitles on the TV drive.
+   let kind=files.find(f=>isVideo(f.name))?.kind;
+   if(!kind){
+    const prior=files.map(f=>this.records[f.sourceId]).find(Boolean);
+    if(prior)seriesInbox??=await fs.realpath(this.settings().series).then(folderFor,()=>null);
+    kind=prior&&path.dirname(prior.path)===seriesInbox?'series':'movie';
+   }
    try{
     if(!folders.has(kind))folders.set(kind,await inboxPath(this.settings(),scan.path,kind));
     const folder=folders.get(kind);
@@ -141,7 +251,7 @@ export class Inbox{
   const id=file.sourceId;
   const partial=path.join(folder,'.lunaflix-'+id+'.partial');
   const target=path.join(folder,id+'-'+file.name.slice(-145));
-  const state=this.current={name:file.name,phase:'Copying',bytes:0,size:source.st.size};
+  const state=this.current={sourceId:id,name:file.name,phase:'Copying',bytes:0,size:source.st.size};
   // A stopped server can leave only its own incomplete file here.
   const old=await fs.lstat(partial).catch(()=>null);
   if(old?.isFile()&&old.nlink===1)await fs.unlink(partial);

@@ -54,7 +54,7 @@ function connectTools() {
   }
   // The same dialog nodes keep their event handlers and form state in both looks.
   const panels = {
-    collectionsDialog:'library', importDialog:'import', importJobsDialog:'jobs', sourceDialog:'folder',
+    collectionsDialog:'library', importDialog:'import', importJobsDialog:'jobs', sourceDialog:'folder', cleanupDialog:'folder',
     directorDialog:'director', directorChoices:'director', matchDialog:'photo', moveDialog:'folder'
   };
   for (const [id,name] of Object.entries(panels)) {

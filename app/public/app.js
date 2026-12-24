@@ -14,6 +14,7 @@ import {createFilmography,createMovieDirectorCredits,filmSearchURL} from './dire
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
+import {connectInboxCleanup} from './inbox-cleanup.js';
 import {filmDestination,importNames} from './film-destination.js';
 import {continueFor,continueList} from './continue.js';
 import {movieVersions} from './movie-versions.js';
@@ -1425,6 +1426,7 @@ $('#importRows').addEventListener('change',updateSubtitleNames);
 
 
 let downloadFiles=[],inboxRevision=-1,downloadBusy=false,downloadChoices=new Map(),manualSubtitles=new Set();
+connectInboxCleanup({post,esc,refresh:()=>scanDownloads(true)});
 function visibleDownloadVideos(){
  const kind=$('#downloadsKind').value,showEpisodes=kind==='movie'&&$('#downloadsShowEpisodes').checked;
  return downloadFiles.filter(f=>isVideo(f.name)&&(f.kind===kind||showEpisodes))

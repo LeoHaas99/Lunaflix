@@ -76,6 +76,25 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       }
       assert.fail('Test video did not reach the import inbox');
     }
+    await t.test('inbox cleanup requires the desktop session and a fresh selection',async()=>{
+      const route='import/inbox-cleanup';
+      const post=(endpoint,body={})=>fetch(base+'/api/'+endpoint,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      assert.equal((await fetch(base+'/inbox-cleanup.js')).status,200);
+      assert.equal((await fetch(base+'/api/'+route,{method:'POST',body:'{}'})).status,403);
+      const video=await inboxVideo(post,'Advertisement.mp4','unwanted');
+      const {files:[file]}=await (await post(route,{action:'review'})).json();
+      assert.equal(file.name,video.name);
+      assert.equal(file.state,'copy');
+      assert.equal((await post(route,{action:'remove',keys:[file.key,'../movies']})).status,409);
+      const remove=()=>post(route,{action:'remove',keys:[file.key]});
+      assert.deepEqual(await (await remove()).json(),{removed:1,bytes:8,skipped:[]});
+      assert.equal((await remove()).status,409);
+      assert.deepEqual((await (await post('import/downloads',{listOnly:true})).json()).files,[]);
+      assert.equal(await fs.readFile(at('downloads/'+video.name),'utf8'),'unwanted');
+      const {ignored}=await (await post(route,{action:'review'})).json();
+      assert.equal(ignored[0].key,video.sourceId);
+      await fs.unlink(at('downloads/'+video.name));
+    });
     await t.test('the library design is independent of the theme, playback overlay and media settings',async()=>{
       const save=look=>fetch(base+'/api/library-look',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({look})});
       assert.equal(library.libraryLook,'cinema');
