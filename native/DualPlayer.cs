@@ -1,128 +1,202 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
+// Each room owns one MPC-BE /new instance and the ordinary Lunaflix WPF
+// overlay. Only the matching /slave receiver can report playback progress.
 internal sealed class DualPlayer : IDisposable {
-    const string Api="libmpv-2.dll";
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern IntPtr mpv_create();
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern int mpv_initialize(IntPtr player);
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern void mpv_terminate_destroy(IntPtr player);
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern int mpv_set_option_string(IntPtr player,string name,string value);
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern IntPtr mpv_get_property_string(IntPtr player,string name);
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern IntPtr mpv_wait_event(IntPtr player,double timeout);
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern int mpv_command(IntPtr player,IntPtr[] args);
-    [DllImport(Api,CallingConvention=CallingConvention.Cdecl)]static extern void mpv_free(IntPtr p);
-    IntPtr handle;
-    readonly Action<object> send;
+    [StructLayout(LayoutKind.Sequential)] struct Rect {public int left,top,right,bottom;}
+    delegate bool MonitorProc(IntPtr monitor,IntPtr dc,ref Rect area,IntPtr data);
+    [DllImport("user32.dll")]static extern bool EnumDisplayMonitors(IntPtr dc,IntPtr clip,MonitorProc callback,IntPtr data);
+    [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr window,out Rect bounds);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string caption);
+    [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
+    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32.dll")]static extern int SetWindowLong(IntPtr h,int index,int value);
+    [DllImport("user32.dll")]static extern bool EnableWindow(IntPtr h,bool enabled);
+    [DllImport("user32.dll")]static extern bool SetProp(IntPtr window,string key,IntPtr value);
+    [DllImport("user32.dll")]static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder name,int length);
+    delegate bool WindowProc(IntPtr h,IntPtr unused);
+    [DllImport("user32.dll")]static extern bool EnumWindows(WindowProc callback,IntPtr data);
+    IntPtr MovieWindow(){
+        IntPtr result=IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h,IntPtr unused){
+            if(Owner(h)!=movie.Id)return true;
+            var cls=new StringBuilder(96);GetClassName(h,cls,cls.Capacity);
+            if(cls.ToString()!="MPC-BE"&&!cls.ToString().StartsWith("MediaPlayerClassic",StringComparison.Ordinal))return true;
+            result=h;return false;
+        },IntPtr.Zero);
+        return result;
+    }
+    [DllImport("user32.dll")]static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr window,int command);
+    [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")]static extern bool AttachThreadInput(uint a,uint b,bool attach);
+
     readonly Stopwatch clock=Stopwatch.StartNew();
-    long nextSave;
+    readonly Action<object> send;
+    readonly object sync=new object();
+    readonly bool remote;
+    readonly Rectangle screen;
     internal readonly string Room,Ticket;
-    internal double Position,Duration;
-    internal bool Playing {get{return Duration>0&&Get("pause")=="no";}}
-    internal DualPlayer(string room,string ticket,Action<object> output){
-        Room=room;Ticket=ticket;send=output;
+    Process movie,overlay;
+    EventWaitHandle close;
+    IntPtr receiver,origin,window;
+    double position,duration;
+    int source;
+    long nextSave;
+    bool attached;
+    internal int Id{get{return movie==null?0:movie.Id;}}
+    internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output){
+        Room=room;Ticket=ticket;send=output;remote=room=="remote";this.screen=screen;
     }
-    internal static string Output(string id){
-        const string prefix="{0.0.0.00000000}.";
-        Guid guid;
-        if(id==null||!id.StartsWith(prefix)||!Guid.TryParseExact(id.Substring(prefix.Length),"B",out guid))
-            throw new Exception("Choose a specific Windows audio output.");
-        return "wasapi/"+guid.ToString("B");
+    static int MonitorNumber(Rectangle screen){
+        int current=0,number=0;
+        EnumDisplayMonitors(IntPtr.Zero,IntPtr.Zero,delegate(IntPtr h,IntPtr dc,ref Rect area,IntPtr data){
+            current++;
+            if(area.left==screen.Left&&area.top==screen.Top&&area.right==screen.Right&&area.bottom==screen.Bottom)number=current;
+            return true;
+        },IntPtr.Zero);
+        if(number==0)throw new Exception("The selected screen is no longer available.");
+        return number;
     }
-    void Set(string name,string value){
-        if(mpv_set_option_string(handle,name,value)<0)throw new Exception("Unsupported player option: "+name);
+    static string Quoted(string value){
+        if(String.IsNullOrWhiteSpace(value)||value.IndexOfAny(new[]{'"','\r','\n','\0'})>=0)
+            throw new Exception("Invalid playback argument.");
+        return "\""+value+"\"";
     }
-    internal string Get(string name){
-        if(handle==IntPtr.Zero)return null;
-        IntPtr value=mpv_get_property_string(handle,name);
-        if(value==IntPtr.Zero)return null;
-        try{return Marshal.PtrToStringAnsi(value);}finally{mpv_free(value);}
+    static uint Owner(IntPtr h){uint pid;GetWindowThreadProcessId(h,out pid);return pid;}
+    static void Focus(IntPtr target){
+        if(!IsWindow(target))return;
+        uint pid,from=GetCurrentThreadId(),to=GetWindowThreadProcessId(GetForegroundWindow(),out pid);
+        bool linked=from!=to&&to!=0&&AttachThreadInput(from,to,true);
+        try{SetForegroundWindow(target);}finally{if(linked)AttachThreadInput(from,to,false);}
     }
-    void Command(params string[] args){
-        var values=new IntPtr[args.Length+1];
-        try{
-            for(int i=0;i<args.Length;i++){
-                var bytes=Encoding.UTF8.GetBytes(args[i]+"\0");
-                values[i]=Marshal.AllocHGlobal(bytes.Length);
-                Marshal.Copy(bytes,0,values[i],bytes.Length);
-            }
-            if(mpv_command(handle,values)<0)throw new Exception("The player could not "+args[0]+".");
-        }finally{foreach(IntPtr value in values)if(value!=IntPtr.Zero)Marshal.FreeHGlobal(value);}
+    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg){
+        if(!Path.IsPathRooted(file)||!File.Exists(file))throw new Exception("Video unavailable.");
+        int monitor=MonitorNumber(screen);
+        string exe=DualMpcProfile.Prepare(player,Room,display,device);
+        string controls=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Lunaflix-Player.exe"));
+        string channel="Lunaflix.Player."+Guid.NewGuid().ToString("N");
+        string args=channel+" --dual-"+Room+" "+Quoted(label)+" "+Quoted(style);
+        if(!String.IsNullOrEmpty(ffmpeg)&&File.Exists(ffmpeg))args+=" "+Quoted(ffmpeg)+" "+Quoted(file);
+        overlay=new Process{StartInfo=new ProcessStartInfo(controls,args){
+            WorkingDirectory=Path.GetDirectoryName(controls),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true}};
+        overlay.OutputDataReceived+=(s,e)=>Sample(e.Data);
+        overlay.Start();overlay.BeginOutputReadLine();
+        for(int i=0;i<120&&!overlay.HasExited;i++){
+            receiver=FindWindowEx(new IntPtr(-3),IntPtr.Zero,null,channel);
+            if(receiver!=IntPtr.Zero&&Owner(receiver)==overlay.Id)break;
+            Thread.Sleep(25);
+        }
+        if(receiver==IntPtr.Zero||Owner(receiver)!=overlay.Id)throw new Exception("Lunaflix controls could not start.");
+        origin=GetForegroundWindow();
+        args=Quoted(file)+(remote?" /nofocus":"")+" /new /play /close /monitor "+monitor+" /fullscreen /start "+
+            Math.Max(1L,(long)start*1000)+" /slave "+receiver.ToInt64();
+        movie=Process.Start(new ProcessStartInfo(exe,args){
+            WorkingDirectory=Path.GetDirectoryName(exe),UseShellExecute=remote,
+            WindowStyle=remote?ProcessWindowStyle.Hidden:ProcessWindowStyle.Normal});
+        close=new EventWaitHandle(false,EventResetMode.AutoReset,PlayerSignals.Close((uint)movie.Id,remote));
     }
-    internal void Initialize(IntPtr window,string device,int start){
-        string output=Output(device);
-        handle=mpv_create();
-        if(handle==IntPtr.Zero)throw new Exception("Could not open the Dual TV player.");
-        // No per-user input.conf, IPC listener, OS media transport, scripts,
-        // auto-selected speaker or shared resume file.
-        Set("config","no");Set("load-scripts","no");Set("input-default-bindings","no");
-        Set("input-vo-keyboard","no");Set("osc","no");Set("save-position-on-quit","no");
-        Set("wid",window.ToInt64().ToString(CultureInfo.InvariantCulture));
-        Set("vo","gpu-next");Set("gpu-api","d3d11");Set("gpu-context","d3d11");
-        Set("target-colorspace-hint","yes");Set("hwdec","d3d11va");
-        Set("audio-device",output);Set("ao","wasapi");Set("audio-exclusive","no");
-        Set("audio-fallback-to-null","no");Set("keep-open","yes");
-        Set("osd-font-size","32");Set("osd-duration","2300");
-        Set("start",start.ToString(CultureInfo.InvariantCulture));
-        if(mpv_initialize(handle)<0||Get("audio-device")!=output)throw new Exception("Could not reserve the selected audio device.");
-    }
-    internal void Load(string path){
-        if(!Path.IsPathRooted(path)||!File.Exists(path))throw new Exception("Video unavailable.");
-        Command("loadfile",path);
+    void Sample(string line){
+        if(line==null)return;
+        string[] values=line.Split('|');
+        int pid;double seconds,total;
+        if(values.Length!=4||!Int32.TryParse(values[0],out pid)||
+           !double.TryParse(values[1],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out seconds)||
+           !double.TryParse(values[2],NumberStyles.Integer,CultureInfo.InvariantCulture,out total)||total<=0||seconds<0)return;
+        lock(sync){source=pid;position=seconds;duration=total;}
     }
     internal void Button(string key){
-        if(handle==IntPtr.Zero)return;
-        switch(key){
-            case "Enter": Command("cycle","pause");Command("show-text",Get("pause")=="yes"?"Paused":"Playing");break;
-            case "ArrowLeft":case "ArrowRight":
-                Command("seek",key=="ArrowLeft"?"-10":"10","relative+exact");
-                Command("show-progress");break;
-            case "ArrowUp":Command("cycle","audio");Command("show-text","Audio  "+Get("aid")+"   "+Get("current-tracks/audio/lang"));break;
-            case "ArrowDown":Command("cycle","sub");Command("show-text","Subtitles  "+Get("sid")+"   "+Get("current-tracks/sub/lang"));break;
-            case "Pause":Command("set","pause","yes");break;
-        }
-    }
-    static double Number(string value){
-        double n;return double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out n)&&n>=0&&!double.IsInfinity(n)?n:0;
-    }
-    bool Sample(){
-        double duration=Number(Get("duration"));
-        if(duration>0)Duration=duration;
-        string value=Get("time-pos");
-        if(value!=null)Position=Number(value);
-        return Duration>0&&value!=null;
+        if(!remote||!attached||receiver==IntPtr.Zero||Owner(receiver)!=overlay.Id)return;
+        int vk=key=="Enter"?13:key=="Escape"?27:key=="ArrowLeft"?37:key=="ArrowUp"?38:
+               key=="ArrowRight"?39:key=="ArrowDown"?40:0;
+        if(vk!=0)PostMessage(receiver,0x8421,new IntPtr(vk),IntPtr.Zero);
     }
     void Report(string kind,bool ended){
-        send(new {@event=kind,room=Room,ticket=Ticket,position=ended?Duration:Position,duration=Duration,ended});
+        lock(sync){
+            send(new {@event=kind,room=Room,ticket=Ticket,position=ended?duration:position,duration,ended});
+        }
     }
-    internal bool Poll(){
-        // A failed load has an END_FILE event without a duration. keep-open
-        // leaves a successful end paused on the final frame for us to save.
-        for(int i=0;i<64;i++){
-            int id=Marshal.ReadInt32(mpv_wait_event(handle,0));
-            if(id==0)break;
-            if(id==7||id==1)throw new Exception("Playback ended unexpectedly. Check this TV’s video and sound output.");
+    bool Matches(){
+        Rect bounds;
+        return Owner(window)==movie.Id&&GetWindowRect(window,out bounds)&&bounds.left==screen.Left&&
+            bounds.top==screen.Top&&bounds.right==screen.Right&&bounds.bottom==screen.Bottom;
+    }
+    internal bool Poll(out bool ended){
+        ended=false;
+        if(movie.HasExited||close.WaitOne(0)){
+            if(!attached)throw new Exception("MPC-BE closed before the movie started.");
+            lock(sync)ended=movie.HasExited&&duration>0&&position>=duration-3;
+            return true;
         }
-        if(!Sample()){
-            if(clock.ElapsedMilliseconds>18000)throw new Exception("The player could not read this movie.");
-            return false;
+        if(overlay.HasExited){
+            // MPC disconnects its /slave receiver while closing, before
+            // Windows signals the end of the process.
+            if(!attached||!movie.WaitForExit(800))throw new Exception("Lunaflix controls closed. Reopen the movie.");
+            lock(sync)ended=duration>0&&position>=duration-3;
+            return true;
         }
-        if(Get("eof-reached")=="yes")return true;
-        if(clock.ElapsedMilliseconds>=nextSave){
-            if(nextSave==0)Command("show-text","OK  Pause    ← →  Seek    ↑  Audio    ↓  Subtitles    Back  Close","4500");
-            Report("progress",false);
-            nextSave=clock.ElapsedMilliseconds+5000;
+        if(window==IntPtr.Zero){
+            IntPtr h=MovieWindow();
+            if(h!=IntPtr.Zero&&Owner(h)==movie.Id){
+                window=h;
+                if(remote){
+                    bool restore=Owner(GetForegroundWindow())==movie.Id;
+                    SetWindowLong(window,-20,(GetWindowLong(window,-20)&~0x40000)|0x08000080);
+                    if(!IsWindowVisible(window))ShowWindow(window,4);
+                    EnableWindow(window,false);
+                    if(restore)Focus(origin);
+                }else{
+                    SetProp(window,"Lunaflix.PlayerWindow.1",new IntPtr(movie.Id));
+                    if(!IsWindowVisible(window))ShowWindow(window,5);
+                    Focus(window);
+                }
+            }
         }
+        if(remote&&window!=IntPtr.Zero&&Owner(window)==movie.Id){
+            if((GetWindowLong(window,-16)&0x08000000)==0)EnableWindow(window,false);
+            if(Owner(GetForegroundWindow())==movie.Id)Focus(origin);
+        }
+        if(!attached){
+            if(clock.ElapsedMilliseconds>24000)throw new Exception("MPC-BE did not open fullscreen on the selected TV.");
+            lock(sync){
+                if(source==0||window==IntPtr.Zero)return false;
+                if(source!=movie.Id)throw new Exception("The player connected to a different instance.");
+            }
+            if(!Matches())return false;
+            attached=true;
+        }
+        if(!IsIconic(window)&&!Matches())throw new Exception("MPC-BE left its assigned TV.");
+        if(clock.ElapsedMilliseconds>=nextSave){Report("progress",false);nextSave=clock.ElapsedMilliseconds+3000;}
         return false;
     }
-    internal void Finish(bool ended){
-        if(handle!=IntPtr.Zero)Sample();
-        Report("closed",ended);
-    }
+    internal void Finish(bool ended){Report("closed",ended);}
     public void Dispose(){
-        if(handle!=IntPtr.Zero){mpv_terminate_destroy(handle);handle=IntPtr.Zero;}
+        bool restore=!remote&&movie!=null&&Owner(GetForegroundWindow())==movie.Id;
+        if(close!=null)close.Dispose();
+        if(movie!=null){
+            if(!movie.HasExited){
+                var target=window==IntPtr.Zero?MovieWindow():window;
+                if(target!=IntPtr.Zero&&Owner(target)==movie.Id)PostMessage(target,0x10,IntPtr.Zero,IntPtr.Zero);
+                if(!movie.WaitForExit(3000)&&!movie.HasExited)movie.Kill();
+            }
+            movie.Dispose();
+        }
+        if(overlay!=null){
+            if(!overlay.WaitForExit(900)&&!overlay.HasExited)overlay.Kill();
+            overlay.Dispose();
+        }
+        if(restore)Focus(origin);
     }
 }

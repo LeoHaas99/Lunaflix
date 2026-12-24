@@ -3,6 +3,20 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
+// The PC's AIR-300 can close the local player. A streamed instance has
+// its own Back signal, even while Windows is activating a new window.
+internal static class PlayerSignals {
+    internal static string Close(uint pid,bool streamed){
+        return (streamed?@"Local\Lunaflix.Moonlight.Close.":@"Local\Lunaflix.TV.Close.")+pid;
+    }
+    internal static bool Streamed(uint pid){
+        EventWaitHandle stream;
+        if(!EventWaitHandle.TryOpenExisting(Close(pid,true),out stream))return false;
+        stream.Dispose();
+        return true;
+    }
+}
+
 // The receiver signals only the fullscreen overlay for this MPC process.
 // While either screen is black the next remote button goes to Wake instead.
 internal sealed class BlackScreenInput {

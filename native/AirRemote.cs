@@ -49,7 +49,7 @@ internal static class AirRemote {
         if(window==IntPtr.Zero)return false;
         uint id=Owner(window);
         EventWaitHandle owner;
-        if(!EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+id,out owner) &&
+        if(!EventWaitHandle.TryOpenExisting(PlayerSignals.Close(id,false),out owner) &&
            !EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.Player.Enter."+id,out owner))return false;
         owner.Dispose();
         return true;
@@ -114,14 +114,17 @@ internal static class AirRemote {
         var foreground=GetForegroundWindow();
         // The player watcher rechecks focus and excludes dialogs.
         EventWaitHandle close;
-        if(EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+Owner(foreground),out close)){
+        if(EventWaitHandle.TryOpenExisting(PlayerSignals.Close(Owner(foreground),false),out close)){
             using(close)close.Set();
             return;
         }
         foreach(var name in new[]{"mpc-be64","mpc-be"}){
             var players=Process.GetProcessesByName(name);
-            foreach(var player in players)player.Dispose();
-            if(players.Length!=0)return;
+            bool local=false;
+            foreach(var player in players){
+                using(player)local|=!PlayerSignals.Streamed((uint)player.Id);
+            }
+            if(local)return;
         }
         if(Library(foreground)){
             var title=new StringBuilder(256);

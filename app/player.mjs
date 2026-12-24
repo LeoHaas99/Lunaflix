@@ -9,6 +9,12 @@ export function playbackTitle(item) {
  const episode=item.episode==null?'':`S${String(item.season??0).padStart(2,'0')} E${String(item.episode).padStart(2,'0')}`;
  return [title,episode,item.episodeTitle].filter(Boolean).join('  ·  ');
 }
+export function overlayArguments({title,appearance,tvText}){
+ const {bg,panel,accent}=playbackColors(appearance);
+ const size=['large','extra'].includes(tvText)?tvText:'desktop';
+ return {label:Buffer.from(title.slice(0,512)).toString('base64'),
+  style:[bg.slice(1),panel.slice(1),accent.slice(1),size].join('-')};
+}
 export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null) {
  const args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',helper,'-Player',player,'-Media',media];
  if(['desktop','tv'].includes(launcher))args.push('-OriginRole',launcher);
@@ -16,11 +22,8 @@ export function playerCommand(player,media,fullscreen,startSeconds=null,launcher
  if(Number.isFinite(startSeconds)&&startSeconds>=0)args.push('-StartMilliseconds',String(Math.round(startSeconds*1000)));
  // Keep punctuation and Unicode literal across both Windows command lines.
  if(overlay){
-  const {title,appearance,tvText}=overlay;
-  const {bg,panel,accent}=playbackColors(appearance);
-  const size=['large','extra'].includes(tvText)?tvText:'desktop';
-  args.push('-OverlayTitle',Buffer.from(title.slice(0,512)).toString('base64'),
-            '-OverlayStyle',[bg.slice(1),panel.slice(1),accent.slice(1),size].join('-'));
+  const {label,style}=overlayArguments(overlay);
+  args.push('-OverlayTitle',label,'-OverlayStyle',style);
  }
  return {exe:path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),args};
 }

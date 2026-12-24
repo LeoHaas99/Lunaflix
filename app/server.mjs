@@ -117,6 +117,7 @@ await backups.init();
 const playbackClients=new Set();
 const dual=new DualTV({
  profiles,cache:()=>playback.cache,running:playerRunning,
+ settings:()=>({player:settings.player,appearance:get('appearance',null),ffmpeg:install.phone?.ffmpeg}),
  host:(receive,closed)=>dualHost(base,receive,closed),
  notify:(room,id,error)=>{
   const event=JSON.stringify({room,id,error});
@@ -649,7 +650,7 @@ const server=http.createServer(async(req,res)=>{
     const item=items.find(i=>i.id===arg.id);if(!item) return json(res,404,{error:'Movie or episode not found.'});
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
     if(dual.state!=='off'||roomKey||arg.launcher==='moonlight'){
-     try{return json(res,200,await dual.play(viewer(),item,{...arg,roomKey}));}
+     try{return json(res,200,await dual.play(viewer(),withLibraryTitle(item),{...arg,roomKey}));}
      catch(e){return json(res,409,{error:e.message});}
     }
     if(!fs.existsSync(settings.player)) return json(res,409,{error:'MPC-BE was not found. Check Settings.'});

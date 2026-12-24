@@ -16,7 +16,7 @@ test('Windows rejects a primary, missing or SDR output and reserves the Moonligh
  const options={cwd:fileURLToPath(new URL('..',import.meta.url)),windowsHide:true,timeout:20000};
  execFileSync(csc,['/nologo','/codepage:65001','/main:DualChecks','/out:'+exe,
   '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Management.dll',
-  ...['DualSunshine','DualScreens','DualDisplay','DualAudio','DualPlayer','BlackScreenInput','SunshineStream']
+  ...['DualSunshine','DualScreens','DualDisplay','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
     .map(name=>join('native',name+'.cs')),join('tests','DualChecks.cs')],options);
  execFileSync(exe,[],options);
 });
@@ -26,6 +26,7 @@ function setup(){
  let receive,exit;
  const tv=new DualTV({
   running:async()=>false,cache:()=>({}),
+  settings:()=>({player:'installed-mpc-be64.exe',ffmpeg:'installed-ffmpeg.exe'}),
   profiles:{
    startTime:p=>p.resume,
    recordBrowserPlayback(p,item,pos,duration,ended,stopped){
@@ -76,9 +77,12 @@ test('Dual TV pins Moonlight to its current session and saves simultaneous views
  assert.throws(()=>tv.play(viewer('2'),movie,{launcher:'tv'}),/Start/);
  assert.throws(()=>tv.play(viewer('2'),movie,{...local,roomKey:remote.roomKey}),/Start/);
  const a=viewer('1',321.4),b=viewer('2',219);
- const one=tv.play(a,movie,local);
+ const one=tv.play(a,movie,{...local,player:'wrong.exe'});
  assert.throws(()=>tv.play(a,movie,remote),/profile/);
- const two=tv.play(b,movie,{...remote,fromStart:true});
+ const two=tv.play(b,movie,{...remote,fromStart:true,tvText:'extra'});
+ assert.ok(sent.slice(1).every(s=>s.player==='installed-mpc-be64.exe'&&s.ffmpeg==='installed-ffmpeg.exe'));
+ assert.equal(Buffer.from(sent[1].label,'base64').toString(),'movie');
+ assert.match(sent[1].style,/-desktop$/);assert.match(sent[2].style,/-extra$/);
  assert.throws(()=>tv.play(a,other,local),/Close/);
  assert.ok(tv.uses('1','a'));assert.ok(!tv.uses('1','b'));
  assert.deepEqual(sent.slice(1).map(s=>[s.room,s.start]),[['local',321],['remote',0]]);

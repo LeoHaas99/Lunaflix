@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -25,6 +27,7 @@ internal sealed class Player : IDisposable {
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Cursor cursor);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Cursor point);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread,ref GuiInfo info);
@@ -46,6 +49,10 @@ internal sealed class Player : IDisposable {
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly string title,style;
+    readonly bool moonlight;
+    readonly StreamWriter progress;
+    long lastDirection,directionStarted,selectionUntil,focusLostAt;
+    int lastKey;
     readonly PlayerPreview previews;
     readonly MoonlightRefresh refresh;
     PlayerView view;
@@ -59,42 +66,55 @@ internal sealed class Player : IDisposable {
     Cursor previous;
     Bounds screen;
     bool active,paused,fading,resumed;
-    long lastActivity,nextPoll,hideAt;
+    long lastActivity,nextPoll,hideAt,retryAt,firstMiss;
     int failures;
 
-    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream) {
+    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV) {
+        moonlight=remoteTV;
+        if(dual)progress=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         title=label;style=overlayStyle;
         previews=previewSource;
         session=new MpcSession(channel);
+        if(moonlight)session.Direction=StreamDirection;
         if(lgStream)refresh=new MoonlightRefresh(()=>SunshineStream.Connected()==true);
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
         timer.Start();
     }
+    // Only the paired dual host sends Moonlight directions to this receiver.
+    // No global hooks or gamepad polling are installed for a streamed movie.
+    void StreamDirection(int vk){
+        var key=PlayerRemote.Keyboard(vk);
+        if(key==RemoteKey.None)return;
+        long now=clock.ElapsedMilliseconds;
+        if(lastKey!=vk||now-lastDirection>360)directionStarted=now;
+        lastKey=vk;lastDirection=now;
+        Navigate(key,now-directionStarted);
+    }
     void CreateWindow() {
-        view=new PlayerView(session,title,style);
+        view=new PlayerView(session,title,style,moonlight);
         if(previews!=null)view.EnablePreviews(previews);
         view.Activity+=Wake;
         view.BlackScreenRequested+=ShowBlackScreen;
-        black=new PlayerBlackScreen(view.Root,session.Target,session.Post);
+        black=new PlayerBlackScreen(view.Root,moonlight?IntPtr.Zero:session.Target,session.Post,progress!=null);
         window=new Window {
             Title="Lunaflix Player",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
             AllowsTransparency=true,Background=Brushes.Transparent,ShowActivated=false,
             ShowInTaskbar=false,Topmost=true,Focusable=false,Width=1,Height=1,
-            Content=black
+            Content=black,IsHitTestVisible=!moonlight
         };
         handle=new WindowInteropHelper(window).EnsureHandle();
         ShowWindow(handle,0); // consume the launcher's hidden startup state
-        SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x08000080); // NOACTIVATE | TOOLWINDOW
+        SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x08000080|(moonlight?0x20:0)); // NOACTIVATE | TOOLWINDOW
         HwndSource.FromHwnd(handle).AddHook(WindowMessage);
-        remote=new PlayerRemote(handle,session.Target,Navigate);
+        if(!moonlight)remote=new PlayerRemote(handle,session.Target,Navigate);
         uint pid;
         GetWindowThreadProcessId(session.Target,out pid);
         onShow=OnPlayerWindowShown;
         showHook=SetWinEventHook(0x8002,0x8002,IntPtr.Zero,onShow,pid,0,0); // EVENT_OBJECT_SHOW
     }
     void ShowBlackScreen() {
-        if(!active || black.Active || GetForegroundWindow()!=session.Target)return;
+        if(!active || black.Active || (!moonlight&&GetForegroundWindow()!=session.Target))return;
         if(refresh!=null)refresh.Stop();
         fading=resumed=false;
         view.Reset();
@@ -103,7 +123,7 @@ internal sealed class Player : IDisposable {
     }
     IntPtr WindowMessage(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
         if(msg==0x21){handled=true;return new IntPtr(3);} // WM_MOUSEACTIVATE / MA_NOACTIVATE
-        if(black.Active && BlackScreenInput.WakeMessage(msg,l.ToInt64())){
+        if(!moonlight && black.Active && BlackScreenInput.WakeMessage(msg,l.ToInt64())){
             handled=true;black.Dismiss();return new IntPtr(1);
         }
         if(msg==0x312 && remote!=null){handled=true;remote.Hotkey(w.ToInt32(),clock.ElapsedMilliseconds);}
@@ -118,6 +138,7 @@ internal sealed class Player : IDisposable {
             if(!session.ReadPosition())return;
         }
         Wake();
+        if(progress!=null&&!moonlight)selectionUntil=clock.ElapsedMilliseconds+900;
         view.Navigate(key,heldMilliseconds);
     }
     // MPC can redisplay its toolbar as the overlay fades away beneath a
@@ -129,6 +150,7 @@ internal sealed class Player : IDisposable {
     }
     bool Foreground() {
         var h=session.Target;
+        if(moonlight)return !IsIconic(h);
         if(GetForegroundWindow()!=h || !IsWindowEnabled(h) || IsIconic(h))return false;
         var gui=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
         return !GetGUIThreadInfo(0,ref gui) || (gui.flags&0x1e)==0; // menus and modal loops
@@ -170,8 +192,27 @@ internal sealed class Player : IDisposable {
         view.Root.Width=width/scale;
         view.Root.Height=height/scale;
         if(!black.Active)view.Update();
-        if(!window.IsVisible)window.Show();
-        SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,width,height,0x10);
+        if(!window.IsVisible){
+            // Put the hidden surface on its TV before WPF chooses a DPI.
+            if(progress!=null)SetWindowPos(handle,IntPtr.Zero,screen.left,screen.top,width,height,0x14);
+            window.Show();
+        }
+        SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,width,height,0x50);
+    }
+    // A fullscreen activation can raise MPC over a visible overlay. Only
+    // correct that player's own z-order, never fight the other TV for focus.
+    void CheckSurface(){
+        if(progress==null||!window.IsVisible)return;
+        Bounds actual;
+        bool fix=!IsWindowVisible(handle)||!GetWindowRect(handle,out actual)||!screen.Equals(actual);
+        IntPtr above=handle;
+        for(int i=0;!fix&&i<64;i++){
+            above=GetWindow(above,3); // GW_HWNDPREV
+            if(above==IntPtr.Zero)break;
+            fix=above==session.Target;
+        }
+        if(fix)SetWindowPos(handle,new IntPtr(-1),screen.left,screen.top,
+            screen.right-screen.left,screen.bottom-screen.top,0x50);
     }
     void Wake() {
         if(black!=null && black.Active)return;
@@ -212,9 +253,25 @@ internal sealed class Player : IDisposable {
 
     bool ConfirmSession() {
         // A reused MPC window replies only to its most recent /slave receiver.
-        if(session.ReadPosition()){failures=0;return true;}
+        if(clock.ElapsedMilliseconds<retryAt)return false;
+        if(session.ReadPosition()){
+            if(progress!=null&&session.Duration>0){
+                try{
+                    progress.WriteLine(String.Format(CultureInfo.InvariantCulture,"{0}|{1:0.###}|{2}|{3}",
+                        session.ProcessId,session.Seconds,session.Duration,session.Paused?1:0));
+                }catch(IOException){Dispatcher.CurrentDispatcher.InvokeShutdown();return false;}
+            }
+            firstMiss=retryAt=0;failures=0;return true;
+        }
+        // Private /new instances cannot be taken over by the next movie.
+        // A busy HDR renderer may briefly miss replies after a pause or seek.
+        if(progress!=null && session.Alive){
+            long now=clock.ElapsedMilliseconds;
+            if(firstMiss==0)firstMiss=now;
+            if(now-firstMiss<8000){retryAt=now+250;return false;}
+        }
         Deactivate();
-        if(++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
+        if(progress!=null||++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
         return false;
     }
     void UpdateRefresh(long now) {
@@ -229,7 +286,22 @@ internal sealed class Player : IDisposable {
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
         Bounds bounds;
         if(!session.Loaded || title==null || !Fullscreen(out bounds)) {
+            // Starting the second renderer can momentarily change foreground
+            // ownership. Release keyboard input immediately but avoid a full
+            // hide/show cycle (and losing the current selection) for one blip.
+            if(progress!=null&&!moonlight&&active&&session.Loaded&&window.IsVisible&&
+               !black.Active&&!IsIconic(session.Target)&&GetForegroundWindow()!=session.Target){
+                remote.Release();
+                if(focusLostAt==0)focusLostAt=now;
+                if(now-focusLostAt<250)return;
+            }
             if(active)Deactivate();
+            // The local movie keeps playing when another desktop app has
+            // focus. Continue reporting its position without claiming keys.
+            if(progress!=null&&!moonlight&&session.Loaded&&now>=nextPoll){
+                if(!ConfirmSession())return;
+                nextPoll=now+1000;
+            }
             // Keep native controls when the overlay is disabled or MPC is windowed.
             if(refresh!=null){
                 if(!session.Loaded || !Foreground()){refresh.Stop();return;}
@@ -241,23 +313,28 @@ internal sealed class Player : IDisposable {
             }
             return;
         }
-        if(active && blackRequest.WaitOne(0))ShowBlackScreen();
+        focusLostAt=0;
+        if(active && blackRequest!=null && blackRequest.WaitOne(0))ShowBlackScreen();
         if(active && black.Active){
             // Neither the pause notification nor an air mouse moving over the
             // picture should wake it. Keep the same window up until a press.
             if(!bounds.Equals(screen)){screen=bounds;ShowWindowOnScreen();}
+            if(progress!=null&&now>=nextPoll){
+                CheckSurface();
+                if(ConfirmSession())nextPoll=now+1000;
+            }
             if(!black.ShouldDismiss())return;
             GetCursorPos(out previous);
             paused=session.Paused;
-            remote.ResetInput();
+            if(remote!=null)remote.ResetInput();
             view.Update();
             black.Close();
             Wake();
             return;
         }
-        Cursor pos;
+        Cursor pos=new Cursor();
         // Ignore tiny movements from an air mouse resting on the couch.
-        bool inside=GetCursorPos(out pos) && pos.x>=bounds.left && pos.x<bounds.right &&
+        bool inside=!moonlight && GetCursorPos(out pos) && pos.x>=bounds.left && pos.x<bounds.right &&
                     pos.y>=bounds.top && pos.y<bounds.bottom;
         int threshold=view!=null && view.Selected!=null?10:2;
         bool moved=inside && (Math.Abs(pos.x-previous.x)>threshold || Math.Abs(pos.y-previous.y)>threshold);
@@ -271,15 +348,16 @@ internal sealed class Player : IDisposable {
         if(!active || changed || (show && !window.IsVisible) || now>=nextPoll) {
             if(!ConfirmSession())return;
             if(window==null)CreateWindow();
-            if(blackRequest==null){
+            if(!moonlight&&blackRequest==null){
                 uint pid;GetWindowThreadProcessId(session.Target,out pid);
                 blackRequest=new EventWaitHandle(false,EventResetMode.AutoReset,BlackScreenInput.RequestName(pid));
             }
             active=true;
-            if(mouse==null)mouse=new PlayerMouse(session.Target,delegate{Bounds area;return Fullscreen(out area);});
+            if(!moonlight&&mouse==null)mouse=new PlayerMouse(session.Target,delegate{Bounds area;return Fullscreen(out area);});
             if(flybar==IntPtr.Zero)SuppressFlybar();
             if(show || window.IsVisible) {
                 view.Update();
+                CheckSurface();
                 nextPoll=now+250;
             } else nextPoll=now+2500;
         }
@@ -287,10 +365,11 @@ internal sealed class Player : IDisposable {
         // or a missed event during a fullscreen transition.
         if(show || (inside && pos.y>=bounds.bottom-(bounds.bottom-bounds.top)/6))
             session.DismissToolbar(bounds.right-bounds.left,bounds.bottom-bounds.top);
-        if(moved)view.Pointer();
+        // A moving air mouse must not turn Down, Right into a seek.
+        // A real click still takes over immediately in PreviewMouseDown.
+        if(moved)view.Pointer(now>=selectionUntil);
         if(show){Wake();resumed=playingAgain;}
-        remote.Bind(now);
-        remote.Poll(now,view.OnTimeline);
+        if(remote!=null){remote.Bind(now);remote.Poll(now,view.OnTimeline);}
         if(black.Active)return;
         UpdateRefresh(now);
         if(fading && now>=hideAt)Hide();
@@ -310,14 +389,15 @@ internal sealed class Player : IDisposable {
     }
     [STAThread] static int Main(string[] args) {
         if(args.Length<2 || !args[0].StartsWith("Lunaflix.Player.",StringComparison.Ordinal))return 2;
-        bool lgStream=args[1]=="--lg-stream";
-        int first=lgStream?2:1, count=args.Length-first;
+        bool remoteTV=args[1]=="--dual-remote",dual=remoteTV||args[1]=="--dual-local";
+        bool lgStream=remoteTV||args[1]=="--lg-stream";
+        int first=lgStream||dual?2:1, count=args.Length-first;
         if(count!=1 && count!=2 && count!=4 && !(lgStream && count==0))return 2;
         try {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
             var previews=count==4?new PlayerPreview(args[first+2],args[first+3]):null;
             var label=count>0?Encoding.UTF8.GetString(Convert.FromBase64String(args[first])):null;
-            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream)){
+            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV)){
                 Dispatcher.Run();
             }
             return 0;

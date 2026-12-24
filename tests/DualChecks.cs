@@ -34,8 +34,19 @@ internal static class DualChecks {
         Check(Rejects(()=>sunshine.DisplayId(log.Replace("3840","1920"),virtualScreen)));
         Check(Rejects(()=>sunshine.DisplayId(log.Replace("Enabled","Disabled"),virtualScreen)));
         Check(DualScreens.IsOurs(@"ROOT\MTTVDD")&&!DualScreens.IsOurs(@"PCI\DISPLAY"));
-        Check(DualPlayer.Output("{0.0.0.00000000}."+id)=="wasapi/"+id);
-        Check(Rejects(()=>DualPlayer.Output("default")));
-        Check(Rejects(()=>DualPlayer.Output(null)));
+        const string prefix="{0.0.0.00000000}.";
+        string endpoint=prefix+id,second=prefix+Guid.NewGuid().ToString("B");
+        string local=DualMpcProfile.Settings(lg,endpoint);
+        string remote=DualMpcProfile.Settings(virtualScreen,second);
+        Check(local.Contains("FullScreenMonitor="+lg+"\r\n")&&local.Contains("SoundDeviceId="+endpoint));
+        Check(remote.Contains("FullScreenMonitor="+virtualScreen+"\r\n")&&remote.Contains("SoundDeviceId="+second));
+        Check(!remote.Contains(endpoint)&&!local.Contains(second));
+        foreach(var ini in new[]{local,remote}){
+            Check(ini.Contains(@"[Filters\MPC Audio Renderer]")&&ini.Contains("AudioRenderer=MPC Audio Renderer"));
+            Check(ini.Contains("PreventMinimize=1")&&ini.Contains("KeepHistory=0")&&ini.Contains("DualAudioOtput=0"));
+        }
+        Check(Rejects(()=>DualMpcProfile.Settings("default",endpoint)));
+        Check(Rejects(()=>DualMpcProfile.Settings(lg,null)));
+        Check(Rejects(()=>DualMpcProfile.Settings(lg,"default")));
     }
 }

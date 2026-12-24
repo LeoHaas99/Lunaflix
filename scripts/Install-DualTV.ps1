@@ -40,12 +40,11 @@ function Expand-VerifiedPackage([string]$Url, [string]$Digest, [string]$Location
 if ($Fetch) {
   [void][IO.Directory]::CreateDirectory($cache)
   Expand-VerifiedPackage 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip' '9238068C6288E05445381E7BFB111D71E1A554D44F5F9293D5156D181C83C066' (Join-Path $dual 'vdd') @('MttVDD.cat','MttVDD.inf','MttVDD.dll')
-  Expand-VerifiedPackage 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z' '9F7CB0C52E4E1297AA5AB2E33FE59273B81646A8D93B9361042D8D4C875D3AF5' $dual @('libmpv-2.dll')
   Expand-VerifiedPackage 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3537.50/microsoft.web.webview2.1.0.3537.50.nupkg' '5EA526BBD728ADDA0DA4D31219267E96460494A427E4894C4E09D9F320F4B9AA' $dual @('lib/net462/Microsoft.Web.WebView2.Core.dll','lib/net462/Microsoft.Web.WebView2.WinForms.dll','runtimes/win-x64/native/WebView2Loader.dll')
 }
 $flags = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/target:winexe')
 & $Compiler @flags "/out:$dual\Lunaflix-Screen.exe" "$native\DualDisplay.cs"
 if ($LASTEXITCODE) { throw 'Could not build the temporary display helper.' }
-$files = 'DualHost.cs','DualSunshine.cs','DualScreens.cs','DualPlayer.cs','DualAudio.cs','BlackScreenInput.cs','SunshineStream.cs','MoonlightRefresh.cs' | ForEach-Object { Join-Path $native $_ }
+$files = 'DualHost.cs','DualSunshine.cs','DualScreens.cs','DualPlayer.cs','DualMpcProfile.cs','DualAudio.cs','BlackScreenInput.cs','SunshineStream.cs' | ForEach-Object { Join-Path $native $_ }
 & $Compiler @flags "/out:$dual\Lunaflix-Dual.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Management.dll /reference:System.Web.Extensions.dll "/reference:$dual\Microsoft.Web.WebView2.Core.dll" "/reference:$dual\Microsoft.Web.WebView2.WinForms.dll" @files
 if ($LASTEXITCODE) { throw 'Could not build the Dual TV player.' }

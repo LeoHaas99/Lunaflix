@@ -11,27 +11,13 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-internal sealed class DualHost : Form, IMessageFilter {
+internal sealed class DualHost : Form {
     const string home="http://127.0.0.1:47831/";
     [DllImport("kernel32.dll")]static extern IntPtr GetStdHandle(int which);
     [DllImport("kernel32.dll")]static extern bool SetHandleInformation(IntPtr h,uint mask,uint flags);
     [DllImport("user32.dll")]static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint modifiers,uint vk);
     [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
-    [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr GetProp(IntPtr h,string name);
-    [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
-    [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")]static extern bool AttachThreadInput(uint a,uint b,bool attach);
-    IntPtr library;
-    static bool Library(IntPtr h){return h!=IntPtr.Zero&&GetProp(h,"Lunaflix.RemoteWindow.1")!=IntPtr.Zero;}
-    void LocalFocus(IntPtr target){
-        uint pid;
-        uint a=GetCurrentThreadId(),b=GetWindowThreadProcessId(GetForegroundWindow(),out pid);
-        bool attached=b!=0&&a!=b&&AttachThreadInput(a,b,true);
-        try{SetForegroundWindow(target);}finally{if(attached)AttachThreadInput(a,b,false);}
-    }
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr window,int mode);
     [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
     static readonly string[] keys={"ArrowLeft","ArrowUp","ArrowRight","ArrowDown","Enter","Escape","Home","ArrowUp","ArrowDown","ArrowRight","ArrowLeft",""};
@@ -42,14 +28,8 @@ internal sealed class DualHost : Form, IMessageFilter {
     readonly DualAudio audio=new DualAudio();
     readonly DualSunshine sunshine=new DualSunshine();
     readonly WebView2 web=new WebView2{Dock=DockStyle.Fill,TabStop=false,Enabled=false};
-    readonly Panel video=new Panel{Dock=DockStyle.Fill,Visible=false,Enabled=false,BackColor=Color.Black};
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=160};
     readonly Stopwatch elapsed=Stopwatch.StartNew();
-    readonly MoonlightRefresh refresh;
-    readonly EventWaitHandle close,black;
-    EventWaitHandle wake;
-    Form local;
-    Panel localVideo;
     DualPlayer here,there;
     long checkAt,missing;
     bool connected,ready,closing,starting;
@@ -62,6 +42,10 @@ internal sealed class DualHost : Form, IMessageFilter {
         public string ticket{get;set;}
         public string path{get;set;}
         public int start{get;set;}
+        public string player{get;set;}
+        public string label{get;set;}
+        public string style{get;set;}
+        public string ffmpeg{get;set;}
     }
     static void Send(object packet){
         try{output.WriteLine(json.Serialize(packet));}catch(IOException){}
@@ -72,13 +56,9 @@ internal sealed class DualHost : Form, IMessageFilter {
         get{var p=base.CreateParams;p.ExStyle|=0x08000080;return p;}
     }
     DualHost(){
-        var id=(uint)Process.GetCurrentProcess().Id;
-        close=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Lunaflix.TV.Close."+id);
-        black=new EventWaitHandle(false,EventResetMode.AutoReset,BlackScreenInput.RequestName(id));
-        refresh=new MoonlightRefresh(()=>connected);
         Text="Lunaflix · Moonlight";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;BackColor=Color.Black;AutoScaleMode=AutoScaleMode.None;
-        Controls.Add(web);Controls.Add(video);
+        Controls.Add(web);
         tick.Tick+=(s,e)=>Poll();
     }
     void Listen(){
@@ -154,23 +134,14 @@ internal sealed class DualHost : Form, IMessageFilter {
             if(active!=null)throw new Exception("This TV is already playing.");
             if(remote&&(!connected||SunshineStream.Connected()!=true))throw new Exception("Reconnect Moonlight.");
             Verify();
-            var player=new DualPlayer(request.room,request.ticket,Send);
+            var player=new DualPlayer(request.room,request.ticket,remote?screens.Remote:screens.Local,Send);
             if(remote){
-                there=player;video.Visible=true;video.BringToFront();web.Visible=false;
-                player.Initialize(video.Handle,audio.Remote,request.start);
-            }else{
-                here=player;
-                local=new Form{Text="Lunaflix · LG",BackColor=Color.Black,FormBorderStyle=FormBorderStyle.None,
-                    StartPosition=FormStartPosition.Manual,Bounds=screens.Local,TopMost=true,KeyPreview=true};
-                localVideo=new Panel{Dock=DockStyle.Fill,Enabled=false,BackColor=Color.Black};
-                local.Controls.Add(localVideo);
-                local.FormClosing+=(s,e)=>{if(here!=null){e.Cancel=true;BeginInvoke(new Action(()=>Finish(false,false,null)));}};
-                library=GetForegroundWindow();
-                local.Show();local.Activate();
-                if(Library(library)&&GetForegroundWindow()==library)LocalFocus(local.Handle);
-                player.Initialize(localVideo.Handle,audio.Local,request.start);
-            }
-            player.Load(request.path);
+                there=player;
+                // Keep the library underneath MPC-BE, on the same monitor.
+                SetWindowPos(Handle,new IntPtr(-2),0,0,0,0,0x13);
+            }else here=player;
+            player.Open(request.player,request.path,remote?audio.Remote:audio.Local,
+                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg);
         }catch(Exception error){
             if(active==null&&(remote?there:here)!=null)Finish(remote,false,error.Message);
             else Send(new {@event="error",room=request.room,ticket=request.ticket,error=error.Message});
@@ -179,67 +150,34 @@ internal sealed class DualHost : Form, IMessageFilter {
     void Finish(bool remote,bool ended,string problem){
         var player=remote?there:here;
         if(player==null)return;
-        if(remote){there=null;refresh.Stop();}else here=null;
+        if(remote)there=null;else here=null;
         try{
             if(problem!=null)Send(new {@event="error",room=player.Room,ticket=player.Ticket,error=problem});
             else player.Finish(ended);
         }finally{
             player.Dispose();
-            if(remote){video.Visible=false;web.Visible=true;}
-            else{
-                Wake();
-                if(local!=null){
-                    bool returnToLibrary=local.ContainsFocus&&Library(library);
-                    local.Dispose();local=null;
-                    if(returnToLibrary)LocalFocus(library);
-                }
-            }
+            if(remote&&!closing)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
         }
     }
-    void Wake(){
-        if(wake==null)return;
-        wake.Dispose();wake=null;
-        if(localVideo!=null&&!localVideo.IsDisposed)localVideo.Visible=true;
-    }
-    void Button(bool remote,string button){
-        if(!ready||closing||String.IsNullOrEmpty(button))return;
-        if(remote&&!connected)return;
-        var player=remote?there:here;
-        if(player==null){
-            if(remote)web.CoreWebView2.PostWebMessageAsString(button);
-            return;
-        }
-        if(!remote&&wake!=null){Wake();return;}
-        if(button=="Escape")Finish(remote,false,null);
-        else try{player.Button(button);}catch(Exception error){Finish(remote,false,error.Message);}
+    void Button(string button){
+        if(!ready||closing||!connected||String.IsNullOrEmpty(button))return;
+        if(there==null)web.CoreWebView2.PostWebMessageAsString(button);
+        else there.Button(button);
     }
     protected override void WndProc(ref Message m){
         if(m.Msg==0x312){
             int i=m.WParam.ToInt32()-100;
-            if(i>=0&&i<keys.Length)Button(true,keys[i]);
+            if(i>=0&&i<keys.Length)Button(keys[i]);
             return;
         }
         base.WndProc(ref m);
-    }
-    public bool PreFilterMessage(ref Message m){
-        if(m.Msg!=0x100||here==null||local==null||!local.ContainsFocus)return false;
-        var key=(Keys)m.WParam.ToInt32();
-        switch(key){
-            case Keys.Return:case Keys.Space:case Keys.MediaPlayPause:
-                if((m.LParam.ToInt64()&0x40000000)==0)Button(false,"Enter");return true;
-            case Keys.Back:case Keys.Escape:case Keys.BrowserBack:case Keys.MediaStop:Button(false,"Escape");return true;
-            case Keys.Up:case Keys.PageUp:Button(false,"ArrowUp");return true;
-            case Keys.Down:case Keys.PageDown:Button(false,"ArrowDown");return true;
-            case Keys.Left:Button(false,"ArrowLeft");return true;
-            case Keys.Right:Button(false,"ArrowRight");return true;
-        }
-        return false;
     }
     void UpdatePlayer(bool remote){
         var player=remote?there:here;
         if(player==null)return;
         try{
-            if(player.Poll())Finish(remote,true,null);
+            bool ended;
+            if(player.Poll(out ended))Finish(remote,ended,null);
         }catch(Exception error){Finish(remote,false,error.Message);}
     }
     void Poll(){
@@ -248,6 +186,10 @@ internal sealed class DualHost : Form, IMessageFilter {
             if(now>=checkAt){
                 checkAt=now+450;Verify();
                 if(!sunshine.Running)throw new Exception("Sunshine exited. Returning to normal mode.");
+                if(here!=null&&audio.PlayingOn(audio.Remote,here.Id))
+                    Finish(false,false,"MPC-BE tried to use the Moonlight speakers. Check the connected LG.");
+                if(there!=null&&audio.PlayingOn(audio.Local,there.Id))
+                    Finish(true,false,"MPC-BE tried to use the local LG. Check Steam Streaming Speakers.");
                 bool? live=SunshineStream.Connected();
                 if(live!=false)missing=0;
                 if(live==true&&!connected){connected=true;Send(new {@event="connection",connected});}
@@ -258,14 +200,7 @@ internal sealed class DualHost : Form, IMessageFilter {
                     }
                 }
             }
-            if(close.WaitOne(0))Finish(false,false,null);
-            if(wake!=null&&wake.WaitOne(0))Wake();
-            if(black.WaitOne(0)&&here!=null&&wake==null){
-                here.Button("Pause");localVideo.Visible=false;
-                wake=new EventWaitHandle(false,EventResetMode.AutoReset,BlackScreenInput.WakeName);
-            }
             UpdatePlayer(false);UpdatePlayer(true);
-            refresh.Update(now,there!=null&&there.Playing,screens.Remote.Left,screens.Remote.Top);
         }catch(Exception error){Failed(error);Close();}
     }
     static void Clean(Action action){
@@ -282,8 +217,8 @@ internal sealed class DualHost : Form, IMessageFilter {
         base.OnFormClosing(e);
     }
     void Restore(){
-        Clean(sunshine.Stop);Clean(refresh.Dispose);Clean(screens.Dispose);Clean(audio.Dispose);Clean(sunshine.Restore);
-        close.Dispose();black.Dispose();tick.Dispose();
+        Clean(sunshine.Stop);Clean(screens.Dispose);Clean(audio.Dispose);Clean(sunshine.Restore);
+        tick.Dispose();
     }
     string key;
     [STAThread]static void Main(){
@@ -300,7 +235,6 @@ internal sealed class DualHost : Form, IMessageFilter {
             using(var host=new DualHost{key=request.key}){
                 try{
                     host.Prepare();
-                    Application.AddMessageFilter(host);
                     Application.Run(host);
                 }finally{host.Restore();}
             }

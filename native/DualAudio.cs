@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32;
 
-// mpv and Sunshine are given endpoint IDs, never "default". Steam's hidden
+// MPC-BE and Sunshine are given explicit endpoint IDs. Steam's hidden
 // streaming endpoint is only made visible for the lifetime of the two rooms.
 internal sealed class DualAudio : IDisposable {
     [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
@@ -22,7 +22,7 @@ internal sealed class DualAudio : IDisposable {
     }
     [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface Device {
-        void Activate();
+        void Activate(ref Guid id,int context,IntPtr options,[MarshalAs(UnmanagedType.IUnknown)]out object result);
         void OpenPropertyStore();
         void GetId([MarshalAs(UnmanagedType.LPWStr)]out string id);
         void GetState(out uint state);
@@ -38,6 +38,53 @@ internal sealed class DualAudio : IDisposable {
         void SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)]string id,int visible);
     }
 
+    [ComImport,Guid("77aa99a0-1bd6-484f-8bc7-2c654c9a9b6f"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface SessionManager{
+        void GetAudioSessionControl();void GetSimpleAudioVolume();
+        void GetSessionEnumerator(out Sessions sessions);
+    }
+    [ComImport,Guid("e2f5bb11-0570-40ca-acdd-3aa01277dee8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface Sessions{
+        void GetCount(out int n);
+        void GetSession(int index,[MarshalAs(UnmanagedType.IUnknown)]out object control);
+    }
+    [ComImport,Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface Session{
+        void GetState(out int state);
+        void GetName();void SetName();void GetIcon();void SetIcon();void GetGrouping();void SetGrouping();
+        void Register();void Unregister();void GetIdentifier();void GetInstanceIdentifier();
+        void GetProcessId(out int pid);
+    }
+    // Guard against a decoder falling back to the other TV when its device
+    // changes. Silent and paused tracks may have no active session at all.
+    internal bool PlayingOn(string endpoint,int process){
+        if(process<=0)return false;
+        Device d;devices.GetDevice(endpoint,out d);
+        object manager=null;
+        Sessions sessions=null;
+        try{
+            Guid iid=typeof(SessionManager).GUID;
+            d.Activate(ref iid,23,IntPtr.Zero,out manager);
+            ((SessionManager)manager).GetSessionEnumerator(out sessions);
+            int count;sessions.GetCount(out count);
+            for(int i=0;i<count;i++){
+                object control;sessions.GetSession(i,out control);
+                try{
+                    int pid,state;
+                    var session=(Session)control;
+                    session.GetProcessId(out pid);
+                    if(pid!=process)continue;
+                    session.GetState(out state);
+                    if(state==1)return true;
+                }finally{Marshal.ReleaseComObject(control);}
+            }
+            return false;
+        }finally{
+            if(sessions!=null)Marshal.ReleaseComObject(sessions);
+            if(manager!=null)Marshal.ReleaseComObject(manager);
+            Marshal.ReleaseComObject(d);
+        }
+    }
     const string Prefix="{0.0.0.00000000}.";
     readonly Enumerator devices=(Enumerator)new DeviceEnumerator();
     readonly Policy policy=(Policy)new PolicyClient();

@@ -55,6 +55,8 @@ internal sealed class MpcSession : IDisposable {
     Process process;
     bool disconnected,positionReceived;
     public IntPtr Target { get; private set; }
+    public Action<int> Direction {get;set;}
+    public uint ProcessId {get{return pid;}}
     public bool Loaded { get; private set; }
     public bool Paused { get; private set; }
     public double Seconds { get; private set; }
@@ -93,6 +95,12 @@ internal sealed class MpcSession : IDisposable {
         } catch(ArgumentException){return false;}
     }
     IntPtr Receive(IntPtr h,int message,IntPtr sender,IntPtr data,ref bool handled) {
+        if(message==0x8421&&Direction!=null){
+            handled=true;
+            int key=sender.ToInt32();
+            receiver.Dispatcher.BeginInvoke(new Action(()=>{if(Direction!=null)Direction(key);}));
+            return IntPtr.Zero;
+        }
         if(message!=CopyData || sender==IntPtr.Zero || data==IntPtr.Zero)return IntPtr.Zero;
         var packet=(Packet)Marshal.PtrToStructure(data,typeof(Packet));
         if(packet.size<2 || packet.size>1048576 || packet.size%2!=0 || packet.text==IntPtr.Zero)return IntPtr.Zero;
@@ -149,7 +157,7 @@ internal sealed class MpcSession : IDisposable {
     public void Back() {
         if(!Alive)return;
         EventWaitHandle close;
-        if(EventWaitHandle.TryOpenExisting(@"Local\Lunaflix.TV.Close."+pid,out close)) {
+        if(EventWaitHandle.TryOpenExisting(PlayerSignals.Close(pid,Direction!=null),out close)) {
             using(close)close.Set();
         } else PostMessage(Target,0x10,IntPtr.Zero,IntPtr.Zero);
     }

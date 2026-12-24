@@ -39,7 +39,7 @@ internal sealed class PlayerView {
     public event Action BlackScreenRequested;
     T Part<T>(string name) where T:FrameworkElement { return (T)Root.FindName(name); }
 
-    public PlayerView(MpcSession session,string label,string style=null) {
+    public PlayerView(MpcSession session,string label,string style=null,bool streamed=false) {
         player=session;
         title=label;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Player.xaml"))
@@ -61,6 +61,8 @@ internal sealed class PlayerView {
         row=new[]{toggle,rewind,forward,settings,blackScreen};
         columns=new[]{Part<StackPanel>("AudioList"),Part<StackPanel>("SubtitleList")};
         advanced=Part<Button>("Advanced");
+        // A native settings dialog would steal keyboard focus from the LG.
+        if(streamed)advanced.Visibility=Visibility.Collapsed;
         advanced.Click+=delegate{CloseTracks();player.Post(MpcSession.Options);};
         BindTimeline();
         Root.PreviewMouseDown+=delegate(object sender,MouseButtonEventArgs e){
@@ -309,9 +311,12 @@ internal sealed class PlayerView {
             if(name=="")name=kind+" "+(index+1);
             AddRow(list,name,index==tracks.Selected,delegate{player.SelectTrack(audio,index);});
         }
-        if(tracks.Names.Length==0 || tracks.Selected>=tracks.Names.Length)
-            AddRow(list,audio?"Audio options…":"Subtitle options…",false,
+        if(tracks.Names.Length==0 || tracks.Selected>=tracks.Names.Length){
+            if(advanced.Visibility==Visibility.Collapsed){
+                if(audio)AddRow(list,"Default audio",true,delegate{});
+            }else AddRow(list,audio?"Audio options…":"Subtitle options…",false,
                    delegate{player.Post(audio?MpcSession.AudioMenu:MpcSession.SubtitleMenu);});
+        }
     }
     void AddRow(StackPanel list,string text,bool selected,Action action) {
         var row=new Grid();
@@ -337,8 +342,8 @@ internal sealed class PlayerView {
 
     // Remote focus is drawn by the overlay. Windows focus stays in MPC so
     // media keys, the red button and native dialogs continue to work.
-    public void Pointer() {
-        if(selected==null)return;
+    public void Pointer(bool takeFocus=true) {
+        if(!takeFocus||selected==null)return;
         Select(null);
         if(seek.IsMouseOver && seek.ActualWidth>0)
             PreviewAt(Math.Max(0,Math.Min(1,Mouse.GetPosition(seek).X/seek.ActualWidth)));
@@ -393,6 +398,7 @@ internal sealed class PlayerView {
             return;
         }
         int i=items.IndexOf(selected)+(key==RemoteKey.Up?-1:1);
+        if(i>=items.Count&&advanced.Visibility==Visibility.Collapsed){CloseTracks();return;}
         Select(i>=items.Count?advanced:(Button)items[Math.Max(0,i)]);
     }
     public void Navigate(RemoteKey key,long heldMilliseconds=0) {

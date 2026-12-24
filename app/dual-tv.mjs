@@ -1,3 +1,4 @@
+import {overlayArguments,playbackTitle} from './player.mjs';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
@@ -31,8 +32,8 @@ export function dualHost(base,receive,closed){
 }
 
 export class DualTV {
- constructor({profiles,cache,notify,host,running}){
-  Object.assign(this,{profiles,cache,notify,host,running});
+ constructor({profiles,cache,notify,host,running,settings=()=>({})}){
+  Object.assign(this,{profiles,cache,notify,host,running,settings});
   this.slots=new Map();
   this.state='off';
   this.error='';
@@ -73,10 +74,12 @@ export class DualTV {
  uses(profileId,id){
   return [...this.slots.values()].some(s=>s.profile.id===profileId&&(!id||s.item.id===id));
  }
- play(profile,item,{launcher,roomKey,fromStart}){
+ play(profile,item,{launcher,roomKey,fromStart,tvText}){
   const room=this.room(launcher,roomKey);
   if(this.slots.has(room))throw Error('Close this TV’s movie before starting another.');
   if(this.uses(profile.id,item.id))throw Error('Choose another profile to keep separate positions for the same video.');
+  const {player,appearance,ffmpeg}=this.settings();
+  const overlay=overlayArguments({title:playbackTitle(item),appearance,tvText});
   const ticket=randomUUID();
   const start=fromStart===true?0:this.profiles.startTime(profile,item.id,this.cache());
   const slot={ticket,item,profile};
@@ -87,9 +90,9 @@ export class DualTV {
     if(this.slots.get(room)!==slot||slot.started)return;
     try{this.send({action:'stop',room,ticket});}catch{}
     this.release(room,'This TV’s player did not start.');
-   },20000);
+   },30000);
    slot.timeout=timeout;
-   try{this.send({action:'play',room,ticket,path:item.path,start:Math.floor(start)});}
+   try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start)});}
    catch(error){this.release(room,error.message);}
   });
  }

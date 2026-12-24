@@ -39,7 +39,13 @@ internal sealed class MoonlightRefresh : IDisposable {
         if(!playing){Stop();return;}
         try {
             bool running=worker!=null && worker.IsAlive;
-            if(running && (stopping||left!=x||top!=y)){Stop();return;}
+            if(running && (stopping||left!=x||top!=y)){
+                Stop();
+                // A quick resume can arrive between DestroyWindow and thread
+                // exit. Allow one refresh for teardown, then retry next tick.
+                if(!worker.Join(20))return;
+                running=false;
+            }
             if(now<nextCheck)return;
             nextCheck=now+1000;
             if(!connected()){stopping=true;return;}

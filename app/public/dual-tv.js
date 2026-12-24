@@ -29,7 +29,7 @@ export function connectDualTV(post){
    state==='stopping'?'Restoring your usual Sunshine session…':
    'On · 4K HDR '+data.rate+' Hz · '+(data.connected?'Moonlight connected':'Open Lunaflix TV in Moonlight')+
    (playing?' · Playing on '+[data.local&&'this LG',data.remote&&'Moonlight'].filter(Boolean).join(' and '):'')+
-   '. Close both movies and disconnect Moonlight to end Dual TV. Use different profiles for separate watch histories. OK pauses, Left and Right seek, Up changes audio, Down changes subtitles and Back closes the movie.');
+   '. Close both movies and disconnect Moonlight to end Dual TV. Use different profiles for separate watch histories. Move the mouse or press Down here. Use Down on the LG remote in Moonlight. The gear opens audio and subtitles. Back returns to the library.');
  }
  async function refresh(){
   if(busy||!document.querySelector('#settingsDialog').open)return;

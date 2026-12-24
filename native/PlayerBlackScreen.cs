@@ -25,9 +25,11 @@ internal sealed class PlayerBlackScreen : Border, IDisposable {
     EventWaitHandle wake;
     BlackScreenInput input;
     bool openingOK;
+    readonly bool dual;
     public bool Active {get{return input!=null;}}
 
-    public PlayerBlackScreen(Grid controls,IntPtr player,Action<int> command){
+    public PlayerBlackScreen(Grid controls,IntPtr player,Action<int> command,bool dualMode=false){
+        dual=dualMode;
         this.controls=controls;
         this.player=player;
         this.command=command;
@@ -35,7 +37,7 @@ internal sealed class PlayerBlackScreen : Border, IDisposable {
         Child=new Viewbox{Child=controls,Stretch=Stretch.Fill};
         Background=Brushes.Transparent;
         PreviewMouseDown+=delegate(object sender,MouseButtonEventArgs e){
-            if(Active){e.Handled=true;Dismiss();}
+            if(Active){e.Handled=true;if(!dual||player!=IntPtr.Zero)Dismiss();}
         };
     }
     public void Open(bool paused){
@@ -55,9 +57,13 @@ internal sealed class PlayerBlackScreen : Border, IDisposable {
         Mouse.UpdateCursor();
     }
     // MPC keeps keyboard focus. Consume the wake press only while black and
-    // only over this player. No key text, key codes or input history are read.
+    // only over this player. Dual TV passes the reserved Moonlight keys through.
     IntPtr Key(int code,IntPtr message,IntPtr data){
         if(code==0 && Active && GetForegroundWindow()==player){
+            if(dual){
+                int vk=Marshal.ReadInt32(data);
+                if(vk>=124&&vk<=135)return CallNextHookEx(hook,code,message,data);
+            }
             if(message==new IntPtr(0x100)||message==new IntPtr(0x104)){
                 if(!input.AwaitingMirror && (!openingOK || GetAsyncKeyState(13)>=0))Dismiss();
                 return new IntPtr(1);
@@ -67,7 +73,7 @@ internal sealed class PlayerBlackScreen : Border, IDisposable {
         return CallNextHookEx(hook,code,message,data);
     }
     public void Dismiss(){if(wake!=null)wake.Set();}
-    public bool ShouldDismiss(){return Active && (wake.WaitOne(0)||input.PadPressed());}
+    public bool ShouldDismiss(){return Active && (wake.WaitOne(0)||((!dual||player!=IntPtr.Zero)&&input.PadPressed()));}
     public void Close(){
         if(!Active)return;
         input=null;

@@ -144,6 +144,31 @@ internal static class PlayerChecks {
         }
         Check(mixed>10,"low blue levels are distributed across pixels instead of solid stripes");
     }
+    static void CheckDualControls(){
+        uint pid=(uint)Process.GetCurrentProcess().Id;
+        using(var local=new EventWaitHandle(false,EventResetMode.AutoReset,PlayerSignals.Close(pid,false))){
+            Check(!PlayerSignals.Streamed(pid),"local player remains available to the AIR-300");
+            using(var remote=new EventWaitHandle(false,EventResetMode.AutoReset,PlayerSignals.Close(pid,true))){
+                Check(PlayerSignals.Streamed(pid),"separate Moonlight Back signal");
+                Check(BlackScreenInput.Signal(PlayerSignals.Close(pid,false))&&local.WaitOne(0)&&!remote.WaitOne(0),
+                    "local Back cannot close the remote player");
+                Check(BlackScreenInput.Signal(PlayerSignals.Close(pid,true))&&remote.WaitOne(0)&&!local.WaitOne(0),
+                    "remote Back cannot close the local player");
+            }
+            Check(!PlayerSignals.Streamed(pid),"Moonlight signal released at exit");
+        }
+        bool created;
+        using(var wake=new EventWaitHandle(false,EventResetMode.AutoReset,BlackScreenInput.WakeName,out created))
+        using(var remote=new PlayerBlackScreen(new Grid(),IntPtr.Zero,delegate{},true)){
+            remote.Open(true);
+            if(created){
+                wake.Set();
+                Check(!remote.ShouldDismiss()&&wake.WaitOne(0),"PC wake cannot dismiss the Moonlight black screen");
+            }
+            remote.Dismiss();
+            Check(remote.ShouldDismiss(),"Moonlight can dismiss its own black screen");
+        }
+    }
     static void CheckPlayerBlackScreen(){
         var commands=new System.Collections.Generic.List<int>();
         using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
@@ -317,6 +342,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
             CheckMoonlight();
+            CheckDualControls();
             CheckBlackScreen();
             CheckPlayerBlackScreen();
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
@@ -331,6 +357,30 @@ internal static class PlayerChecks {
                 Check(session.Sound.Selected==1 && session.Captions.Selected==-1,"active tracks");
                 Check(session.Captions.Names[0]=="English | SDH","track escaping");
 
+                var streamed=new PlayerView(session,"Moonlight","03060c-080f1c-7fa5d8-extra",true);
+                streamed.Update();
+                Move(streamed,RemoteKey.Down,"Toggle");
+                Move(streamed,RemoteKey.Right,"Rewind");
+                Move(streamed,RemoteKey.Right,"Forward");
+                Move(streamed,RemoteKey.Right,"Settings");
+                streamed.Navigate(RemoteKey.OK);
+                Check(streamed.Interacting&&((Button)streamed.Root.FindName("Advanced")).Visibility==Visibility.Collapsed,
+                    "Moonlight keeps the audio and subtitle picker without opening a focus-stealing desktop dialog");
+                Check(((StackPanel)streamed.Root.FindName("AudioList")).Children.Count==2,"Moonlight audio choices");
+                Move(streamed,RemoteKey.Down,"Settings");
+                Check(!streamed.Interacting,"Moonlight can leave the bottom of the track list");
+                var pointer=new PlayerView(session,"Local");
+                pointer.Update();
+                Move(pointer,RemoteKey.Down,"Toggle");
+                foreach(string control in new[]{"Rewind","Forward","Settings"}){
+                    pointer.Pointer(false);
+                    Move(pointer,RemoteKey.Right,control);
+                }
+                pointer.Pointer(false);
+                pointer.Navigate(RemoteKey.OK);
+                Check(pointer.Interacting,"pointer motion during keyboard navigation keeps the audio menu reachable");
+                pointer.Pointer();
+                Check(pointer.Selected==null,"a click takes control immediately");
                 var view=new PlayerView(session,"A | B","03060c-080f1c-7fa5d8-extra");
                 var root=view.Root;
                 Check(root.FindName("Volume")==null && root.FindName("Mute")==null,"soundbar controls volume");
