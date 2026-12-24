@@ -1,3 +1,4 @@
+import {connectDualTV,roomKey} from './dual-tv.js';
 import {searchKey} from './search.js';
 import {watchUpdates} from './updates.js';
 import {viewerHeaders,viewerLibrary,resolveViewer,showViewer,connectViewers} from './viewers.js';
@@ -28,6 +29,7 @@ import {connectCategories,categoryTitles,connectCardLogos} from './home-categori
 watchUpdates();
 const appearance=createAppearance(post);
 const openSettings=connectSettings();
+connectDualTV(post);
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
@@ -68,6 +70,7 @@ const hue=s=>[...s].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
 function toast(s){$('#toast').textContent=s;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4000);}
 async function post(route,body={},signal){
  const headers={'Content-Type':'application/json','X-Reelroom-Token':token,...viewerHeaders()};
+ if(roomKey)headers['X-Lunaflix-Room']=roomKey;
  const options={method:'POST',headers,body:JSON.stringify(body),signal};
  let r=await fetch('/api/'+route,options),j=await r.json();
  // A replacement server rejects the old token before processing the action.
@@ -859,7 +862,7 @@ async function playFile(button){
   choices?.set('played',{id,rank:res.playbackRank});
   // MPC-BE has its own window. Leave the launching page in place, including
   // any open title details, so direct plays also return to their original row.
-  toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
+  if(!res.playerWindow?.dual)toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
   await load();
  }finally{
   openingPlayer=false;
@@ -1347,6 +1350,12 @@ const playbackEvents=new EventSource('/api/playback-events');
 playbackEvents.addEventListener('history-changed',()=>refreshPlayback(true));
 playbackEvents.addEventListener('phone-preferences',event=>{
  if(JSON.parse(event.data)===library?.profile.id)load().catch(()=>{});
+});
+playbackEvents.addEventListener('dual-closed',event=>{
+ const {room,id,error}=JSON.parse(event.data);
+ if(room!==(roomKey?'remote':'local')||id!==library?.profile.id)return;
+ if(error)toast(error);
+ refreshPlayback(true);
 });
 playbackEvents.addEventListener('player-closed',()=>{refreshPlayback(true);setTimeout(()=>refreshPlayback(true),1000);});
 let lastViewerRefresh=0;

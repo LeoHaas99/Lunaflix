@@ -1,3 +1,6 @@
+#dualTV[hidden], :root[data-moonlight=true] :is(#blackScreen,#closeApp,#fullscreenSwitch,#settings,#libraryTools,.letterboxd-links){display:none!important}
+#dualTV .setting-row{display:flex;align-items:center;justify-content:space-between;gap:1em}
+#dualStatus{display:block;line-height:1.5;margin-top:.5em}
 /* Poster geometry is shared by both layouts. Living-room settings only scale type and controls. */
 :root{--rail:clamp(204px,12.3vw,275px);--gut:clamp(22px,2.8vw,78px);--cols:8;--shelf-page:8;--gap:clamp(12px,1.05vw,25px);--ui:14px;--card-type:15px;--meta:13px;--section-type:clamp(29px,2.15vw,44px);--rail-type:15px}
 :root[data-screen=tv]{--ui:clamp(18px,1.04vw,37px);--card-type:clamp(20px,1.19vw,40px);--meta:clamp(16px,.96vw,32px);--rail-type:clamp(18px,1.05vw,35px);--section-type:clamp(32px,2.1vw,64px)}

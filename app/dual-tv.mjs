@@ -1,0 +1,122 @@
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {createInterface} from 'node:readline';
+
+// The helper owns the two windows and the temporary Sunshine instance. EOF on
+// its parent pipe is also a request to restore normal operation.
+export function dualHost(base,receive,closed){
+ const exe=join(base,'dual','Lunaflix-Dual.exe');
+ if(!existsSync(exe))throw Error('Install the optional Dual TV components with Install.ps1 -DualTV.');
+ const child=spawn(exe,[],{cwd:join(base,'dual'),windowsHide:true,stdio:['pipe','pipe','ignore']});
+ const lines=createInterface({input:child.stdout});
+ let ended=false;
+ const finish=()=>{if(!ended){ended=true;closed();}};
+ child.once('close',finish);
+ child.once('exit',()=>{
+  // A grandchild with an inherited output handle can delay 'close' on Windows.
+  setTimeout(()=>{if(!ended){child.stdout.destroy();finish();}},1000).unref();
+ });
+ child.once('error',finish);
+ child.stdin.on('error',()=>child.stdin.destroy());
+ lines.on('line',line=>{
+  try{receive(JSON.parse(line));}catch{child.stdin.end();}
+ });
+ return message=>{
+  if(!child.stdin.writable)throw Error('Dual TV is shutting down.');
+  if(message)child.stdin.write(JSON.stringify(message)+'\n');
+  else child.stdin.end();
+ };
+}
+
+export class DualTV {
+ constructor({profiles,cache,notify,host,running}){
+  Object.assign(this,{profiles,cache,notify,host,running});
+  this.slots=new Map();
+  this.state='off';
+  this.error='';
+ }
+ status(){
+  return {state:this.state,error:this.error,connected:!!this.connected,rate:this.state==='on'?this.rate:undefined,
+   local:this.slots.has('local'),remote:this.slots.has('remote')};
+ }
+ async enable(){
+  if(this.state!=='off')throw Error('Dual TV is already active or changing modes.');
+  this.state='starting';this.error='';
+  try{
+   if(await this.running())throw Error('Close MPC-BE before starting Dual TV.');
+   const key=this.key=randomUUID();
+   this.send=this.host(m=>{if(this.key===key)this.receive(m);},()=>{
+    if(this.key!==key)return;
+    if(this.state!=='stopping'&&!this.error)this.error='The Dual TV helper exited unexpectedly. Check Sunshine before reconnecting.';
+    this.key=null;this.send=null;this.state='off';this.connected=false;
+    for(const room of [...this.slots.keys()])this.release(room);
+   });
+   this.send({action:'start',key});
+  }catch(error){this.state='off';this.error=error.message;throw error;}
+ }
+ disable(){
+  if(this.state!=='on')throw Error('Wait for Dual TV to finish starting.');
+  if(this.slots.size||this.connected)throw Error('Close both movies and disconnect Moonlight before ending Dual TV.');
+  this.state='stopping';this.send(null);
+ }
+ room(launcher,key){
+  if(this.state!=='on')throw Error('Dual TV is unavailable. Open Settings on the connected LG.');
+  if(launcher==='moonlight'){
+   if(!this.connected||key!==this.key)throw Error('Reconnect to Lunaflix in Moonlight.');
+   return 'remote';
+  }
+  if(key!=null||launcher==='tv')throw Error('Open Lunaflix from Start on the connected LG or reconnect in Moonlight.');
+  return 'local';
+ }
+ uses(profileId,id){
+  return [...this.slots.values()].some(s=>s.profile.id===profileId&&(!id||s.item.id===id));
+ }
+ play(profile,item,{launcher,roomKey,fromStart}){
+  const room=this.room(launcher,roomKey);
+  if(this.slots.has(room))throw Error('Close this TV’s movie before starting another.');
+  if(this.uses(profile.id,item.id))throw Error('Choose another profile to keep separate positions for the same video.');
+  const ticket=randomUUID();
+  const start=fromStart===true?0:this.profiles.startTime(profile,item.id,this.cache());
+  const slot={ticket,item,profile};
+  this.slots.set(room,slot);
+  return new Promise((resolve,reject)=>{
+   Object.assign(slot,{resolve,reject});
+   const timeout=setTimeout(()=>{
+    if(this.slots.get(room)!==slot||slot.started)return;
+    try{this.send({action:'stop',room,ticket});}catch{}
+    this.release(room,'This TV’s player did not start.');
+   },20000);
+   slot.timeout=timeout;
+   try{this.send({action:'play',room,ticket,path:item.path,start:Math.floor(start)});}
+   catch(error){this.release(room,error.message);}
+  });
+ }
+ release(room,error){
+  const slot=this.slots.get(room);if(!slot)return;
+  clearTimeout(slot.timeout);this.slots.delete(room);
+  if(!slot.started)slot.reject(Error(error||'The player closed before the video started.'));
+  else this.notify(room,slot.profile.id,error);
+ }
+ receive(m){
+  if(m.event==='ready'&&this.state==='starting'){this.rate=m.rate;this.state='on';return;}
+  if(m.event==='connection'){this.connected=m.connected===true;return;}
+  if(m.event==='failed'){this.error=m.error;this.state='stopping';return;}
+  const s=this.slots.get(m.room);
+  if(!s||s.ticket!==m.ticket)return;
+  if(m.event==='error'){this.release(m.room,m.error);return;}
+  if(!['progress','closed'].includes(m.event))return;
+  const stopped=m.event==='closed';
+  if(Number.isFinite(m.position)&&Number.isFinite(m.duration)&&m.duration>0&&m.position>=0){
+   const duration=Math.ceil(m.duration);
+   this.profiles.recordBrowserPlayback(s.profile,s.item,Math.min(duration,Math.floor(m.position)),duration,
+    stopped&&m.ended===true,stopped);
+   if(!s.started){
+    clearTimeout(s.timeout);s.started=true;
+    s.resolve({ok:true,playerWindow:{dual:true},playbackRank:s.profile.positions[s.item.id].rank});
+   }
+  }
+  if(stopped)this.release(m.room);
+ }
+}

@@ -14,6 +14,7 @@ param(
   [switch]$DisablePhoneAccess,
   [switch]$AirRemoteStartup,
   [switch]$BackgroundStartup,
+  [switch]$DualTV,
   [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
@@ -83,6 +84,9 @@ function Copy-Changed([string]$From, [string]$To) {
 $runtime = Join-Path $InstallDir 'runtime'
 $public = Join-Path $InstallDir 'public'
 foreach ($dir in @($InstallDir,$public,$runtime,$DataDir)) { [void][IO.Directory]::CreateDirectory($dir) }
+if ($DualTV -or (Test-Path -LiteralPath (Join-Path $InstallDir 'dual\Lunaflix-Dual.exe'))) {
+  & (Join-Path $PSScriptRoot 'scripts\Install-DualTV.ps1') -InstallDir $InstallDir -Compiler $compiler -Fetch:$DualTV
+}
 # Only the application payload is installed. Local databases and configuration never come from the checkout.
 foreach ($f in (Get-ChildItem -LiteralPath $source -File)) {
   if ($f.Extension -in @('.mjs','.ps1','.ico') -or $f.Name -eq 'version.txt') { Copy-Changed $f.FullName (Join-Path $InstallDir $f.Name) }

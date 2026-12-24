@@ -1,3 +1,4 @@
+import {DualTV,dualHost} from './dual-tv.mjs';
 import {PlayerExitMonitor} from './player-exit.mjs';
 import {Profiles} from './profiles.mjs';
 import {favoriteCatalog,updateFavorites} from './public/favorites.js';
@@ -114,8 +115,16 @@ art.syncDirectors=directorReview.syncCatalogue.bind(directorReview);
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
 const playbackClients=new Set();
+const dual=new DualTV({
+ profiles,cache:()=>playback.cache,running:playerRunning,
+ host:(receive,closed)=>dualHost(base,receive,closed),
+ notify:(room,id,error)=>{
+  const event=JSON.stringify({room,id,error});
+  for(const client of playbackClients)client.write('event: dual-closed\ndata: '+event+'\n\n');
+ }
+});
 const exitMonitor=new PlayerExitMonitor(playerRunning,async()=>{await sessions.closed();for(const client of playbackClients)client.write('event: player-closed\ndata: {}\n\n');});
-const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:()=>({...settings,playerOverlay}),isRunning:playerRunning,launch:launchPlayer,onStart:()=>exitMonitor.started()});
+const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:()=>({...settings,playerOverlay,dualActive:dual.state!=='off'}),isRunning:playerRunning,launch:launchPlayer,onStart:()=>exitMonitor.started()});
 if(profiles.data.sessions.length||profiles.data.legacyBaseline)exitMonitor.started();
 setInterval(()=>{if(profiles.data.sessions.length||profiles.data.legacyBaseline){if(!exitMonitor.running)exitMonitor.started();exitMonitor.poll().catch(()=>{});}},2000).unref();
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;
@@ -205,6 +214,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && url.pathname==='/api/playback-events'){
    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(': connected\n\n');playbackClients.add(res);res.on('close',()=>playbackClients.delete(res));return;
   }
+  if(req.method==='GET' && url.pathname==='/api/dual-tv')return json(res,200,dual.status());
   if(req.method==='GET' && url.pathname==='/api/window-startup')return json(res,200,windowStartup());
   if(req.method==='GET' && url.pathname==='/api/phone-access'){
    const phoneServer=phoneService?.current;
@@ -262,6 +272,22 @@ const server=http.createServer(async(req,res)=>{
    const limit=['/api/import/jobs','/api/import/inbox-cleanup','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+   const roomKey=req.headers['x-lunaflix-room'];
+   if(url.pathname==='/api/dual-tv'){
+    if(typeof arg?.enabled!=='boolean')return json(res,400,{error:'Choose whether to start Dual TV.'});
+    if(roomKey||port!==47831||process.env.REELROOM_DATA)
+     return json(res,403,{error:'Start Dual TV from the installed desktop app.'});
+    try{
+     if(arg.enabled)await sessions.serial(async()=>{
+      if(!await sessions.collectIfIdle())throw Error('Finish playback in MPC-BE first.');
+      await dual.enable();
+     });
+     else dual.disable();
+     return json(res,200,dual.status());
+    }catch(error){return json(res,409,{error:error.message});}
+   }
+   if(roomKey&&(dual.state!=='on'||roomKey!==dual.key||['/api/open-external','/api/black-screen'].includes(url.pathname)))
+    return json(res,409,{error:'This action is unavailable in Moonlight.'});
    if(url.pathname==='/api/favorites'){
     try{return json(res,200,{favorites:saveFavorite(viewer(),arg)});}
     catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
@@ -306,6 +332,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/profiles/delete'){
     return await sessions.serial(()=>{
      const previous=profiles.data,existing=viewers(),id=arg?.id;
+     if(dual.uses(id))return json(res,409,{error:'This profile is playing a video on Dual TV.'});
      db.exec('BEGIN IMMEDIATE');
      try{
       profiles.remove(id);
@@ -350,7 +377,9 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,{enabled:arg.enabled});
    }
    if(url.pathname==='/api/progress/confirm-watched'){profiles.acknowledge(viewer(),arg.key,arg.watched,items);return json(res,200,{ok:true});}
-   if(url.pathname==='/api/progress/reset'){const item=items.find(i=>i.id===arg.id);if(!item)return json(res,404,{error:'Movie or episode not found.'});const p=viewer();await sessions.reset(p,item);return json(res,200,{ok:true,playback:profiles.view(p,playback.cache)});}
+   if(url.pathname==='/api/progress/reset'){const item=items.find(i=>i.id===arg.id);if(!item)return json(res,404,{error:'Movie or episode not found.'});const p=viewer();
+    if(dual.uses(p.id,item.id))return json(res,409,{error:'Close this video on Dual TV before resetting its position.'});
+    await sessions.reset(p,item);return json(res,200,{ok:true,playback:profiles.view(p,playback.cache)});}
    if(url.pathname==='/api/movies/director-review'){
     const lookup=arg.lookup===undefined?[]:arg.lookup;
     if(!Array.isArray(lookup)||lookup.length>4||lookup.some(id=>typeof id!=='string'))return json(res,400,{error:'Choose up to four library titles to check.'});
@@ -619,6 +648,10 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/play') {
     const item=items.find(i=>i.id===arg.id);if(!item) return json(res,404,{error:'Movie or episode not found.'});
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
+    if(dual.state!=='off'||roomKey||arg.launcher==='moonlight'){
+     try{return json(res,200,await dual.play(viewer(),item,{...arg,roomKey}));}
+     catch(e){return json(res,409,{error:e.message});}
+    }
     if(!fs.existsSync(settings.player)) return json(res,409,{error:'MPC-BE was not found. Check Settings.'});
     const {playerWindow,playbackRank}=await sessions.start(viewer(),withLibraryTitle(item),{
      fullscreen:arg.fullscreen===true,fromStart:arg.fromStart===true,launcher:arg.launcher,appearance:get('appearance',null),tvText:arg.tvText
@@ -642,6 +675,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/dialogs.css']='dialogs.css';
   assets['/profile-transition.js']='profile-transition.js';
   assets['/settings.js']='settings.js';
+  assets['/dual-tv.js']='dual-tv.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
   assets['/collection-picks.js']='collection-picks.js';

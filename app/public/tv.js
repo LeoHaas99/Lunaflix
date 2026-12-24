@@ -454,12 +454,7 @@ export function connectTV(redraw){
  },true);
  // Some Moonlight setups forward a standard gamepad D-pad. Support both input paths.
  let held='',nextAt=0,frame=0;
- function pad(time){
-  frame=0;if(document.hidden||!document.hasFocus())return;
-  const pads=[...(navigator.getGamepads?.()||[])].filter(p=>p?.mapping==='standard');
-  const mapping=[[12,'ArrowUp'],[13,'ArrowDown'],[14,'ArrowLeft'],[15,'ArrowRight'],[0,'Enter'],[1,'Escape'],[3,'Home']];
-  const key=mapping.find(([n])=>pads.some(p=>p.buttons[n]?.pressed))?.[1]||'';
-  if(key&&(key!==held||key.startsWith('Arrow')&&time>=nextAt)&&time-lastKey>110){
+ function navigate(key){
    root.dataset.remote='on';
    if(key==='Home'){if(!nativeSelect)toTop();}
    else if(!$('#cardMenu')?.hidden&&key!=='Enter'){document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));}
@@ -474,6 +469,21 @@ export function connectTV(redraw){
    else if(key.startsWith('Arrow'))arrows(key);
    else if(key==='Enter'){const el=document.activeElement;if(el.matches('select'))nativeSelect=el;else if(el.matches('input,textarea')&&el.type!=='checkbox'){editor=el;el.focus();}else if(el===document.body){focus(mainFirst());}else el.click();}
    else {const dlg=topDialog();if(dlg){if(dlg.dispatchEvent(new Event('cancel',{cancelable:true})))dlg.close();}else back();}
+ }
+ if(url.searchParams.get('launcher')==='moonlight'){
+  window.addEventListener('lunaflix-direction',e=>{
+   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Home'].includes(e.detail))navigate(e.detail);
+  });
+  root.dataset.remote='on';
+  return;
+ }
+ function pad(time){
+  frame=0;if(document.hidden||!document.hasFocus())return;
+  const pads=[...(navigator.getGamepads?.()||[])].filter(p=>p?.mapping==='standard');
+  const mapping=[[12,'ArrowUp'],[13,'ArrowDown'],[14,'ArrowLeft'],[15,'ArrowRight'],[0,'Enter'],[1,'Escape'],[3,'Home']];
+  const key=mapping.find(([n])=>pads.some(p=>p.buttons[n]?.pressed))?.[1]||'';
+  if(key&&(key!==held||key.startsWith('Arrow')&&time>=nextAt)&&time-lastKey>110){
+   navigate(key);
    nextAt=time+(key===held?125:370);
   }
   held=key;if(pads.length)frame=requestAnimationFrame(pad);

@@ -66,7 +66,7 @@ test('Windows monitor recovers crashes, prevents duplicate starts and respects s
  assert.notEqual(await session(),oldToken);
  const source=await readFile(new URL('../app/public/app.js',import.meta.url),'utf8');
  const post=vm.runInNewContext(source.slice(source.indexOf('async function post('),source.indexOf('function watched('))+';post',{
-  token:oldToken,viewerHeaders:()=>({}),
+  token:oldToken,roomKey:'',viewerHeaders:()=>({}),
   fetch:(url,opts)=>fetch(base+url,{...opts,headers:{...opts.headers,Origin:base}})
  });
  await post('scan');

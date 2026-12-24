@@ -1,0 +1,41 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+internal static class DualChecks {
+    static void Check(bool value){if(!value)throw new Exception("Dual TV routing check failed.");}
+    static bool Rejects(Action action){
+        try{action();return false;}catch(Exception){return true;}
+    }
+    static void Main(){
+        var json=new JavaScriptSerializer();
+        var numbers=json.Deserialize<int[]>(DualSunshine.Bindings());
+        var bindings=new Dictionary<int,int>();
+        for(int i=0;i<numbers.Length;i+=2)bindings.Add(numbers[i],numbers[i+1]);
+        Check(bindings.Count==254&&bindings.Values.All(v=>v>=124&&v<=135));
+        Check(bindings[37]==124&&bindings[38]==125&&bindings[39]==126&&bindings[40]==127);
+        Check(bindings[13]==128&&bindings[179]==128&&bindings[27]==129&&bindings[8]==129);
+        Check(bindings[173]==135&&bindings[174]==135&&bindings[175]==135);
+
+        const string lg=@"\\.\DISPLAY1",virtualScreen=@"\\.\DISPLAY11";
+        string id=Guid.NewGuid().ToString("B");
+        var displays=new[]{
+            new {display_name=lg,device_id=Guid.NewGuid().ToString("B"),info=new {primary=true,hdr_state="Enabled",resolution=new {width=3840,height=2160}}},
+            new {display_name=virtualScreen,device_id=id,info=new {primary=false,hdr_state="Enabled",resolution=new {width=3840,height=2160}}}
+        };
+        string data=json.Serialize(displays);
+        string log="Info: Currently available display devices:\r\n"+data.Substring(0,data.Length-1)+"\r\n]\r\n";
+        var sunshine=new DualSunshine();
+        Check(sunshine.DisplayId(log,virtualScreen)==id);
+        Check(sunshine.DisplayId(log.Substring(0,log.Length-4),virtualScreen)==null);
+        Check(Rejects(()=>sunshine.DisplayId(log,lg)));
+        Check(Rejects(()=>sunshine.DisplayId(log,@"\\.\DISPLAY2")));
+        Check(Rejects(()=>sunshine.DisplayId(log.Replace("3840","1920"),virtualScreen)));
+        Check(Rejects(()=>sunshine.DisplayId(log.Replace("Enabled","Disabled"),virtualScreen)));
+        Check(DualScreens.IsOurs(@"ROOT\MTTVDD")&&!DualScreens.IsOurs(@"PCI\DISPLAY"));
+        Check(DualPlayer.Output("{0.0.0.00000000}."+id)=="wasapi/"+id);
+        Check(Rejects(()=>DualPlayer.Output("default")));
+        Check(Rejects(()=>DualPlayer.Output(null)));
+    }
+}
