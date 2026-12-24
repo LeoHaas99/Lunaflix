@@ -16,6 +16,7 @@ import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {filmDestination,importNames} from './film-destination.js';
 import {continueFor,continueList} from './continue.js';
+import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
@@ -797,7 +798,7 @@ function detail(id,wholeShow=false,previous=null){
  }
  const selection=detailSeason,files=selection?g.files.filter(f=>(f.season??'other')===selection.season):g.files;
  if(!files.length&&selection){detail(id,true);return;}
- current=id;const ordered=files.toSorted((a,b)=>(a.season??Infinity)-(b.season??Infinity)||(a.episode??Infinity)-(b.episode??Infinity)||a.path.localeCompare(b.path));
+ current=id;const ordered=g.kind==='movie'?movieVersions(files):files.toSorted((a,b)=>(a.season??Infinity)-(b.season??Infinity)||(a.episode??Infinity)-(b.episode??Infinity)||a.path.localeCompare(b.path));
  const seasonQueue=selection?seasonPlayback(g,files,library.playback?.positions):null;
  const firstFile=ordered[0],p=selection?seasonQueue.here:progressFor(g),openOptions=previous?.options||same&&content.querySelector('.title-options')?.open;
  content.dataset.group=id;content.dataset.viewer=library.profile.id;

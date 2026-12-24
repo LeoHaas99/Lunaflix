@@ -44,6 +44,7 @@ const assets = {
  '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
  '/phone-episodes.js':['phone-episodes.js','text/javascript; charset=utf-8'],
  '/phone-movies.js':['phone-movies.js','text/javascript; charset=utf-8'],
+ '/movie-versions.js':['movie-versions.js','text/javascript; charset=utf-8'],
  '/phone-row.js':['phone-row.js','text/javascript; charset=utf-8'],
  '/phone-player.js':['phone-player.js','text/javascript; charset=utf-8'],
  '/phone-player.css':['phone-player.css','text/css; charset=utf-8'],
@@ -304,8 +305,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(req.method==='GET'&&route==='/api/catalogue'){
     const art=artwork(),files=catalogue();
     const browse=phoneBrowse(files,art,movieDirectors(),directorLinks(),collections());
-    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,addedAt,size,path:file})=>({
-     id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,poster:art[groupId]?.poster,
+    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,formatLabel,duration,addedAt,size,path:file})=>({
+     id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,formatLabel,poster:art[groupId]?.poster,
      backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,sourceBytes:size,
      seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),

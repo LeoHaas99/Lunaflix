@@ -173,7 +173,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const movieBackdrop='/artwork/movie-12-backdrop.jpg',movie='/api/movie/'+file.id;
  const director={name:'Director',key:'person:1',shelf:'Private label'};
  const server=createPhoneServer({host:'127.0.0.1',password,data,items:()=>[file],profiles,pictures,viewers,
-  catalogue:()=>Array(40).fill({...file,duration:9123}),
+  catalogue:()=>Array(40).fill({...file,duration:9123,edition:'My cut',formatLabel:'4K · HDR10'}),
   artwork:()=>({film:{backdrop:movieBackdrop,overview:'A story.',releaseDate:'1999-01-01'}}),
   movieDirectors:()=>({film:[director],second:[director],third:[{...director,key:'person:2'}]}),
   publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
@@ -189,7 +189,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  assert.equal(manifest.display,'standalone');
  assert.equal(manifest.start_url,'/');
  for(const icon of manifest.icons)assert.equal((await fetch(base+icon.src)).headers.get('content-type'),'image/png');
- for(const script of ['/phone-worker.js','/phone-subtitles.js','/updates.js'])assert.match((await fetch(base+script)).headers.get('content-type'),/javascript/);
+ for(const script of ['/phone-worker.js','/phone-subtitles.js','/updates.js','/movie-versions.js'])assert.match((await fetch(base+script)).headers.get('content-type'),/javascript/);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});
@@ -198,6 +198,8 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const catalog=await catalogue.json();
  assert.deepEqual(catalog.profiles,viewers());
  assert.equal(catalog.items[0].duration,9123);
+ assert.equal(catalog.items[0].formatLabel,'4K · HDR10');
+ assert.equal(catalog.items[0].edition,'My cut');
  assert.equal(catalog.items[0].backdrop,movieBackdrop);
  assert.equal(catalog.items[0].overview,undefined);
  assert.deepEqual(await (await get(movie)).json(),{overview:'A story.',year:'1999',duration:9123,

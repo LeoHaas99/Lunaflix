@@ -12,17 +12,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { filmSearchURL } from '../app/public/director-filmography.js';
 import { importNames } from '../app/public/film-destination.js';
 
-// Windows may keep a test video open briefly while the last scan probes its format.
-async function removeFixtureVideo(file) {
-  for (let retry=0;;retry++) {
-    try { await fs.unlink(file); return; }
-    catch (error) {
-      if (error.code!=='EBUSY'||retry>=20) throw error;
-      await sleep(50);
-    }
-  }
-}
-
 test('clean startup serves the UI and keeps the catalogue local', async t => {
   const temp = await fs.realpath(os.tmpdir());
   const dir = await fs.mkdtemp(path.join(temp, 'lunaflix-server-'));
@@ -46,6 +35,12 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     const source=path.dirname(fileURLToPath(new URL('../app/server.mjs',import.meta.url)));
     async function start(app=source){
       const env={...process.env,REELROOM_PORT:String(port),REELROOM_DATA:at('data'),REELROOM_DOWNLOADS:at('downloads'),REELROOM_DOWNLOAD_QUIET_MS:'0',APPDATA:dir,LOCALAPPDATA:dir};
+      // These fixtures contain text. Exercise the filename fallback without a system
+      // ffprobe locking them during a move or replacement on Windows.
+      if(process.platform==='win32'){
+        const system=path.join(process.env.SystemRoot,'System32');
+        env.PATH=[system,path.join(system,'WindowsPowerShell','v1.0')].join(path.delimiter);
+      }
       child=spawn(process.execPath,[path.join(app,'server.mjs')],{windowsHide:true,stdio:'ignore',env});
       done=once(child,'exit');let ready=false;
       for(let i=0;i<120&&!ready;i++){ready=await fetch(base+'/api/version').then(r=>r.ok,()=>false);if(!ready)await sleep(50);}
@@ -53,6 +48,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     }
     await start();
     for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/settings.js','/dialogs.css','/profile-transition.js','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/episodes.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    assert.match((await fetch(base+'/movie-versions.js')).headers.get('content-type'),/javascript/);
     const pointers=await fetch(base+'/pointers.svg');
     assert.equal(pointers.status,200);assert.equal(pointers.headers.get('content-type'),'image/svg+xml');
     const portrait=await fetch(base+'/jaydy-avatar.png');
@@ -144,9 +140,9 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal((await post('movies/edition-labels',{labels:[{id:second.id,label:''}]})).status,200);
       assert.equal((await snapshot()).items.find(f=>f.id===second.id).edition,'Extended 1080p');
       await post('collections/delete',{id:shelf.id});
-      await removeFixtureVideo(plain);
-      await removeFixtureVideo(extended);
-      await removeFixtureVideo(added);
+      await fs.unlink(plain);
+      await fs.unlink(extended);
+      await fs.unlink(added);
       const baseMovie=at('movies/(2001) Fixture.mp4');
       await fs.writeFile(baseMovie,'original');
       await post('scan');
@@ -161,10 +157,12 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       for(const label of ['My preferred version','']){
         await post('movies/edition-labels',{labels:[{id:imported.id,label}]});
         await post('scan');
-        assert.equal((await snapshot()).items.find(f=>f.id===imported.id).edition,label||imported.edition);
+        const version=(await snapshot()).items.find(f=>f.id===imported.id);
+        assert.equal(version.edition,label||imported.edition);
+        assert.equal(version.formatLabel,'1080p · WEB-DL · DD+ 5.1');
       }
-      await removeFixtureVideo(imported.path);
-      await removeFixtureVideo(baseMovie);
+      await fs.unlink(imported.path);
+      await fs.unlink(baseMovie);
       await post('scan');
     });
     await t.test('second versions follow the selected movie across edited filenames, moves, restarts and rescans',async()=>{
@@ -225,7 +223,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal((await read()).find(f=>f.path===upgraded).groupId,selected.groupId);
       assert.equal(await fs.readFile(upgraded,'utf8'),'upgraded version');
       for(const file of [similar,remake,upgraded,at('movies/Together/'+path.basename(original))])
-        await removeFixtureVideo(file);
+        await fs.unlink(file);
       await post('scan');
     });
     await t.test('episode details and frames require a session and an indexed episode',async()=>{
@@ -400,7 +398,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       await api('favorites','main',{...title,starred:false});
       assert.equal((await api('favorites','main',director)).status,200);
       assert.deepEqual(await read('main'),[{type:'director',id:director.id,name:'Favorites director'}]);assert.deepEqual(await read(friend),[]);
-      await removeFixtureVideo(film);await api('scan','main',{});
+      await fs.unlink(film);await api('scan','main',{});
       assert.equal((await api('favorites',friend,director)).status,404);
       await api('favorites','main',{...director,starred:false});assert.deepEqual(await read('main'),[]);
     });

@@ -1,4 +1,5 @@
 import {continueFor,continueList} from './continue.js';
+import {movieVersions} from './movie-versions.js';
 import {searchKey as fold} from './search.js';
 import {sortCatalogue,sortCollections,sortDirectors,yearLabel} from './release-dates.js';
 
@@ -46,10 +47,14 @@ export function savedEntry(target,history){
 }
 
 export function playbackTarget(group,history,conversion){
- const entry=continueFor(group,history.positions);
  const available=f=>f.playable||conversion;
- if(entry&&available(entry.file))return entry;
  const files=group.files.filter(available);
+ if(group.kind==='movie'){
+  if(!files.length)return null;
+  return continueFor({kind:'movie',files},history.positions)||{file:movieVersions(files)[0]};
+ }
+ const entry=continueFor(group,history.positions);
+ if(entry&&available(entry.file))return entry;
  const regular=files.filter(f=>f.season>0);
  const choices=regular.length?regular:files;
  const file=choices.find(f=>!(history.states?.[f.id]?.watched??history.states?.[group.id]?.watched)&&!history.positions?.[f.id]?.completed)||choices[0];

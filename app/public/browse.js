@@ -1,5 +1,6 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
 import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,previewStart,formatBadges} from './cinema.js';
+import {continueFor} from './continue.js';
 import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
@@ -310,7 +311,7 @@ function expand(){
  panel.style.setProperty('--preview-from',`translate(${start.x}px,${start.y}px) scale(${start.scale})`);
  panel.setAttribute('aria-hidden','true');
  panel.innerHTML=`<span class="preview-copy"><span class="preview-meta"><span class="preview-info"></span></span><span class="preview-story"></span></span>`;
- if(!group.missing&&group.kind==='movie')for(const label of formatBadges(group)){
+ if(!group.missing&&group.kind==='movie')for(const label of formatBadges(group,continueFor(group,catalogue.playback?.positions))){
   const badge=document.createElement('span');
   badge.className='format-badge';badge.textContent=label;
   panel.querySelector('.preview-meta').append(badge);

@@ -1,5 +1,5 @@
 import {glyph} from './avatar-presets.js';
-import {continueFor} from './continue.js';
+import {playbackTarget} from './phone-library.js';
 import {rowNavigation} from './phone-row.js';
 
 const $=id=>document.getElementById(id);
@@ -28,8 +28,7 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
  function update(latest){
   if(info.hidden)return;
   history=latest;
-  const resume=continueFor({kind:'movie',files},history.positions)?.file;
-  const target=selected||[resume,...files].find(f=>f&&(f.playable||conversion))||files[0];
+  const target=selected||playbackTarget({kind:'movie',files},history,conversion)?.file||files[0];
   if(file!==target){
    if(file?.groupId!==target.groupId||details.has(target))describe(details.get(target));
    file=target;
@@ -73,7 +72,7 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   row.replaceChildren(...related.map(group=>{
    const card=makeCard(group[0],group[0].year);
    card.onclick=()=>{
-    stack.push({files,choice:file,offset:row.scrollLeft,top:$('detail').querySelector('.detail-head').scrollTop});
+    stack.push({files,choice:selected,offset:row.scrollLeft,top:$('detail').querySelector('.detail-head').scrollTop});
     show(group);
    };
    return card;
@@ -121,8 +120,9 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   selected=files[edition.selectedIndex];
   update(history);
  };
- primary.onclick=()=>{selected=file;void play(file);};
- $('restart-movie').onclick=()=>{selected=file;void play(file,{position:0});};
+ // Only a manual selection should pin a version after a resume point is cleared.
+ primary.onclick=()=>{void play(file);};
+ $('restart-movie').onclick=()=>{void play(file,{position:0});};
  previous.append(glyph('arrow'));
  previous.onclick=()=>{
   const {files,choice,offset,top}=stack.pop();

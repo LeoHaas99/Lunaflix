@@ -3,6 +3,7 @@ import {seasonName} from './collection-seasons.js';
 import {missingTitle} from './director-filmography.js';
 import {searchKey} from './search.js';
 import {addMovieLogo} from './home-categories.js';
+import {movieVersions} from './movie-versions.js';
 
 const $ = selector => document.querySelector(selector);
 export const cinematic = () => document.documentElement.dataset.look === 'cinema';
@@ -34,8 +35,14 @@ function previewDirectors(names) {
   return names?.length > 2 ? names.length + ' directors' : names?.join(', ');
 }
 
+function playbackVersion(group, progress) {
+  if (progress) return progress.file;
+  if (group.kind === 'movie') return movieVersions(group.files)[0];
+  if (group.files.length === 1) return group.files[0];
+}
+
 export function featureMetadata(group, art, progress) {
-  const show = group.kind === 'series', file = progress?.file || group.files[0];
+  const show = group.kind === 'series', file = playbackVersion(group, progress) || group.files[0];
   const seconds = progress?.duration || file.duration;
   const episode = show && progress ? episodeLabel(file) : '';
   const count = show && !episode ? group.files.length + (group.files.length === 1 ? ' episode' : ' episodes') : '';
@@ -43,10 +50,10 @@ export function featureMetadata(group, art, progress) {
     show ? file.episodeTitle : previewDirectors(group.directors)].filter(Boolean).join('  ·  ');
 }
 
-// The format label is per file. Don't promise a format before a version has been chosen.
+// Badges describe the version the Play or Resume button will open.
 export function formatBadges(group, progress) {
-  const file = progress?.file || (group.files.length === 1 && group.files[0]);
-  const edition = file?.edition || '';
+  const file = playbackVersion(group, progress);
+  const edition = file?.formatLabel ?? file?.edition ?? '';
   const resolution = edition.match(/\b(?:8K|4K|2160p|1080p|720p|576p|480p)\b/i);
   const range = edition.match(/\b(?:Dolby Vision|HDR10\+?|HDR|HLG)(?!\w)/i);
   return [resolution?.[0],range?.[0]].filter(Boolean);
@@ -276,25 +283,17 @@ export function decorateFeature(group, library, progress, detail) {
   heart.hidden = info.hidden = !group;
   if (!group) return;
   const play = $('#featureOpen');
-  const file = progress?.file || (group.kind === 'series' ? group.files.toSorted((a,b) =>
-    (a.season ?? Infinity) - (b.season ?? Infinity) || (a.episode ?? Infinity) - (b.episode ?? Infinity))[0] : group.files[0]);
+  const file = playbackVersion(group, progress) || group.files.toSorted((a,b) =>
+    (a.season ?? Infinity) - (b.season ?? Infinity) || (a.episode ?? Infinity) - (b.episode ?? Infinity))[0];
   const available = library.online?.[group.kind];
-  // An unstarted film with several versions needs a choice before playback.
-  const choose = !progress && group.kind === 'movie' && group.files.length > 1;
-  if (available && !choose) {
+  if (available) {
     play.onclick = null;
     play.classList.add('play');
     play.dataset.id = file.id;
     play.querySelector('span').textContent = progress?.nextUp ? 'Play next' : progress ? 'Resume' : 'Play';
     info.onclick = () => detail(group.id);
   } else {
-    play.querySelector('span').textContent = choose && available ? 'Choose version' : 'More info';
-    if (choose && available) play.onclick = () => {
-      detail(group.id);
-      const options = $('#detailContent .title-options');
-      options.open = true;
-      options.querySelector('.versions .play').focus();
-    };
+    play.querySelector('span').textContent = 'More info';
     info.hidden = true;
   }
   showHeart(heart, library, group.id);
@@ -490,7 +489,7 @@ export function decorateDetails(content, group, library, progress, watched) {
   const play = actions.querySelector('.primary');
   play.innerHTML = icon('play') + (progress ? progress.nextUp ? 'Play next' : 'Resume' : group.kind === 'series' ? 'Play first episode' : 'Play');
   const meta = content.querySelector('.detail-copy .muted');
-  const version = progress?.file || (group.files.length === 1 && group.files[0]);
+  const version = playbackVersion(group, progress);
   if (version?.duration) meta.append(' · ' + timeLabel(version.duration));
   addBadges(meta, group, progress);
   const seen = actions.querySelector('#toggleWatched');

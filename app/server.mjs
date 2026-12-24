@@ -33,7 +33,7 @@ import {fileURLToPath} from 'node:url';
 import {launchPlayer} from './player.mjs';
 import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {MovieFormats,automaticEdition} from './movie-formats.mjs';
+import {MovieFormats,automaticEdition,movieLabel} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
 import {scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
 import {Artwork} from './tmdb.mjs';
@@ -64,8 +64,11 @@ function itemsWithEditionLabels() {
   return items.map(file => {
     if(file.kind!=='movie')return file;
     const saved=labels[file.id],duration=playback.durationFor(file);
-    const edition=saved?.size===file.size?saved.label:automaticEdition(file.edition,formats.current(file)?.label);
-    return {...file,edition,...(duration?{duration}:{})};
+    const detected=formats.current(file)?.label;
+    const edition=saved?.size===file.size?saved.label:automaticEdition(file.edition,detected);
+    // Until the probe finishes, use the same filename hints as the background scan.
+    const formatLabel=detected??movieLabel({},[path.basename(file.path)]);
+    return {...file,edition,formatLabel,...(duration?{duration}:{})};
   });
 }
 const playback=new PlaybackProgress(get,put);
@@ -628,6 +631,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/series-detail-seasons.js']='series-detail-seasons.js';
   assets['/episodes.js']='episodes.js';
   assets['/film-destination.js']='film-destination.js';
+  assets['/movie-versions.js']='movie-versions.js';
   assets['/release-dates.js']='release-dates.js';
   assets['/browse-defaults.js']='browse-defaults.js';
   if(req.method==='GET' && Object.hasOwn(assets,url.pathname)) {
