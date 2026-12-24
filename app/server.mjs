@@ -21,7 +21,7 @@ import {homeCategories} from './home-categories.mjs';
 import {titleLogos} from './title-logos.mjs';
 import {Downloads} from './downloads.mjs';
 import {Inbox} from './inbox.mjs';
-import {ImportJobs,planImport,copyImportFile} from './import-jobs.mjs';
+import {ImportJobs,planImport,copyImportFile,suggestMovieVersion} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
 const downloads=new Downloads(process.env.REELROOM_DATA?process.env.REELROOM_DOWNLOADS:null);
 import {PlaybackProgress} from './progress.mjs';
@@ -35,7 +35,7 @@ import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
-import {scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart} from './library.mjs';
+import {scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
 import {Artwork} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
@@ -51,6 +51,10 @@ let settings=get('settings',{movies:'E:\\Filme',series:'E:\\Serien',player:'C:\\
 let playerOverlay=get('playerOverlay',true);
 let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
 let catalogueChanged=fs.existsSync(settings.movies)&&await backfillMovieDates(items);
+if(applyMovieVersionLinks(items,get('movieVersionLinks',{}))){
+ assignMovieDates(items);
+ catalogueChanged=true;
+}
 for(const item of items)if(assignSeriesPart(item))catalogueChanged=true;
 if(catalogueChanged)put('items',items);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
@@ -133,7 +137,10 @@ async function scanOnce() {
    if(result.errors.length) errors.push(...result.errors);
    else {
     const scanned=result.items.filter(i=>!skip(i.path));
-    if(kind==='movie')assignMovieDates(scanned,items);
+    if(kind==='movie'){
+     applyMovieVersionLinks(scanned,get('movieVersionLinks',{}));
+     assignMovieDates(scanned,items);
+    }
     items=[...items.filter(i=>i.kind!==kind||skip(i.path)),...scanned];
    }
   }
@@ -145,6 +152,17 @@ async function scanOnce() {
    else art.start();
   }
 }
+function saveImportedVersion(file){
+ // Use the path under the configured library root, as the scanner does.
+ const links=get('movieVersionLinks',{}),next=mediaId(file.target),old=file.replacedId;
+ const previous=old&&links[old];
+ if(!file.versionLink&&!previous&&!links[next])return;
+ if(old)delete links[old];
+ if(file.versionLink)links[next]=file.versionLink;
+ else if(previous&&previous.size===file.replaceSnapshot.size)links[next]={...previous,size:file.source.st.size};
+ else delete links[next];
+ put('movieVersionLinks',links);
+}
 async function transferFile(file, onProgress) {
  const keys=[file.target,file.replace].filter(Boolean).map(p=>p.toLowerCase());
  keys.forEach(key=>writingFiles.add(key));
@@ -153,8 +171,10 @@ async function transferFile(file, onProgress) {
   const alreadyCopied=previous?.action===file.action && previous.target.toLowerCase()===file.target.toLowerCase() && fs.existsSync(previous.target);
   const result=alreadyCopied?previous:await copyImportFile(file,onProgress);
   downloads.completed.set(file.sourceId,result);
+  const movie=file.kind==='movie'&&isVideo(result.target);
+  if(movie&&(!alreadyCopied||file.versionLink))saveImportedVersion(file);
   if(!alreadyCopied)inbox.imported(file.sourceId);
-  if(!alreadyCopied&&file.kind==='movie'&&isVideo(result.target))await formats.inspect(result.target,file.source.path).catch(console.error);
+  if(!alreadyCopied&&movie)await formats.inspect(result.target,file.source.path).catch(console.error);
   if(file.directorLinks){
    try{directorReview.saveImport(file.directorLinks.groupId,file.directorLinks.record);}
    catch(e){result.warning=[result.warning,'Film imported. Director links were not saved. '+e.message].filter(Boolean).join(' ');}
@@ -370,7 +390,7 @@ const server=http.createServer(async(req,res)=>{
     try{
      const record=arg.directors===undefined?null:await directorReview.prepare(arg.id,arg.directors,items);
      const result=await moveMovies(settings.movies,files,arg.folder),aliases=get('movedPaths',{});
-     const labels = get('movieEditionLabels', {});
+     const labels = get('movieEditionLabels', {}),versionLinks=get('movieVersionLinks',{});
      for (const f of result.files) {
        const old = mediaId(f.from), next = mediaId(f.to);
        if (old === next) continue;
@@ -380,10 +400,14 @@ const server=http.createServer(async(req,res)=>{
        if (labels[old]) labels[next] = labels[old];
        else delete labels[next];
        delete labels[old];
+       if(versionLinks[old])versionLinks[next]=versionLinks[old];
+       else delete versionLinks[next];
+       delete versionLinks[old];
        for (const key of Object.keys(aliases)) if (aliases[key] === f.from) aliases[key] = f.to;
        aliases[f.from] = f.to;
      }
      put('movieEditionLabels', labels);
+     put('movieVersionLinks',versionLinks);
      put('mediaDurations',playback.cache);put('movedPaths',aliases);playback.aliases=aliases;playback.last=0;
      let warning='';
      if(record){try{directorReview.save(arg.id,record);}catch(e){warning='Movie moved. Director listings were not saved. '+e.message;}}
@@ -519,7 +543,9 @@ const server=http.createServer(async(req,res)=>{
     if(!['movie','series'].includes(arg.kind)||typeof arg.name!=='string'||arg.name.length>255)throw Error('Invalid file selection.');
     const source=downloads.entries.get(arg.sourceId);
     if(arg.sourceId&&(!source||path.basename(source.path)!==arg.name))throw Error('Scan Downloads again before reviewing this file.');
-    const suggestion=await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors,source?path.relative(source.root,source.path):undefined);
+    const suggestion=arg.kind==='movie'&&arg.action==='second'
+     ?await suggestMovieVersion(source,items,arg.replaceId,settings.movies,directorReview)
+     :await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors,source?path.relative(source.root,source.path):undefined);
     if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
     return json(res,200,suggestion);
    }

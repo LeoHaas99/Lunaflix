@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import {setImmediate as tick} from 'node:timers/promises';
 import {ImportJobs, planImport, copyImportFile} from '../app/import-jobs.mjs';
+import {parseFile} from '../app/library.mjs';
 
 function entry(name) {
   const target=path.resolve('fixture-hdd',name), source=path.resolve('fixture-downloads',name);
@@ -100,18 +101,20 @@ test('one batch copies films and paired subtitles to separate destinations, keep
   const root=path.join(dir,'Library'),src=path.join(dir,'Downloads'),fixed=path.join(root,'Existing');
   await fs.mkdir(fixed,{recursive:true});await fs.mkdir(src);
   const name='(2024) Example.mkv',subName='(2024) Example.en.srt';
-  const existing={id:'old',kind:'movie',path:path.join(fixed,name)};await fs.writeFile(existing.path,'original');
+  const existing=parseFile(path.join(fixed,name),root,'movie',8);await fs.writeFile(existing.path,'original');
   const entries=new Map();
   for(const id of ['one.mkv','two.mkv','three.mkv','a.srt','b.srt','c.srt']){
     const file=path.join(src,id);await fs.writeFile(file,'fixture '+id);
-    entries.set(id,{root:src,path:file,st:await fs.stat(file),duplicates:id==='three.mkv'?[existing]:[]});
+    entries.set(id,{root:src,path:file,st:await fs.stat(file),duplicates:['two.mkv','three.mkv'].includes(id)?[existing]:[]});
   }
   const files=[
     ...['one','two','three'].map((id,i)=>({sourceId:['a.srt','b.srt','c.srt'][i],videoSourceId:id+'.mkv',name:subName,folder:'Ignored'})),
-    {sourceId:'one.mkv',name,folder:'Director A'},{sourceId:'two.mkv',name,folder:'Director B',action:'second'},
-    {sourceId:'three.mkv',name,action:'replace',replaceId:'old',folder:'Ignored'}
+    {sourceId:'one.mkv',name,folder:'Director A'},{sourceId:'two.mkv',name,folder:'Director B',action:'second',replaceId:existing.id},
+    {sourceId:'three.mkv',name,action:'replace',replaceId:existing.id,folder:'Ignored'}
   ];
   const plan=planImport({kind:'movie',files},root,{entries,completed:new Map()},[existing]);
+  assert.equal(plan[1].versionLink.groupId,existing.groupId);
+  assert.equal(plan[1].replace,null);
   const jobs=new ImportJobs(copyImportFile,async()=>{});assert.equal(jobs.add('multi',plan).destination,'3 folders');
   while(jobs.busy)await tick();assert.equal(jobs.list()[0].status,'completed',jobs.list()[0].error);
   for(const [folder,vid,sub] of [['Director A','one','a'],['Director B','two','b'],['Existing','three','c']]){

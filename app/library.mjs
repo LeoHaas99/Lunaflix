@@ -41,6 +41,26 @@ export function parseFile(file, root, kind, size) {
 }
 const fileDate=st=>st.birthtimeMs>0?st.birthtimeMs:st.mtimeMs;
 
+// Capture the selected title directly, even when the selected file is itself a version.
+// The file keeps its own playback ID, edition, path and format.
+export function movieVersionLink({groupId,title,year},size){
+ return {groupId,title,year,size};
+}
+
+export function applyMovieVersionLinks(files,links){
+ let changed=false;
+ for(const file of files){
+  const link=links[file.id];
+  if(file.kind!=='movie'||!link||link.size!==file.size)continue;
+  if(file.groupId===link.groupId&&file.title===link.title&&file.year===link.year)continue;
+  file.groupId=link.groupId;
+  file.title=link.title;
+  file.year=link.year;
+  changed=true;
+ }
+ return changed;
+}
+
 // Editions and folder moves share the title's original addition date.
 export function assignMovieDates(files,previous=[],now=Date.now()){
  const known=new Map();

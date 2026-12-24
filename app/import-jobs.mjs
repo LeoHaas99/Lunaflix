@@ -1,14 +1,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {destination, validateDestination} from './importer.mjs';
+import {destination, guess, validateDestination} from './importer.mjs';
 import {verifiedTransfer} from './downloads.mjs';
-import {parseFile} from './library.mjs';
+import {movieVersionLink, parseFile} from './library.mjs';
 import {importDirectorRecord} from './director-review.mjs';
 import {isSubtitle, isVideo} from './public/subtitles.js';
 
 const pathKey = value => path.resolve(value).toLowerCase();
 const active = job => job.status === 'queued' || job.status === 'running';
 const relativeFolder = (root, file) => path.relative(root, path.dirname(file)).split(path.sep).join('/');
+
+function selectedMovie(source, items, id) {
+  const candidate = source?.duplicates?.find(d => d.id === id);
+  const movie = items.find(f => f.kind === 'movie' && f.id === id);
+  if (!candidate || !movie || !movie.groupId || candidate.groupId !== movie.groupId || candidate.size !== movie.size)
+    throw Error('Choose the existing movie for this version again in Downloads.');
+  const current = fs.lstatSync(movie.path, {throwIfNoEntry: false});
+  if (!current?.isFile() || current.size !== movie.size)
+    throw Error('The selected movie changed. Rescan the library and review this version again.');
+  return movie;
+}
+
+export async function suggestMovieVersion(source, items, id, root, review) {
+  const movie = selectedMovie(source, items, id);
+  const {extension, year: sourceYear} = guess(path.basename(source.path), 'movie');
+  const year = movie.year || sourceYear;
+  const credits = await review.choices(movie.groupId, items).catch(() => null);
+  return {
+    title: movie.title, year, name: (year ? '(' + year + ') ' : '') + movie.title + extension,
+    folder: relativeFolder(root, movie.path), tmdbId: credits?.tmdbId, directors: credits?.directors || [],
+    note: 'Adds a version to ' + path.basename(movie.path) + '. The existing file stays in place.'
+  };
+}
 
 export function planImport({kind, folder, files}, root, downloads, items, allowEarlierVideo = false) {
   if (!root || !['movie', 'series'].includes(kind)) throw Error('Choose Film or Series.');
@@ -20,7 +43,7 @@ export function planImport({kind, folder, files}, root, downloads, items, allowE
     return {file, source, subtitle: isSubtitle(source.path)};
   }).sort((a, b) => Number(a.subtitle) - Number(b.subtitle));
   return entries.map(({file, source, subtitle}) => {
-    let name = file.name, targetFolder = folder, mediaName = null, replace = null, replacedId = null;
+    let name = file.name, targetFolder = folder, mediaName = null, replace = null, replacedId = null, versionLink = null;
     const action = file.action || 'add';
     if (typeof name !== 'string' || path.extname(name).toLowerCase() !== path.extname(source.path).toLowerCase())
       throw Error('Keep each file’s original extension.');
@@ -42,9 +65,10 @@ export function planImport({kind, folder, files}, root, downloads, items, allowE
       replacedId = existing.id;
     } else if (!['add', 'second'].includes(action)) {
       throw Error('Choose Add, Replace or Second version.');
-    } else if (kind === 'movie' && Object.hasOwn(file, 'folder')) {
+    } else if (kind === 'movie') {
+      if (action === 'second') versionLink = movieVersionLink(selectedMovie(source, items, file.replaceId), source.st.size);
       // An explicit empty string selects Unsorted, even when a legacy batch folder was supplied.
-      targetFolder = file.folder;
+      if (Object.hasOwn(file, 'folder')) targetFolder = file.folder;
     }
     const parts = validateDestination(kind, targetFolder, name, mediaName);
     const target = path.join(root, ...parts, name);
@@ -58,13 +82,14 @@ export function planImport({kind, folder, files}, root, downloads, items, allowE
     if (!subtitle) videos.set(file.sourceId, {target, action});
     const replaceSnapshot = replace ? fs.lstatSync(replace) : null;
     let directorLinks = null;
-    if (file.directorLinks !== undefined) {
+    if (versionLink || file.directorLinks !== undefined) {
       if (kind !== 'movie' || subtitle || replace) throw Error('Director listings apply only to added films.');
       const movie = parseFile(target, root, kind, source.st.size);
-      if (!movie) throw Error('Choose an indexed movie folder to list this film under its directors.');
-      directorLinks = {groupId: movie.groupId, record: importDirectorRecord(file.directorLinks, source.filmMatch)};
+      if (!movie) throw Error('Choose a movie folder included in library scans.');
+      if (file.directorLinks !== undefined)
+        directorLinks = {groupId: versionLink?.groupId ?? movie.groupId, record: importDirectorRecord(file.directorLinks, source.filmMatch)};
     }
-    return {sourceId: file.sourceId, source, root, kind, folder: targetFolder, name, mediaName, target, action, replace, replaceSnapshot, replacedId, keys, directorLinks};
+    return {sourceId: file.sourceId, source, root, kind, folder: targetFolder, name, mediaName, target, action, replace, replaceSnapshot, replacedId, keys, directorLinks, versionLink};
   });
 }
 

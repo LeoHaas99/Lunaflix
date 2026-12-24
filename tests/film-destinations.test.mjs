@@ -31,6 +31,16 @@ test('existing and pending version numbers are reserved without redirecting an e
  assert.equal(reserve(name,'replace'),name);
 });
 
+test('a linked edition reserves its number under the selected movie even with different punctuation on disk',()=>{
+ const reserve=importNames('movie',[
+  {kind:'movie',path:'A/(2020) Day Light Extended.mkv',title:'Day Light',year:'2020'},
+  {kind:'movie',path:'B/(2020) Day, Light [Version 2].mp4',title:'Day Light',year:'2020'}
+ ]);
+ assert.equal(reserve('(2020) Day Light.mkv','second'),'(2020) Day Light [Version 3].mkv');
+ assert.equal(reserve('(2020) Day Light.mp4','second'),'(2020) Day Light [Version 4].mp4');
+ assert.equal(reserve('(1990) Day Light.mkv','second'),'(1990) Day Light [Version 2].mkv');
+});
+
 const person=(id,name,job='Director')=>({id,name,job});
 function lookup({results=[film],crew=[],configured=true,fail=''}={}){
  const data=new Map(),calls=[];

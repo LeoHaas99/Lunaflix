@@ -10,6 +10,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { filmSearchURL } from '../app/public/director-filmography.js';
+import { importNames } from '../app/public/film-destination.js';
+
+// Windows may keep a test video open briefly while the last scan probes its format.
+async function removeFixtureVideo(file) {
+  for (let retry=0;;retry++) {
+    try { await fs.unlink(file); return; }
+    catch (error) {
+      if (error.code!=='EBUSY'||retry>=20) throw error;
+      await sleep(50);
+    }
+  }
+}
 
 test('clean startup serves the UI and keeps the catalogue local', async t => {
   const temp = await fs.realpath(os.tmpdir());
@@ -52,6 +64,16 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     assert.deepEqual(library.items,[]);assert.equal(library.letterboxdProfile,null);
     assert.equal((await fetch(base+'/api/play',{method:'POST',body:'{}'})).status,403);
     let {token}=await(await fetch(base+'/api/session')).json();
+    async function inboxVideo(post,name,contents){
+      await fs.writeFile(at('downloads/'+name),contents);
+      for(let i=0;i<50;i++){
+        const {files}=await (await post('import/downloads')).json();
+        const video=files.find(f=>f.name===name);
+        if(video)return video;
+        await sleep(50);
+      }
+      assert.fail('Test video did not reach the import inbox');
+    }
     await t.test('the library design is independent of the theme, playback overlay and media settings',async()=>{
       const save=look=>fetch(base+'/api/library-look',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({look})});
       assert.equal(library.libraryLook,'cinema');
@@ -122,27 +144,88 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal((await post('movies/edition-labels',{labels:[{id:second.id,label:''}]})).status,200);
       assert.equal((await snapshot()).items.find(f=>f.id===second.id).edition,'Extended 1080p');
       await post('collections/delete',{id:shelf.id});
-      await fs.unlink(plain);
-      await fs.unlink(extended);
-      await fs.unlink(added);
-      await fs.writeFile(at('downloads/Fixture.2001.1080p.WEB-DL.DDP5.1.mkv'),'test download');
-      let {files}=await (await post('import/downloads')).json();
-      for(let i=0;!files.length&&i<50;i++){
-        await sleep(50);
-        ({files}=await (await post('import/downloads')).json());
-      }
-      assert.equal(files.length,1);
+      await removeFixtureVideo(plain);
+      await removeFixtureVideo(extended);
+      await removeFixtureVideo(added);
+      const baseMovie=at('movies/(2001) Fixture.mp4');
+      await fs.writeFile(baseMovie,'original');
+      await post('scan');
+      const originalMovie=(await snapshot()).items.find(f=>f.path===baseMovie);
+      const video=await inboxVideo(post,'Fixture.2001.1080p.WEB-DL.DDP5.1.mkv','test download');
       const name='(2001) Fixture [Version 2].mkv';
-      const response=await post('import/downloads-transfer',{sourceId:files[0].sourceId,kind:'movie',folder:'',name,action:'second'});
+      const response=await post('import/downloads-transfer',{sourceId:video.sourceId,kind:'movie',folder:'',name,action:'second',replaceId:originalMovie.id});
       assert.equal(response.status,200,await response.text());
       const imported=(await snapshot()).items.find(f=>f.path===at('movies/'+name));
+      assert.equal(imported.groupId,originalMovie.groupId);
       assert.equal(imported.edition,'1080p · WEB-DL · DD+ 5.1');
       for(const label of ['My preferred version','']){
         await post('movies/edition-labels',{labels:[{id:imported.id,label}]});
         await post('scan');
         assert.equal((await snapshot()).items.find(f=>f.id===imported.id).edition,label||imported.edition);
       }
-      await fs.unlink(imported.path);
+      await removeFixtureVideo(imported.path);
+      await removeFixtureVideo(baseMovie);
+      await post('scan');
+    });
+    await t.test('second versions follow the selected movie across edited filenames, moves, restarts and rescans',async()=>{
+      const post=(route,body={})=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const read=async()=> (await (await fetch(base+'/api/library')).json()).items;
+      const original=at('movies/Studio/(2001) North South Extended.mp4'),similar=at('movies/(2001) North-South.mkv');
+      const remake=at('movies/(1988) North South.mkv');
+      await fs.mkdir(path.dirname(original));
+      for(const file of [original,similar,remake])await fs.writeFile(file,'original');
+      await post('scan');
+      const before=await read(),selected=before.find(f=>f.path===original);
+      const source='North.South.2001.mkv';
+      const video=await inboxVideo(post,source,'new version');
+      assert.equal(video.duplicates.length,2);
+      const choice={sourceId:video.sourceId,action:'second',replaceId:selected.id};
+      const suggestion=await (await post('import/suggest',{...choice,kind:'movie',name:source})).json();
+      assert.equal(suggestion.folder,'Studio');
+      assert.equal(importNames('movie',before)(suggestion.name,'second'),'(2001) North South [Version 2].mkv');
+      const name='(2001) North, South [Version 2].mkv';
+      const add=replaceId=>post('import/jobs',{requestId:crypto.randomUUID(),kind:'movie',files:[{...choice,replaceId,folder:'Other',name}]});
+      for(const invalid of [undefined,before.find(f=>f.path===remake).id]){
+        const denied=await add(invalid);
+        assert.equal(denied.ok,false);
+        assert.match((await denied.json()).error,/choose the existing movie/i);
+      }
+      assert.equal(await fs.readFile(at('downloads/'+source),'utf8'),'new version');
+      const response=await add(selected.id);
+      assert.equal(response.status,202,await response.text());
+      for(let i=0;i<100;i++){
+        const [job]=(await (await fetch(base+'/api/import/jobs')).json()).jobs;
+        if(job.status==='completed')break;
+        assert.notEqual(job.status,'failed',job.error);
+        await sleep(50);
+      }
+      const check=async folder=>{
+        const files=await read(),versions=files.filter(f=>f.groupId===selected.groupId);
+        assert.equal(files.length,before.length+1);
+        assert.equal(versions.length,2);
+        assert.equal(new Set(versions.map(f=>f.id)).size,2);
+        assert.ok(versions.every(f=>f.title===selected.title&&f.addedAt===selected.addedAt));
+        assert.equal(await fs.readFile(at('movies/'+folder+'/'+name),'utf8'),'new version');
+      };
+      await check('Other');
+      assert.equal(await fs.readFile(original,'utf8'),'original');
+      const move=await post('movies/move',{id:selected.groupId,folder:'Together'});
+      assert.equal(move.status,200,await move.text());
+      await check('Together');
+      child.kill();await done;await start();({token}=await(await fetch(base+'/api/session')).json());
+      await check('Together');
+      await post('scan');
+      await check('Together');
+      const replacement=await inboxVideo(post,'North.South.2001.mp4','upgraded version');
+      const linked=replacement.duplicates.find(f=>f.name===name);
+      const newName=name.replace('.mkv','.mp4');
+      const replace=await post('import/downloads-transfer',{sourceId:replacement.sourceId,kind:'movie',name:newName,action:'replace',replaceId:linked.id});
+      assert.equal(replace.status,200,await replace.text());
+      const upgraded=at('movies/Together/'+newName);
+      assert.equal((await read()).find(f=>f.path===upgraded).groupId,selected.groupId);
+      assert.equal(await fs.readFile(upgraded,'utf8'),'upgraded version');
+      for(const file of [similar,remake,upgraded,at('movies/Together/'+path.basename(original))])
+        await removeFixtureVideo(file);
       await post('scan');
     });
     await t.test('episode details and frames require a session and an indexed episode',async()=>{
@@ -317,7 +400,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       await api('favorites','main',{...title,starred:false});
       assert.equal((await api('favorites','main',director)).status,200);
       assert.deepEqual(await read('main'),[{type:'director',id:director.id,name:'Favorites director'}]);assert.deepEqual(await read(friend),[]);
-      await fs.unlink(film);await api('scan','main',{});
+      await removeFixtureVideo(film);await api('scan','main',{});
       assert.equal((await api('favorites',friend,director)).status,404);
       await api('favorites','main',{...director,starred:false});assert.deepEqual(await read('main'),[]);
     });

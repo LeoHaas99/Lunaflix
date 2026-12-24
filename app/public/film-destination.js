@@ -1,11 +1,19 @@
 const exactKey = name => name.normalize('NFC').toLowerCase();
 const looseKey = name => exactKey(name).normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
 
-// The library groups movie versions by title and year, regardless of folder
-// or extension. Reserve each suggestion while building this review.
+// Reserve version numbers across folders and extensions. A linked version
+// may have a different spelling on disk from the title on its card.
 export function importNames(kind, items) {
   const stem = name => name.split(/[\\/]/).at(-1).replace(/\.[^.]+$/, '');
-  const existing = new Set(items.filter(item => item.kind === kind).map(item => exactKey(stem(item.path))));
+  const existing = new Set();
+  for (const item of items) {
+    if (item.kind !== kind) continue;
+    const name = stem(item.path);
+    existing.add(exactKey(name));
+    const version = name.match(/ \[Version \d+\]$/i);
+    if (kind === 'movie' && version && item.year && item.title)
+      existing.add(exactKey('(' + item.year + ') ' + item.title + version[0]));
+  }
   const selected = new Set();
   return (name, action) => {
     const title = stem(name);
@@ -85,7 +93,8 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
     for (const f of others) g.append(new Option(f, 'folder:' + f));
   }
   select.add(new Option('Create a new folder…', 'new'));
-  select.value = suggested ? 'folder:' + suggested : coDirected ? '' : 'root';
+  const folderChoice = suggestion.folder ?? suggested;
+  select.value = folderChoice ? 'folder:' + folderChoice : coDirected && suggestion.folder === undefined ? '' : 'root';
 
   const customLabel = document.createElement('label'), custom = document.createElement('input');
   customLabel.append('New folder name', custom);

@@ -18,7 +18,7 @@ export function duplicateCandidates(name,items,relativePath,kind=episodeCode(pat
   if(Math.min(title.length,other.length)<7)return false;
   const grams=s=>new Set(Array.from({length:s.length-1},(_,j)=>s.slice(j,j+2))),a=grams(title),b=grams(other);
   return 2*[...a].filter(x=>b.has(x)).length/(a.size+b.size)>=.88;
- }).map(i=>({id:i.id,title:i.title,year:i.year,path:i.path,name:path.basename(i.path),size:i.size}));
+ }).map(i=>({id:i.id,groupId:i.groupId,title:i.title,year:i.year,path:i.path,name:path.basename(i.path),size:i.size}));
 }
 export const same=(a,b)=>a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ino===b.ino&&a.dev===b.dev;
 export const inside=(root,file)=>{const relative=path.relative(root,file);return relative&&!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative);};

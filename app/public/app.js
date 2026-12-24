@@ -1114,12 +1114,13 @@ async function prepareImports(generation,kind){
  for(const file of videos){
   try{
    const replacement=file.action==='replace'?file.duplicates.find(d=>d.id===file.replaceId):null;
-   const suggestion=replacement&&kind==='movie'?{}:await post('import/suggest',{kind,name:file.name,sourceId:file.sourceId});
+   const suggestion=replacement&&kind==='movie'?{}:await post('import/suggest',{kind,name:file.name,sourceId:file.sourceId,action:file.action,replaceId:file.replaceId});
    if(replacement){suggestion.name=replacement.name.replace(/\.[^.]+$/,'.'+file.name.split('.').pop().toLowerCase());suggestion.year=true;suggestion.note='Replaces '+replacement.path;}
    const name=reserveName(suggestion.name,file.action);
    if(name!==suggestion.name){
     suggestion.name=name;
-    suggestion.note=file.action==='second'?'Additional version. Existing files are kept.':'Same movie in this import. This copy will be saved as a separate version.';
+    if(file.action!=='second')suggestion.note='Same movie in this import. This copy will be saved as a separate version.';
+    else if(kind==='series')suggestion.note='Additional version. Existing files are kept.';
    }
    if(generation!==importGeneration||!importDialog.open)return;
    const index=importQueue.length,entry={file,suggestion};importQueue.push(entry);
