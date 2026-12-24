@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { filmSearchURL } from '../app/public/director-filmography.js';
 import { importNames } from '../app/public/film-destination.js';
+import { parseFile } from '../app/library.mjs';
 
 test('clean startup serves the UI and keeps the catalogue local', async t => {
   const temp = await fs.realpath(os.tmpdir());
@@ -22,6 +23,11 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     await fs.writeFile(at('player/mpc-be64.ini'),'');
     const db = new DatabaseSync(at('data/library.sqlite'));
     db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
+    const matchedMovie=at('movies/Studio/(2001) NORTH SOUTH Extended.mp4');
+    const scanned=parseFile(matchedMovie,at('movies'),'movie',8);
+    db.prepare('INSERT INTO kv VALUES(?,?)').run('artwork',JSON.stringify({
+      [scanned.groupId]:{status:'matched',media:'movie',tmdbId:42,title:'NORTH SOUTH'}
+    }));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('settings',JSON.stringify({movies:at('movies'),series:at('series'),player:at('player/mpc-be64.exe'),fullscreen:false}));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.studio.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'}]}));
     db.prepare('INSERT INTO kv VALUES(?,?)').run('collectionFilmography.actor.123',JSON.stringify({saved:Date.now(),films:[{tmdbId:901,title:'Fixture movie',releaseDate:'2001-02-03'},{tmdbId:902,title:'Actor only',releaseDate:'2000-01-01'}]}));
@@ -168,12 +174,16 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     await t.test('second versions follow the selected movie across edited filenames, moves, restarts and rescans',async()=>{
       const post=(route,body={})=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
       const read=async()=> (await (await fetch(base+'/api/library')).json()).items;
-      const original=at('movies/Studio/(2001) North South Extended.mp4'),similar=at('movies/(2001) North-South.mkv');
+      const original=matchedMovie,similar=at('movies/(2001) North-South.mkv');
       const remake=at('movies/(1988) North South.mkv');
       await fs.mkdir(path.dirname(original));
       for(const file of [original,similar,remake])await fs.writeFile(file,'original');
       await post('scan');
       const before=await read(),selected=before.find(f=>f.path===original);
+      assert.equal(selected.title,'North South','cached all-caps match is corrected without a new lookup');
+      assert.equal(selected.groupId,scanned.groupId);
+      assert.equal(selected.id,scanned.id);
+      assert.equal(selected.edition,'Extended');
       const source='North.South.2001.mkv';
       const video=await inboxVideo(post,source,'new version');
       assert.equal(video.duplicates.length,2);

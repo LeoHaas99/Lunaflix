@@ -4,7 +4,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {createHash,randomUUID} from 'node:crypto';
-import {chooseMatch,normalized} from './tmdb.mjs';
+import {chooseMatch,normalized,tmdbTitle} from './tmdb.mjs';
 
 const subtitle=/\.(srt|ass|ssa|vtt)$/i;
 const video=/\.(mkv|mp4|avi|m4v|mov|wmv)$/i;
@@ -50,7 +50,7 @@ export async function suggest(name,kind,art,readDirectors,relativePath){
    // A probable title can help with naming. Only use exact title and available year evidence to file the movie.
    const confident=kind==='movie'&&Number.isSafeInteger(match.id)&&match.id>0&&(!result.year||year===result.year)&&
     [match.title,match.original_title].some(t=>t&&normalized(t)===normalized(result.title));
-   result.title=safeTitle(match.title||match.name);result.year=year;note='Matched on TMDB — review before importing.';
+   result.title=safeTitle(tmdbTitle(match))||result.title;result.year=year;note='Matched on TMDB — review before importing.';
    if(confident&&readDirectors){
     tmdbId=match.id;
     try{directors=await readDirectors(match.id);directorNote=directors.length?'':'TMDB lists no director for this film.';}

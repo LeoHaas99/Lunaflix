@@ -36,7 +36,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition,movieLabel} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
 import {scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
-import {Artwork} from './tmdb.mjs';
+import {Artwork,libraryTitle} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
@@ -58,10 +58,16 @@ if(applyMovieVersionLinks(items,get('movieVersionLinks',{}))){
 for(const item of items)if(assignSeriesPart(item))catalogueChanged=true;
 if(catalogueChanged)put('items',items);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
-// Edition labels are library metadata. Keep scanned file and group identities intact.
+// Apply display names to copies so scans, version links and playback IDs stay stable.
+function withLibraryTitle(file){
+  const title=libraryTitle(file,art.metadata[file.groupId]);
+  if(title===file.title)return file;
+  return {...file,title,collection:file.kind==='series'?title:file.collection};
+}
 function itemsWithEditionLabels() {
   const labels = get('movieEditionLabels', {});
-  return items.map(file => {
+  return items.map(item => {
+    const file=withLibraryTitle(item);
     if(file.kind!=='movie')return file;
     const saved=labels[file.id],duration=playback.durationFor(file);
     const detected=formats.current(file)?.label;
@@ -348,7 +354,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/movies/director-review'){
     const lookup=arg.lookup===undefined?[]:arg.lookup;
     if(!Array.isArray(lookup)||lookup.length>4||lookup.some(id=>typeof id!=='string'))return json(res,400,{error:'Choose up to four library titles to check.'});
-    return json(res,200,await directorReview.preview(()=>items,lookup));
+    return json(res,200,await directorReview.preview(()=>items.map(withLibraryTitle),lookup));
    }
    if(url.pathname==='/api/movies/director-restore'){
     put('directorIgnored',[]);return json(res,200,{ok:true});
@@ -547,7 +553,7 @@ const server=http.createServer(async(req,res)=>{
     const source=downloads.entries.get(arg.sourceId);
     if(arg.sourceId&&(!source||path.basename(source.path)!==arg.name))throw Error('Scan Downloads again before reviewing this file.');
     const suggestion=arg.kind==='movie'&&arg.action==='second'
-     ?await suggestMovieVersion(source,items,arg.replaceId,settings.movies,directorReview)
+     ?await suggestMovieVersion(source,items.map(withLibraryTitle),arg.replaceId,settings.movies,directorReview)
      :await suggest(arg.name,arg.kind,art,async id=>(await directorReview.creditOptions(id)).directors,source?path.relative(source.root,source.path):undefined);
     if(source&&arg.kind==='movie')source.filmMatch=suggestion.tmdbId&&suggestion.directors.length>1?{tmdbId:suggestion.tmdbId,directors:suggestion.directors}:null;
     return json(res,200,suggestion);
@@ -603,7 +609,7 @@ const server=http.createServer(async(req,res)=>{
     const item=items.find(i=>i.id===arg.id);if(!item) return json(res,404,{error:'Movie or episode not found.'});
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
     if(!fs.existsSync(settings.player)) return json(res,409,{error:'MPC-BE was not found. Check Settings.'});
-    const {playerWindow,playbackRank}=await sessions.start(viewer(),item,{
+    const {playerWindow,playbackRank}=await sessions.start(viewer(),withLibraryTitle(item),{
      fullscreen:arg.fullscreen===true,fromStart:arg.fromStart===true,launcher:arg.launcher,appearance:get('appearance',null),tvText:arg.tvText
     });
     return json(res,200,{ok:true,playerWindow,playbackRank});

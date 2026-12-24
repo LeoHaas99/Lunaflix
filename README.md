@@ -183,6 +183,8 @@ In **Collections**, sort by **Oldest first**, then choose **Filters → Show TV 
 
 Open **Import from Downloads** to see progress and choose from verified files. You can close this window without interrupting preparation. On approval, Lunaflix uses an NTFS hard link to place the verified file on the same drive, removes the inbox link and cleans up the unchanged original in Downloads. Only folders emptied by an approved import are removed. A changed source or a destination conflict needs review.
 
+**Import titles.** With TMDB connected, Lunaflix suggests the matched movie or show title before you approve the filename. If TMDB also uses all caps, Lunaflix looks for the same title with its original capitalization, then uses title case for longer names. Existing matches get the capitalization fix in the library without renaming files on disk.
+
 **Import films.** Open **Import from Downloads**. Enable **Multi-select** to review several films together. Each film has its own destination. If several films share a new director folder, Lunaflix creates it once. When two new copies have the same suggested title and year, the review adds **[Version 2]** to the second filename and skips any version numbers already in use. Both files appear under one movie. You can edit the filenames before approving.
 
 **Add as second version.** Select the existing movie in the duplicate list. Lunaflix suggests its title, year and folder, then links the new file to that movie. Both files stay on one card even if you edit the new filename or choose another folder during import. The link survives rescans, restarts and folder moves in Lunaflix. To replace a file instead, select **Replace existing version**.

@@ -6,6 +6,35 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {guess,suggest,destination,receive,component} from '../app/importer.mjs';
 import {parseFile} from '../app/library.mjs';
+
+test('a matched import repairs block capitals even when TMDB and the download agree',async()=>{
+ const title='THE STRANGE MIS-ADVENTURES OF JANE DOE';
+ const film={id:42,title,original_title:title,release_date:'2026-01-01'};
+ const art={status:()=>({configured:true}),api:async()=>({results:[film]})};
+ const name=title.replaceAll(' ','.')+'.2026.2160p.mkv';
+ const result=await suggest(name,'movie',art,async()=>[{name:'Director'}]);
+ assert.equal(result.title,'The Strange Mis-Adventures of Jane Doe');
+ assert.equal(result.name,'(2026) The Strange Mis-Adventures of Jane Doe.mkv');
+ assert.equal(result.tmdbId,42);
+ assert.equal(result.directors.length,1);
+ for(const fallback of [
+  {status:()=>({configured:false})},
+  {...art,api:async()=>({results:[]})},
+  {...art,api:async()=>({results:[film,{...film,id:43}]})},
+  {...art,api:async()=>{throw Error('Offline');}}
+ ])assert.equal((await suggest(name,'movie',fallback)).name,'(2026) '+title+'.mkv');
+});
+
+test('matched titles preserve TMDB styling, Windows-safe filenames and episode details',async()=>{
+ const lookup=result=>({status:()=>({configured:true}),api:async()=>({results:[result]})});
+ const movie=await suggest('SPIDER.MAN.NO.WAY.HOME.2021.mkv','movie',
+  lookup({title:'Spider-Man: No Way Home',release_date:'2021-12-17'}));
+ assert.equal(movie.name,'(2021) Spider-Man No Way Home.mkv');
+ const show=await suggest('THE.LAST.OF.US.S02E03.My.Episode.1080p.mkv','series',
+  lookup({name:'THE LAST OF US',first_air_date:'2023-01-15'}));
+ assert.equal(show.name,'(2023) The Last of Us S02E03 - My Episode.mkv');
+});
+
 test('suggestions preserve movie titles, years, and episode numbers',async()=>{
  assert.equal(guess('Arrival.2016.1080p.BluRay.mkv','movie').title,'Arrival');
  assert.equal(guess('(1968) 2001 A Space Odyssey.mkv','movie').title,'2001 A Space Odyssey');

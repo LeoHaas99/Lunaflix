@@ -33,6 +33,42 @@ export function tmdbPacer(now=Date.now,wait=sleep){
 const releaseDate=(r,media)=>validReleaseDate(media==='movie'?r.release_date:r.first_air_date);
 const hasMatch=m=>m?.status==='matched'&&Number.isSafeInteger(m.tmdbId)&&m.tmdbId>0;
 const needsDate=(m,retry)=>m.releaseDate===null?retry:!validReleaseDate(m.releaseDate);
+
+const minorWords=new Set('a an and as at but by for from in into nor of on or the to with'.split(' '));
+const acronyms=new Set('TV DVD FBI CIA USA UK NASA'.split(' '));
+const romanNumeral=/^X{0,3}(?:IX|IV|V?I{0,3})$/;
+const mixedCase=text=>/\p{Lu}/u.test(text)&&/\p{Ll}/u.test(text);
+
+// Even the English TMDB title can be in block capitals. Prefer actual casing
+// from the original title when the spelling is the same.
+export function tmdbTitle(result){
+ const title=(result.title||result.name||'').trim().replace(/\s+/g,' ');
+ if(!/\p{Lu}/u.test(title)||/\p{Ll}/u.test(title))return title;
+ const original=(result.original_title||result.original_name||'').trim();
+ if(mixedCase(original)&&original.toLowerCase()===title.toLowerCase())return original;
+ // Leave short names, initials and stylized titles such as WALL·E alone.
+ const words=title.match(/\p{Lu}{2,}/gu)||[];
+ if(!words.some(word=>word.length>=5)&&(words.length<2||!title.includes(' ')))return title;
+ return title.replace(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu,(word,index)=>{
+  if(/\p{N}/u.test(word)||romanNumeral.test(word)||acronyms.has(word))return word;
+  const lower=word.toLowerCase();
+  if(minorWords.has(lower)){
+   const before=title.slice(0,index),after=title.slice(index+word.length);
+   const startsTitle=!/[\p{L}\p{N}]/u.test(before)||/[:!?–—]\s*$/.test(before);
+   if(!startsTitle&&/[\p{L}\p{N}]/u.test(after))return lower;
+  }
+  return lower.replace(/^(?:[od]['’])?\p{L}/u,initial=>initial.toUpperCase());
+ });
+}
+
+// Only repair casing on existing files. Keep edits, translations and the
+// scanned name used for grouping and subsequent TMDB searches intact.
+export function libraryTitle(file,match){
+ if(!hasMatch(match)||typeof match.title!=='string'||mixedCase(file.title))return file.title;
+ const title=tmdbTitle(match);
+ return title.toLowerCase()===file.title.toLowerCase()?title:file.title;
+}
+
 export function normalized(title){return title.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/['’]/g,'').replace(/\bepisode\s+[ivx]+\b/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 export function queryTitle(item){let title=item.title.replace(/\s*\(.+$/,'').replace(/\s*[–—].*$/,'').replace(/\s+[\u3040-\u30ff\u3400-\u9fff].*$/,'').trim();const aliases={'Always Sunny':"It's Always Sunny in Philadelphia"};return aliases[title]||title;}
 export function chooseMatch(item,results){
@@ -60,7 +96,7 @@ export class Artwork {
  }
  async matchedRecord(r,media){
   const key=media+'-'+r.id,poster=await this.image(r.poster_path,'poster',key),backdrop=await this.image(r.backdrop_path,'backdrop',key);
-  return {status:'matched',tmdbId:r.id,media,releaseDate:releaseDate(r,media),poster,backdrop,overview:r.overview||'',title:r.title||r.name,url:`https://www.themoviedb.org/${media}/${r.id}`};
+  return {status:'matched',tmdbId:r.id,media,releaseDate:releaseDate(r,media),poster,backdrop,overview:r.overview||'',title:tmdbTitle(r),url:`https://www.themoviedb.org/${media}/${r.id}`};
  }
  async image(imagePath,kind,id){if(!imagePath||!/^\/[a-zA-Z0-9_-]+\.(jpg|png)$/.test(imagePath))return null;const filename=`${id}-${kind}${path.extname(imagePath)}`,file=path.join(this.data,'artwork',filename);if(fs.existsSync(file))return '/artwork/'+filename;let response;try{response=await this.fetch('https://image.tmdb.org/t/p/'+(kind==='poster'?'w500':'w780')+imagePath,{signal:AbortSignal.timeout(25000)});}catch{throw Error('An artwork download failed. Retry missing covers.');}if(!response.ok||!response.headers.get('content-type')?.startsWith('image/'))throw Error('An artwork download failed. Retry missing covers.');const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>8000000)throw Error('Artwork image was too large.');await fsp.writeFile(file+'.tmp',bytes);await fsp.rename(file+'.tmp',file);return '/artwork/'+filename;}
  start(retry=false){if(this.job.running)return;this.job={running:true,done:0,total:0,error:''};this.ready=this.run(retry).catch(e=>{this.job.error=e.message;}).finally(()=>{this.job.running=false;});}

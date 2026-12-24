@@ -3,7 +3,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {chooseMatch,queryTitle,Artwork,vault,tmdbPacer} from '../app/tmdb.mjs';
+import {chooseMatch,queryTitle,Artwork,vault,tmdbPacer,tmdbTitle,libraryTitle} from '../app/tmdb.mjs';
+
+test('TMDB title cleanup keeps intentional casing and uses a same-spelling original when available',()=>{
+ for(const title of ['WALL·E','CODA','F1','E.T.','M*A*S*H','Se7en','eXistenZ','mother!','東京物語'])
+  assert.equal(tmdbTitle({title}),title);
+ assert.equal(tmdbTitle({title:'MCDONALD',original_title:'McDonald'}),'McDonald');
+ assert.equal(tmdbTitle({name:'DARK WATERS',original_name:'Agua oscura'}),'Dark Waters');
+ assert.equal(tmdbTitle({title:"O'BRIEN'S STORY II: THE RISE OF THE FBI"}),"O'Brien's Story II: The Rise of the FBI");
+ assert.equal(tmdbTitle({title:'AMÉLIE'}),'Amélie');
+});
+
+test('existing titles need a saved match and retain user edits and translations',()=>{
+ const match={status:'matched',tmdbId:42,title:'The Movie'};
+ assert.equal(libraryTitle({title:'THE MOVIE'},match),'The Movie');
+ assert.equal(libraryTitle({title:'the movie'},match),'The Movie');
+ for(const title of ['The MOVIE','DER FILM','My Movie'])assert.equal(libraryTitle({title},match),title);
+ for(const prior of [null,{...match,status:'unmatched'},{...match,tmdbId:null},{...match,title:''}])
+  assert.equal(libraryTitle({title:'THE MOVIE'},prior),'THE MOVIE');
+});
+
 test('TMDB metadata starts are spaced across concurrent callers and all respect a shared Retry-After',async()=>{
  let t=100000;const stamps=[],gate=tmdbPacer(()=>t,async ms=>{t+=ms;});
  await Promise.all(Array.from({length:6},()=>gate.start().then(()=>stamps.push(t))));
