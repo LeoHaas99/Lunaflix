@@ -1,4 +1,4 @@
-param([switch]$NoWindow,[switch]$Restart,[switch]$TV,[switch]$Stop,[switch]$Watch)
+param([switch]$NoWindow,[switch]$Restart,[switch]$TV,[switch]$Stop,[switch]$Watch,[switch]$SignIn)
 $ErrorActionPreference = 'Stop'
 $appFolder = $PSScriptRoot
 $dataFolder = Join-Path $appFolder 'data'
@@ -60,6 +60,14 @@ try {
     $readyVersion = Invoke-RestMethod -Uri "$url/api/version" -TimeoutSec 3
     if ($readyVersion.version -ne $expectedVersion) { throw 'Old server still running.' }
 } catch { throw 'Lunaflix could not load its updated server. Close Lunaflix and run Start Lunaflix.cmd again.' }
+# Only the Windows background shortcut requests resume. An ordinary window,
+# app update or server watchdog restart must never start the display helper.
+if ($SignIn -and $NoWindow -and (Test-Path -LiteralPath (Join-Path $appFolder 'dual\resume-at-sign-in') -PathType Leaf)) {
+    $session = Invoke-RestMethod -Uri "$url/api/session" -TimeoutSec 5
+    $headers = @{ Origin=$url; 'X-Reelroom-Token'=$session.token }
+    $null = Invoke-RestMethod -Uri "$url/api/dual-tv" -Method Post -Headers $headers -ContentType 'application/json' `
+        -Body '{"enabled":true,"atSignIn":true}' -TimeoutSec 30
+}
 if ($NoWindow) { exit }
 $windowUrl = $url + '/?v=' + $expectedVersion
 $windowUrl += '&launcher='+$role

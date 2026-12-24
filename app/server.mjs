@@ -1,4 +1,4 @@
-import {DualTV,dualHost} from './dual-tv.mjs';
+import {DualTV,dualHost,signInFlag} from './dual-tv.mjs';
 import {PlayerExitMonitor} from './player-exit.mjs';
 import {Profiles} from './profiles.mjs';
 import {favoriteCatalog,updateFavorites} from './public/favorites.js';
@@ -116,6 +116,7 @@ const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupD
 await backups.init();
 const playbackClients=new Set();
 const dual=new DualTV({
+ signIn:signInFlag(base),
  profiles,cache:()=>playback.cache,running:playerRunning,
  settings:()=>({player:settings.player,appearance:get('appearance',null),ffmpeg:install.phone?.ffmpeg}),
  host:(receive,closed)=>dualHost(base,receive,closed),
@@ -279,7 +280,8 @@ const server=http.createServer(async(req,res)=>{
     if(roomKey||port!==47831||process.env.REELROOM_DATA)
      return json(res,403,{error:'Start Dual TV from the installed desktop app.'});
     try{
-     if(arg.enabled)await sessions.serial(async()=>{
+     if(arg.enabled&&arg.atSignIn===true)await sessions.serial(()=>dual.resume(()=>sessions.collectIfIdle()));
+     else if(arg.enabled)await sessions.serial(async()=>{
       if(!await sessions.collectIfIdle())throw Error('Finish playback in MPC-BE first.');
       await dual.enable();
      });

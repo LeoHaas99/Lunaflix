@@ -45,6 +45,6 @@ if ($Fetch) {
 $flags = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/target:winexe')
 & $Compiler @flags "/out:$dual\Lunaflix-Screen.exe" "$native\DualDisplay.cs"
 if ($LASTEXITCODE) { throw 'Could not build the temporary display helper.' }
-$files = 'DualHost.cs','DualSunshine.cs','DualScreens.cs','DualPlayer.cs','DualMpcProfile.cs','DualAudio.cs','BlackScreenInput.cs','SunshineStream.cs' | ForEach-Object { Join-Path $native $_ }
+$files = 'DualHost.cs','DualSession.cs','DualSunshine.cs','DualScreens.cs','DualPlayer.cs','DualMpcProfile.cs','DualAudio.cs','BlackScreenInput.cs','SunshineStream.cs' | ForEach-Object { Join-Path $native $_ }
 & $Compiler @flags "/out:$dual\Lunaflix-Dual.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Management.dll /reference:System.Web.Extensions.dll "/reference:$dual\Microsoft.Web.WebView2.Core.dll" "/reference:$dual\Microsoft.Web.WebView2.WinForms.dll" @files
 if ($LASTEXITCODE) { throw 'Could not build the Dual TV player.' }

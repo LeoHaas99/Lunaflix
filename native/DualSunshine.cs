@@ -20,6 +20,14 @@ internal sealed class DualSunshine {
     string arguments;
     bool stopped;
     internal bool Running {get{return session!=null&&!session.HasExited;}}
+    internal static void CheckStartup(){
+        var hosts=Process.GetProcessesByName("sunshine");
+        try{
+            if(hosts.Length!=1||!String.Equals(hosts[0].MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase)||
+               (DateTime.Now-hosts[0].StartTime).TotalSeconds<3)
+                throw new Exception("Waiting for the Lunaflix TV home-network shortcut.");
+        }finally{foreach(var host in hosts)host.Dispose();}
+    }
     internal void Find(){
         var hosts=Process.GetProcessesByName("sunshine");
         if(hosts.Length!=1||!String.Equals(hosts[0].MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase))
@@ -92,12 +100,14 @@ internal sealed class DualSunshine {
             "dd_refresh_rate_option=disabled","system_tray=disabled","upnp=disabled","min_log_level=info"
         };
         string common=arguments+" "+String.Join(" ",options.Select(o=>"\""+o+"\""));
+        if(canceled())throw new OperationCanceledException();
         Idle();
         BlackScreenInput.Signal(@"Local\Lunaflix.Moonlight.Cancel");
         normal.Kill();stopped=true;
         if(!normal.WaitForExit(6000))throw new Exception("The existing host is busy.");
         string id=null;
         foreach(bool probe in new[]{true,false}){
+            if(canceled())throw new OperationCanceledException();
             string log=Path.Combine(work,probe?"display.log":"session.log");
             if(File.Exists(log))File.Delete(log);
             session=Start(common+" \"log_path="+log+"\" "+(probe?"bind_address=127.0.0.1":"output_name="+id));
@@ -126,8 +136,8 @@ internal sealed class DualSunshine {
         }
         session.Dispose();session=null;
     }
-    internal void Restore(){
-        if(stopped&&Process.GetProcessesByName("sunshine").Length==0){
+    internal void Restore(bool ending){
+        if(!ending&&stopped&&Process.GetProcessesByName("sunshine").Length==0){
             // Let the shell own the normal host. It must not inherit Node's
             // control pipes or be tied to the temporary process lifetime.
             using(var restored=Process.Start(new ProcessStartInfo(exe,arguments){

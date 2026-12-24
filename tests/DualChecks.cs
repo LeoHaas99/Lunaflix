@@ -8,7 +8,31 @@ internal static class DualChecks {
     static bool Rejects(Action action){
         try{action();return false;}catch(Exception){return true;}
     }
+    static void CheckSession(){
+        var windows=new DualSession();
+        int calls=0;
+        Action close=()=>calls++;
+        IntPtr result;
+        Check(!windows.Handle(0x312,IntPtr.Zero,close,out result));
+        Check(windows.Handle(0x11,IntPtr.Zero,close,out result)&&result==new IntPtr(1));
+        Check(windows.Pending&&!windows.Ending&&calls==0);
+        Check(windows.Handle(0x16,IntPtr.Zero,close,out result));
+        Check(!windows.Pending&&!windows.Ending&&calls==0);
+        Check(windows.Handle(0x11,IntPtr.Zero,close,out result));
+        Check(windows.Handle(0x16,new IntPtr(1),close,out result)&&result==IntPtr.Zero);
+        Check(windows.Handle(0x16,new IntPtr(1),close,out result));
+        Check(windows.Ending&&calls==1);
+        int attempt=0,delay=0;
+        DualSession.WaitForDesktop(()=>{if(++attempt<4)throw new Exception();},()=>false,ms=>delay+=ms);
+        Check(attempt==4&&delay==6000);
+        Check(Rejects(()=>DualSession.WaitForDesktop(()=>attempt++,()=>true,ms=>delay+=ms)));
+        Check(attempt==4);
+        delay=0;
+        Check(Rejects(()=>DualSession.WaitForDesktop(()=>{throw new Exception();},()=>false,ms=>delay+=ms)));
+        Check(delay==90000);
+    }
     static void Main(){
+        CheckSession();
         var json=new JavaScriptSerializer();
         var numbers=json.Deserialize<int[]>(DualSunshine.Bindings());
         var bindings=new Dictionary<int,int>();

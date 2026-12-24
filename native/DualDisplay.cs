@@ -64,12 +64,15 @@ internal static class DualDisplay {
         }
         return removed?0:23;
     }
+    [DllImport("kernel32.dll")]static extern bool SetProcessShutdownParameters(uint level,uint flags);
     static int Main(string[] args){
         try{
             int pid;
             if(args.Length!=1||!int.TryParse(args[0],out pid))return 10;
             using(var owner=Process.GetProcessById(pid)){
                 if(owner.ProcessName!="Lunaflix-Dual"||owner.HasExited)return 11;
+                // Stay available for the owner's synchronous sign-out cleanup.
+                if(!SetProcessShutdownParameters(0x180,0))return 12;
                 string inf=Package("inf","2CB2BBF71A3174BC37E5E12BE245EB8B767B6B3AAC0AB2B36DA55CCC61F943B9");
                 Package("dll","B0E39E6EA01171F1DCA7B047D09100400F40883CE6A4FE1B37EB80AC095D7828");
                 Package("cat","EE3501E3120210E16CF198B57CAC55B23F4AD41A58F597199D99C47D6A5F5AC8");

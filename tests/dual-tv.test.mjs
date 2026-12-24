@@ -1,11 +1,14 @@
 import test from 'node:test';
-import {execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync,rmdirSync} from 'node:fs';
+import {execFile,execFileSync} from 'node:child_process';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {promisify} from 'node:util';
+import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,rmdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-import {DualTV,dualHost} from '../app/dual-tv.mjs';
+import {DualTV,dualHost,signInFlag} from '../app/dual-tv.mjs';
 import {ProfilePlayback} from '../app/profile-playback.mjs';
 
 test('Windows rejects a primary, missing or SDR output and reserves the Moonlight keys',{skip:process.platform!=='win32'},t=>{
@@ -16,15 +19,48 @@ test('Windows rejects a primary, missing or SDR output and reserves the Moonligh
  const options={cwd:fileURLToPath(new URL('..',import.meta.url)),windowsHide:true,timeout:20000};
  execFileSync(csc,['/nologo','/codepage:65001','/main:DualChecks','/out:'+exe,
   '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Management.dll',
-  ...['DualSunshine','DualScreens','DualDisplay','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
+  ...['DualSession','DualSunshine','DualScreens','DualDisplay','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
     .map(name=>join('native',name+'.cs')),join('tests','DualChecks.cs')],options);
  execFileSync(exe,[],options);
 });
 
-function setup(){
+test('Windows sign-in requests a fresh session only when the installation has a saved flag',
+ {skip:process.platform!=='win32',timeout:30000},async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'lunaflix dual login ')),at=file=>join(dir,file);
+ const requests=[];
+ const server=createServer(async(req,res)=>{
+  let body='';
+  for await(const chunk of req)body+=chunk;
+  if(req.method==='POST')requests.push({path:req.url,token:req.headers['x-reelroom-token'],origin:req.headers.origin,body});
+  res.setHeader('Content-Type','application/json');
+  res.end(JSON.stringify({version:'42',token:'test-session'}));
+ });
+ t.after(()=>{server.close();rmSync(dir,{recursive:true,force:true,maxRetries:3});});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ const origin='http://127.0.0.1:'+server.address().port;
+ const script=readFileSync(new URL('../app/Launch.ps1',import.meta.url),'utf8');
+ assert.ok(script.includes('http://127.0.0.1:47831'));
+ writeFileSync(at('Launch.ps1'),script.replaceAll('http://127.0.0.1:47831',origin));
+ copyFileSync(new URL('../app/Server-Watch.ps1',import.meta.url),at('Server-Watch.ps1'));
+ writeFileSync(at('version.txt'),'42');
+ mkdirSync(at('dual'));
+ const run=(...flags)=>promisify(execFile)('powershell.exe',
+  ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',at('Launch.ps1'),'-NoWindow',...flags],
+  {windowsHide:true,timeout:12000});
+ await run('-SignIn');
+ signInFlag(dir).set(true);
+ await run();
+ assert.deepEqual(requests,[]);
+ await run('-SignIn');
+ assert.deepEqual(requests.map(r=>({...r,body:JSON.parse(r.body)})),[
+  {path:'/api/dual-tv',origin,token:'test-session',body:{enabled:true,atSignIn:true}}
+ ]);
+});
+
+function setup(signIn){
  const sent=[],closed=[],records=[];
  let receive,exit;
- const tv=new DualTV({
+ const tv=new DualTV({signIn,
   running:async()=>false,cache:()=>({}),
   settings:()=>({player:'installed-mpc-be64.exe',ffmpeg:'installed-ffmpeg.exe'}),
   profiles:{
@@ -65,6 +101,71 @@ test('Dual TV starts off, refuses a missing host or an active MPC-BE player and 
  assert.throws(()=>tv.play(viewer('2'),movie,{launcher:'moonlight'}),/unavailable/);
  const normal=new ProfilePlayback({}, {}, {settings:()=>({dualActive:true})});
  await assert.rejects(normal.start({},movie),/Dual TV/);
+});
+function savedState(t){
+ const dir=mkdtempSync(join(tmpdir(),'lunaflix-signin-'));
+ mkdirSync(join(dir,'dual'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ return ()=>signInFlag(dir);
+}
+test('Sign-in restores only a working Dual TV session and manual End cancels the next start',async t=>{
+ const saved=savedState(t),first=setup(saved());
+ await first.tv.resume(()=>assert.fail('off at sign-in must be a no-op'));
+ assert.deepEqual(first.sent,[]);
+ await first.tv.enable();
+ assert.equal(first.sent[0].atSignIn,false);
+ assert.equal(saved().pending(),false);
+ first.send({event:'ready'});
+ assert.equal(saved().pending(),true);
+ first.connection(true);
+ assert.throws(()=>first.tv.disable(),/disconnect/);
+ assert.equal(saved().pending(),true);
+ const movieA=first.tv.play(viewer('1'),movie,local);
+ first.event(1,'progress');await movieA;
+ first.send({event:'shutdown'});
+ first.event(1,'closed',{position:170});
+ first.exit();
+ assert.equal(first.tv.state,'off');
+ assert.equal(first.tv.error,'');
+ assert.equal(first.records.at(-1)[2],170);
+ assert.equal(saved().pending(),true);
+ const next=setup(saved());
+ assert.equal(next.tv.state,'off');
+ await next.tv.resume(async()=>true);
+ assert.equal(next.sent[0].atSignIn,true);
+ assert.notEqual(next.sent[0].key,first.sent[0].key);
+ assert.equal(saved().pending(),false);
+ next.send({event:'ready'});
+ await next.tv.resume(()=>assert.fail('duplicate startup'));
+ assert.equal(next.sent.length,1);
+ assert.equal(next.tv.slots.size,0);
+ assert.equal(saved().pending(),true);
+ next.tv.disable();
+ assert.equal(saved().pending(),false);
+ next.exit();
+ const off=setup(saved());
+ await off.tv.resume(()=>assert.fail('manual End must stick'));
+ assert.equal(off.sent.length,0);
+});
+test('Sign-in leaves existing playback alone and never repeats failed display approval',async t=>{
+ const saved=savedState(t);
+ saved().set(true);
+ const busy=setup(saved());
+ await assert.rejects(busy.tv.resume(async()=>false),/Finish playback/);
+ assert.equal(busy.sent.length,0);
+ assert.equal(saved().pending(),false);
+ saved().set(true);
+ const canceled=setup(saved());
+ await canceled.tv.resume(async()=>true);
+ canceled.send({event:'failed',error:'Display approval canceled'});
+ canceled.exit();
+ assert.match(canceled.tv.error,/canceled/);
+ assert.equal(saved().pending(),false);
+ await canceled.tv.resume(()=>assert.fail('declined elevation must not be retried'));
+ assert.equal(canceled.sent.length,1);
+ const lost=setup(saved());await lost.start();
+ lost.send({event:'failed',error:'Display lost'});lost.exit();
+ assert.equal(saved().pending(),false);
 });
 test('Dual TV pins Moonlight to its current session and saves simultaneous views separately',async()=>{
  const {tv,start,sent,send,event,closed,records,exit,connection}=setup();

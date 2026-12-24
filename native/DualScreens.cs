@@ -121,7 +121,7 @@ internal sealed class DualScreens : IDisposable {
             stop.Dispose();stop=null;
         }
     }
-    internal void Open(){
+    internal void CheckLocal(){
         var original=List();
         Primary=original.Single(d=>(d.flags&4)!=0).name;
         if(!TargetFor(Primary).StartsWith("LG TV",StringComparison.OrdinalIgnoreCase))
@@ -130,7 +130,10 @@ internal sealed class DualScreens : IDisposable {
         Local=new Rectangle(lg.x,lg.y,lg.width,lg.height);
         if(Local.Width!=3840||Local.Height!=2160||!Hdr(Primary,false))
             throw new Exception("Enable 4K and HDR on the main LG before starting Dual TV.");
-        if(original.Any(d=>IsOurs(d.id)))throw new Exception("A previous Dual TV display is still active.");
+    }
+    internal void Open(){
+        CheckLocal();
+        if(List().Any(d=>IsOurs(d.id)))throw new Exception("A previous Dual TV display is still active.");
         stop=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\Lunaflix.Display.End."+Process.GetCurrentProcess().Id);
         string tool=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Lunaflix-Screen.exe");
         try{

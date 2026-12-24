@@ -24,6 +24,7 @@ internal sealed class DualHost : Form {
     static readonly JavaScriptSerializer json=new JavaScriptSerializer();
     static readonly StreamReader input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
     static readonly StreamWriter output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
+    readonly DualSession windows=new DualSession();
     readonly DualScreens screens=new DualScreens();
     readonly DualAudio audio=new DualAudio();
     readonly DualSunshine sunshine=new DualSunshine();
@@ -32,11 +33,13 @@ internal sealed class DualHost : Form {
     readonly Stopwatch elapsed=Stopwatch.StartNew();
     DualPlayer here,there;
     long checkAt,missing;
-    bool connected,ready,closing,starting;
+    bool connected,ready,closing,starting,restored;
+    Task opening;
     volatile bool canceled;
 
     public class Request {
         public string action{get;set;}
+        public bool atSignIn{get;set;}
         public string key{get;set;}
         public string room{get;set;}
         public string ticket{get;set;}
@@ -73,14 +76,23 @@ internal sealed class DualHost : Form {
         canceled=true;
         try{BeginInvoke(new Action(()=>{if(ready)Close();}));}catch(InvalidOperationException){}
     }
-    void Prepare(){
-        sunshine.Find();audio.Open();screens.Open();
+    void Prepare(bool atSignIn){
+        DualSession.CloseEarly();
+        new Thread(Listen){IsBackground=true}.Start();
+        if(atSignIn){
+            DualSession.WaitForDesktop(delegate{
+                DualSunshine.CheckStartup();
+                screens.CheckLocal();
+                using(var probe=new DualAudio())probe.Find();
+            },()=>canceled,Thread.Sleep);
+        }
+        if(canceled)throw new OperationCanceledException();
+        sunshine.Find();screens.CheckLocal();audio.Open();screens.Open();
         Bounds=screens.Remote;
         ShowWindow(Handle,0);
         for(int i=0;i<keys.Length;i++)
             if(!RegisterHotKey(Handle,100+i,i<4?0u:0x4000u,(uint)(124+i)))
                 throw new Exception("Another app uses F"+(13+i)+". Close it so Moonlight can have its own controls.");
-        new Thread(Listen){IsBackground=true}.Start();
         Shown+=(s,e)=>Begin();
     }
     void Verify(){
@@ -113,7 +125,10 @@ internal sealed class DualHost : Form {
                 throw new Exception("Could not open the separate Moonlight library.");
             if(canceled){Close();return;}
             starting=true;
-            try{await Task.Run(()=>sunshine.Open(screens,audio.Remote,()=>canceled));}
+            try{
+                opening=Task.Run(()=>sunshine.Open(screens,audio.Remote,()=>canceled));
+                await opening;
+            }
             finally{starting=false;}
             if(canceled){Close();return;}
             Verify();
@@ -165,6 +180,8 @@ internal sealed class DualHost : Form {
         else there.Button(button);
     }
     protected override void WndProc(ref Message m){
+        IntPtr result;
+        if(windows.Handle(m.Msg,m.WParam,EndSession,out result)){m.Result=result;return;}
         if(m.Msg==0x312){
             int i=m.WParam.ToInt32()-100;
             if(i>=0&&i<keys.Length)Button(keys[i]);
@@ -181,6 +198,7 @@ internal sealed class DualHost : Form {
         }catch(Exception error){Finish(remote,false,error.Message);}
     }
     void Poll(){
+        if(windows.Pending||windows.Ending||closing)return;
         try{
             long now=elapsed.ElapsedMilliseconds;
             if(now>=checkAt){
@@ -206,18 +224,37 @@ internal sealed class DualHost : Form {
     static void Clean(Action action){
         try{action();}catch(Exception error){Failed(error);}
     }
+    void ClosePlayers(){
+        if(closing)return;
+        canceled=closing=true;tick.Stop();
+        for(int i=0;i<keys.Length;i++)UnregisterHotKey(Handle,i+100);
+        // Let both movies start closing before waiting for either one.
+        if(here!=null)Clean(here.RequestClose);
+        if(there!=null)Clean(there.RequestClose);
+        Clean(()=>Finish(false,false,null));Clean(()=>Finish(true,false,null));
+    }
+    void EndSession(){
+        canceled=true;
+        Send(new {@event="shutdown"});
+        if(opening!=null&&!opening.IsCompleted)try{opening.Wait(2000);}catch(AggregateException){}
+        ClosePlayers();
+        // Windows can terminate the app as soon as WM_ENDSESSION returns.
+        // Complete cleanup here, including the helper's display removal.
+        Restore();
+        BeginInvoke(new Action(Close));
+    }
     protected override void OnFormClosing(FormClosingEventArgs e){
-        if(starting){
+        if(starting&&!windows.Ending){
             canceled=true;e.Cancel=true;return;
         }
-        canceled=true;
-        closing=true;tick.Stop();
-        Clean(()=>Finish(false,false,null));Clean(()=>Finish(true,false,null));
-        for(int i=0;i<keys.Length;i++)UnregisterHotKey(Handle,i+100);
+        ClosePlayers();
         base.OnFormClosing(e);
     }
     void Restore(){
-        Clean(sunshine.Stop);Clean(screens.Dispose);Clean(audio.Dispose);Clean(sunshine.Restore);
+        if(restored)return;
+        restored=true;
+        Clean(sunshine.Stop);Clean(audio.Dispose);Clean(screens.Dispose);
+        Clean(()=>sunshine.Restore(windows.Ending));
         tick.Dispose();
     }
     string key;
@@ -234,7 +271,7 @@ internal sealed class DualHost : Form {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             using(var host=new DualHost{key=request.key}){
                 try{
-                    host.Prepare();
+                    host.Prepare(request.atSignIn);
                     Application.Run(host);
                 }finally{host.Restore();}
             }

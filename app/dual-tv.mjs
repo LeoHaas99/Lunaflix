@@ -1,7 +1,7 @@
 import {overlayArguments,playbackTitle} from './player.mjs';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
+import {existsSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 
@@ -31,9 +31,19 @@ export function dualHost(base,receive,closed){
  };
 }
 
+// This belongs to the installed copy, not a profile or library backup.
+// An empty flag carries no credentials, movie paths or old session keys.
+export function signInFlag(base){
+ const file=join(base,'dual','resume-at-sign-in');
+ return {
+  pending:()=>existsSync(file),
+  set:on=>{if(on)writeFileSync(file,'',{flag:'a'});else rmSync(file,{force:true});}
+ };
+}
+
 export class DualTV {
- constructor({profiles,cache,notify,host,running,settings=()=>({})}){
-  Object.assign(this,{profiles,cache,notify,host,running,settings});
+ constructor({profiles,cache,notify,host,running,settings=()=>({}),signIn}){
+  Object.assign(this,{profiles,cache,notify,host,running,settings,signIn});
   this.slots=new Map();
   this.state='off';
   this.error='';
@@ -42,7 +52,20 @@ export class DualTV {
   return {state:this.state,error:this.error,connected:!!this.connected,rate:this.state==='on'?this.rate:undefined,
    local:this.slots.has('local'),remote:this.slots.has('remote')};
  }
- async enable(){
+ async resume(available){
+  // The background shortcut runs at sign-in. Duplicate launches, a manual
+  // End and a failed or declined start must never produce a prompt loop.
+  if(this.state!=='off'||!this.signIn?.pending())return;
+  try{
+   this.signIn.set(false);
+   if(!await available())throw Error('Finish playback in MPC-BE first.');
+   await this.enable(true);
+  }catch(error){
+   if(this.state==='off')this.error='Could not resume Dual TV. '+error.message;
+   throw error;
+  }
+ }
+ async enable(atSignIn=false){
   if(this.state!=='off')throw Error('Dual TV is already active or changing modes.');
   this.state='starting';this.error='';
   try{
@@ -54,12 +77,13 @@ export class DualTV {
     this.key=null;this.send=null;this.state='off';this.connected=false;
     for(const room of [...this.slots.keys()])this.release(room);
    });
-   this.send({action:'start',key});
+   this.send({action:'start',key,atSignIn});
   }catch(error){this.state='off';this.error=error.message;throw error;}
  }
  disable(){
   if(this.state!=='on')throw Error('Wait for Dual TV to finish starting.');
   if(this.slots.size||this.connected)throw Error('Close both movies and disconnect Moonlight before ending Dual TV.');
+  this.signIn?.set(false);
   this.state='stopping';this.send(null);
  }
  room(launcher,key){
@@ -103,9 +127,17 @@ export class DualTV {
   else this.notify(room,slot.profile.id,error);
  }
  receive(m){
-  if(m.event==='ready'&&this.state==='starting'){this.rate=m.rate;this.state='on';return;}
+  if(m.event==='ready'&&this.state==='starting'){
+   this.rate=m.rate;this.state='on';
+   try{this.signIn?.set(true);}catch{this.error='Dual TV is on, but Windows could not save the sign-in preference.';}
+   return;
+  }
+  if(m.event==='shutdown'){this.state='stopping';return;}
   if(m.event==='connection'){this.connected=m.connected===true;return;}
-  if(m.event==='failed'){this.error=m.error;this.state='stopping';return;}
+  if(m.event==='failed'){
+   if(this.state==='on')try{this.signIn?.set(false);}catch{}
+   this.error=m.error;this.state='stopping';return;
+  }
   const s=this.slots.get(m.room);
   if(!s||s.ticket!==m.ticket)return;
   if(m.event==='error'){this.release(m.room,m.error);return;}

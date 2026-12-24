@@ -25,11 +25,11 @@ export function connectDualTV(post){
   button.classList.toggle('primary',state==='on');
   button.classList.toggle('secondary',state!=='on');
   status.textContent=data.error||(state==='off'?'Off · One TV at a time with MPC-BE. Disconnect Moonlight and close MPC-BE before starting.':
-   state==='starting'?'Approve the temporary display in Windows. Wait for On before opening Moonlight. This can take a minute.':
+   state==='starting'?'Waiting for the LG, audio and Sunshine. Approve the Windows display prompt when it appears. Wait for On before opening Moonlight.':
    state==='stopping'?'Restoring your usual Sunshine session…':
    'On · 4K HDR '+data.rate+' Hz · '+(data.connected?'Moonlight connected':'Open Lunaflix TV in Moonlight')+
    (playing?' · Playing on '+[data.local&&'this LG',data.remote&&'Moonlight'].filter(Boolean).join(' and '):'')+
-   '. Close both movies and disconnect Moonlight to end Dual TV. Use different profiles for separate watch histories. Move the mouse or press Down here. Use Down on the LG remote in Moonlight. The gear opens audio and subtitles. Back returns to the library.');
+   '. Leave on to resume at Windows sign-in. To keep it off, close both movies, disconnect Moonlight and choose End Dual TV. Use different profiles for separate watch histories. Move the mouse or press Down here. Use Down on the LG remote in Moonlight. The gear opens audio and subtitles. Back returns to the library.');
  }
  async function refresh(){
   if(busy||!document.querySelector('#settingsDialog').open)return;
@@ -50,5 +50,5 @@ export function connectDualTV(post){
   }catch(e){busy=false;button.disabled=false;status.textContent=e.message;}
  };
  new MutationObserver(refresh).observe(document.querySelector('#settingsDialog'),{attributes:true,attributeFilter:['open']});
- setInterval(()=>{if(state!=='off')refresh();},1500);
+ setInterval(refresh,1500);
 }

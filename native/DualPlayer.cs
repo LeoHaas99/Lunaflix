@@ -55,7 +55,7 @@ internal sealed class DualPlayer : IDisposable {
     double position,duration;
     int source;
     long nextSave;
-    bool attached;
+    bool attached,closeRequested;
     internal int Id{get{return movie==null?0:movie.Id;}}
     internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output){
         Room=room;Ticket=ticket;send=output;remote=room=="remote";this.screen=screen;
@@ -182,13 +182,17 @@ internal sealed class DualPlayer : IDisposable {
         return false;
     }
     internal void Finish(bool ended){Report("closed",ended);}
+    internal void RequestClose(){
+        if(closeRequested||movie==null||movie.HasExited)return;
+        var target=window==IntPtr.Zero?MovieWindow():window;
+        if(target!=IntPtr.Zero&&Owner(target)==movie.Id)closeRequested=PostMessage(target,0x10,IntPtr.Zero,IntPtr.Zero);
+    }
     public void Dispose(){
         bool restore=!remote&&movie!=null&&Owner(GetForegroundWindow())==movie.Id;
         if(close!=null)close.Dispose();
         if(movie!=null){
             if(!movie.HasExited){
-                var target=window==IntPtr.Zero?MovieWindow():window;
-                if(target!=IntPtr.Zero&&Owner(target)==movie.Id)PostMessage(target,0x10,IntPtr.Zero,IntPtr.Zero);
+                RequestClose();
                 if(!movie.WaitForExit(3000)&&!movie.HasExited)movie.Kill();
             }
             movie.Dispose();
