@@ -39,7 +39,8 @@ internal static class DualChecks {
         for(int i=0;i<numbers.Length;i+=2)bindings.Add(numbers[i],numbers[i+1]);
         Check(bindings.Count==254&&bindings.Values.All(v=>v>=124&&v<=135));
         Check(bindings[37]==124&&bindings[38]==125&&bindings[39]==126&&bindings[40]==127);
-        Check(bindings[13]==128&&bindings[179]==128&&bindings[27]==129&&bindings[8]==129);
+        Check(bindings[13]==128&&bindings[32]==128&&bindings[41]==128&&bindings[179]==128);
+        Check(bindings[27]==129&&bindings[8]==129);
         Check(bindings[173]==135&&bindings[174]==135&&bindings[175]==135);
 
         const string lg=@"\\.\DISPLAY1",virtualScreen=@"\\.\DISPLAY11";

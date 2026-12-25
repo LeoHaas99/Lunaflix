@@ -54,7 +54,9 @@ internal sealed class DualSunshine {
     // Unused remote buttons, including volume, are consumed by F24.
     internal static string Bindings(){
         var map=new Dictionary<int,int>{
-            {37,124},{38,125},{39,126},{40,127},{13,128},{32,128},{179,128},
+            {37,124},{38,125},{39,126},{40,127},
+            // Enter, Space, Select and Play/Pause all confirm the highlighted item.
+            {13,128},{32,128},{41,128},{179,128},
             {8,129},{27,129},{166,129},{178,129},{36,130},{33,131},{34,132},
             {176,133},{177,134}
         };

@@ -3,7 +3,7 @@ import {execFile,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {promisify} from 'node:util';
-import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,rmdirSync,writeFileSync} from 'node:fs';
+import {copyFileSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,rmdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,6 +21,42 @@ test('Windows rejects a primary, missing or SDR output and reserves the Moonligh
   '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Management.dll',
   ...['DualSession','DualSunshine','DualScreens','DualDisplay','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
     .map(name=>join('native',name+'.cs')),join('tests','DualChecks.cs')],options);
+ execFileSync(exe,[],options);
+});
+
+test('Moonlight highlights and activates a profile while the PC keeps Windows focus',
+ {skip:process.platform!=='win32'},t=>{
+ const dual=join(process.env.LOCALAPPDATA,'Programs','Lunaflix','dual');
+ const dlls=['Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll'];
+ if(!dlls.every(d=>existsSync(join(dual,d))))return t.skip('Optional Dual TV WebView2 components are not installed.');
+ const dir=mkdtempSync(join(tmpdir(),'lunaflix-remote-')),at=file=>join(dir,file);
+ t.after(()=>rmSync(dir,{force:true,recursive:true,maxRetries:10,retryDelay:100}));
+ const cwd=fileURLToPath(new URL('..',import.meta.url));
+ for(const dll of dlls)copyFileSync(join(dual,dll),at(dll));
+ cpSync(join(cwd,'app','public'),at('public'),{recursive:true});
+ // Use the actual remote bridge, navigation and styles against an offline two-profile fixture.
+ const page=at('public/index.html');
+ writeFileSync(page,readFileSync(page,'utf8').replace('<script src="/app.js" type="module"></script>',`<script type="module">
+  import {connectTV} from './tv.js';
+  import {connectDualTV} from './dual-tv.js';
+  connectDualTV();connectTV(()=>{});
+  for(const id of ['first','second']){
+   const el=document.createElement('button');
+   el.id=id;el.dataset.viewer=id;el.className='viewer-tile';
+   el.innerHTML='<span class="avatar-tile"></span>';
+   el.onclick=()=>window.chosen=id;
+   document.querySelector('#viewerList').append(el);
+  }
+  document.querySelector('#profilesDialog').showModal();
+ </script>`));
+ const options={cwd,windowsHide:true,timeout:30000};
+ const csc=join(process.env.WINDIR,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
+ const exe=at('DualRemoteChecks.exe');
+ execFileSync(csc,['/nologo','/platform:x64','/codepage:65001','/main:DualRemoteChecks','/out:'+exe,
+  '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Management.dll',
+  ...dlls.slice(0,2).map(d=>'/r:'+at(d)),
+  ...['DualHost','DualSession','DualSunshine','DualScreens','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
+    .map(name=>join('native',name+'.cs')),join('tests','DualRemoteChecks.cs')],options);
  execFileSync(exe,[],options);
 });
 

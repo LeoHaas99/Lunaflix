@@ -100,6 +100,17 @@ internal sealed class DualHost : Form {
             throw new Exception("The Windows display layout or HDR changed. Dual TV has stopped.");
         audio.Check();
     }
+    internal static async Task ConfigureLibrary(CoreWebView2 core){
+        core.Settings.AreDevToolsEnabled=false;
+        core.Settings.AreDefaultContextMenusEnabled=false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled=false;
+        core.Settings.IsZoomControlEnabled=false;
+        core.Settings.IsStatusBarEnabled=false;
+        // This window must never take Windows focus from the local LG. In
+        // an inactive WebView, focus() moves activeElement but paints no
+        // :focus / :focus-within styles. Emulate focus inside this page only.
+        await core.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled","{\"enabled\":true}");
+    }
     async void Begin(){
         try{
             var r=screens.Remote;
@@ -110,11 +121,7 @@ internal sealed class DualHost : Form {
             var env=await CoreWebView2Environment.CreateAsync(null,folder);
             await web.EnsureCoreWebView2Async(env);
             var core=web.CoreWebView2;
-            core.Settings.AreDevToolsEnabled=false;
-            core.Settings.AreDefaultContextMenusEnabled=false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled=false;
-            core.Settings.IsZoomControlEnabled=false;
-            core.Settings.IsStatusBarEnabled=false;
+            await ConfigureLibrary(core);
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.NavigationStarting+=(s,e)=>e.Cancel=!e.Uri.StartsWith(home,StringComparison.Ordinal);
             core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
