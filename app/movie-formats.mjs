@@ -38,6 +38,14 @@ function dynamicRange(video,text){
  if(/\bhlg\b/i.test(text))return 'HLG';
 }
 
+// Playback needs evidence from the same video track. An edition name,
+// a "4K HDR" filename or a high-resolution cover is not enough.
+export function nativeUhdHdr({streams=[]}){
+ const tracks=streams.filter(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
+ const video=tracks.find(s=>s.disposition?.default)||tracks[0];
+ return !!video&&['4K','8K'].includes(resolution(video,''))&&!!dynamicRange(video,'');
+}
+
 const codecs={truehd:'TrueHD',eac3:'DD+',ac3:'DD',dts:'DTS',aac:'AAC',flac:'FLAC',opus:'Opus',mp3:'MP3',alac:'ALAC',vorbis:'Vorbis'};
 function audioFormat(audio,text){
  const info=[audio.profile,audio.tags?.title].join(' ');

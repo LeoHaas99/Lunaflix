@@ -1,4 +1,5 @@
 import {overlayArguments,playbackTitle} from './player.mjs';
+import {nativeUhdHdr} from './movie-formats.mjs';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {existsSync,rmSync,writeFileSync} from 'node:fs';
@@ -42,9 +43,16 @@ function installationFlag(file){
  };
 }
 
+async function needsLocalRtx(probe,file){
+ // Unknown formats keep the owner's existing priority policy. A failed
+ // probe must never stop MPC-BE from opening a playable file.
+ try{return !nativeUhdHdr(await probe(file));}
+ catch{return true;}
+}
+
 export class DualTV {
- constructor({profiles,cache,notify,host,running,settings=()=>({}),signIn,localRtx}){
-  Object.assign(this,{profiles,cache,notify,host,running,settings,signIn,localRtx});
+ constructor({profiles,cache,notify,host,running,settings=()=>({}),signIn,localRtx,probe}){
+  Object.assign(this,{profiles,cache,notify,host,running,settings,signIn,localRtx,probe});
   this.slots=new Map();
   this.state='off';
   this.error='';
@@ -117,9 +125,14 @@ export class DualTV {
     this.release(room,'This TV’s player did not start.');
    },30000);
    slot.timeout=timeout;
-   const preferLocalRtx=room==='local'&&!!this.localRtx?.pending();
-   try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start),preferLocalRtx});}
-   catch(error){this.release(room,error.message);}
+   const launch=preferLocalRtx=>{
+    // A slow probe can outlive its slot or the entire Dual TV session.
+    if(this.slots.get(room)!==slot||this.state!=='on')return;
+    try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start),preferLocalRtx});}
+    catch(error){this.release(room,error.message);}
+   };
+   if(room==='local'&&this.localRtx?.pending())needsLocalRtx(this.probe,item.path).then(launch);
+   else launch(false);
   });
  }
  release(room,error){

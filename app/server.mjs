@@ -116,7 +116,7 @@ const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupD
 await backups.init();
 const playbackClients=new Set();
 const dual=new DualTV({
- signIn:signInFlag(base),localRtx:localRtxFlag(base),
+ signIn:signInFlag(base),localRtx:localRtxFlag(base),probe:formats.probe,
  profiles,cache:()=>playback.cache,running:playerRunning,
  settings:()=>({player:settings.player,appearance:get('appearance',null),ffmpeg:install.phone?.ffmpeg}),
  host:(receive,closed)=>dualHost(base,receive,closed),

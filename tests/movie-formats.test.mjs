@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {movieLabel,automaticEdition} from '../app/movie-formats.mjs';
+import {movieLabel,automaticEdition,nativeUhdHdr} from '../app/movie-formats.mjs';
+
+test('native UHD HDR requires both properties on the main video track',()=>{
+ const uhd={codec_type:'video',width:3840,height:1608};
+ const hdr={...uhd,color_transfer:'smpte2084'};
+ const sdr={...uhd,color_transfer:'bt709',pix_fmt:'yuv420p10le',tags:{title:'Dolby Vision'}};
+ const cover={...hdr,disposition:{attached_pic:1,default:1}};
+ const hd={...hdr,width:1920,height:1080};
+ const check=(...streams)=>nativeUhdHdr({streams,title:'Film.2160p.HDR10.DV'});
+ assert.equal(check(hdr),true);
+ assert.equal(check({...uhd,height:2160,color_transfer:'arib-std-b67'}),true);
+ for(const side_data_type of ['DOVI configuration record','Dolby Vision','HDR10+ (SMPTE 2094-40)']){
+  assert.equal(check({...uhd,side_data_list:[{side_data_type}]}),true);
+ }
+ assert.equal(check(cover,hd),false);
+ assert.equal(check(sdr,hd),false);
+ assert.equal(check(hdr,{...sdr,disposition:{default:1}}),false);
+ assert.equal(check(uhd),false);
+ assert.equal(check(),false);
+});
 
 test('embedded release titles and real tracks identify renamed movies',()=>{
  const streams=[

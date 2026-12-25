@@ -3,6 +3,7 @@ import {execFile,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {promisify} from 'node:util';
+import {setImmediate as nextTurn} from 'node:timers/promises';
 import {copyFileSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,rmdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -93,10 +94,10 @@ test('Windows sign-in requests a fresh session only when the installation has a 
  ]);
 });
 
-function setup(signIn,localRtx){
+function setup(signIn,localRtx,probe){
  const sent=[],closed=[],records=[];
  let receive,exit;
- const tv=new DualTV({signIn,localRtx,
+ const tv=new DualTV({signIn,localRtx,probe,
   running:async()=>false,cache:()=>({}),
   settings:()=>({player:'installed-mpc-be64.exe',ffmpeg:'installed-ffmpeg.exe'}),
   profiles:{
@@ -203,28 +204,62 @@ test('Sign-in leaves existing playback alone and never repeats failed display ap
  lost.send({event:'failed',error:'Display lost'});lost.exit();
  assert.equal(saved().pending(),false);
 });
-test('RTX priority follows only the local player in either launch order when enabled',async t=>{
+test('RTX priority skips native UHD HDR on the LG in either launch order',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'lunaflix-rtx-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  mkdirSync(join(dir,'dual'));
  const pref=localRtxFlag(dir);
  assert.equal(pref.pending(),false);
- for(const enabled of [false,true]){
+ for(const [enabled,width,color_transfer,priority] of [
+  [false,1920,'bt709',false],
+  [true,1920,'bt709',true],
+  [true,1920,'smpte2084',true],
+  [true,3840,'bt709',true],
+  [true,3840,'smpte2084',false],
+ ]){
   for(const localFirst of [true,false]){
    pref.set(enabled);
-   const {tv,start,sent,connection,event}=setup(signInFlag(dir),localRtxFlag(dir));
+   const probes=[];
+   const {tv,start,sent,connection,event}=setup(signInFlag(dir),localRtxFlag(dir),async file=>{
+    probes.push(file);
+    return {streams:[{codec_type:'video',width,height:width*9/16,color_transfer}]};
+   });
    await start();connection(true);
    assert.equal(tv.status().preferLocalRtx,enabled);
    const remote={launcher:'moonlight',roomKey:sent[0].key};
    const a=tv.play(viewer('1'),movie,localFirst?local:remote);
+   await nextTurn();
    event(1,'progress');await a;
    const b=tv.play(viewer('2'),other,localFirst?remote:local);
+   await nextTurn();
    event(2,'progress');await b;
-   assert.deepEqual(sent.slice(1).map(x=>x.preferLocalRtx),[enabled&&localFirst,enabled&&!localFirst]);
+   assert.deepEqual(probes,enabled?[localFirst?movie.path:other.path]:[]);
+   assert.deepEqual(sent.slice(1).map(x=>x.preferLocalRtx),[priority&&localFirst,priority&&!localFirst]);
    event(1,'closed');event(2,'closed');connection(false);tv.disable();
    assert.equal(localRtxFlag(dir).pending(),enabled);
   }
  }
+});
+test('unavailable metadata keeps priority and a late result cannot start a movie in a new session',async()=>{
+ const pending=Promise.withResolvers();
+ let calls=0;
+ const {tv,start,sent,event,exit}=setup(null,{pending:()=>true},async()=>{
+  if(++calls===1)return pending.promise;
+  throw Error('ffprobe unavailable');
+ });
+ await start();
+ const old=tv.play(viewer('1'),movie,local);
+ assert.throws(()=>tv.play(viewer('2'),other,local),/Close/);
+ exit();await assert.rejects(old,/closed/);
+ await start();
+ const current=tv.play(viewer('2'),other,local);
+ pending.resolve({streams:[]});
+ await nextTurn();
+ assert.deepEqual(sent.map(m=>m.action),['start','start','play']);
+ assert.equal(sent[2].path,other.path);
+ assert.equal(sent[2].preferLocalRtx,true);
+ event(2,'progress');await current;
+ event(2,'closed');tv.disable();
 });
 test('Dual TV pins Moonlight to its current session and saves simultaneous views separately',async()=>{
  const {tv,start,sent,send,event,closed,records,exit,connection}=setup();
