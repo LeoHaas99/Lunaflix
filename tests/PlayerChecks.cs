@@ -329,6 +329,22 @@ internal static class PlayerChecks {
         }
     }
 
+    static void CheckRtxPause(){
+        using(var s=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
+            const ulong state=0x50000002;
+            s.Apply(0x50000003,"|||clip.mkv|300");
+            s.Apply(state,"1");s.YieldRtx(100);
+            Check(!s.Yielding&&!s.ResumeDue(2200),"manual pause stays paused");
+            s.Apply(state,"0");s.YieldRtx(3000);s.Apply(state,"1");s.YieldRtx(4100);
+            Check(s.Yielding&&!s.ResumeDue(4999)&&s.ResumeDue(5000)&&!s.ResumeDue(5100),"one two-second pause");
+            s.Apply(state,"0");s.YieldRtx(6000);s.Apply(state,"1");s.Post(MpcSession.PlayPause);
+            Check(!s.ResumeDue(8200),"manual playback change wins");
+            s.Apply(state,"0");s.YieldRtx(9000);s.Apply(state,"1");s.Apply(state,"2");
+            Check(!s.ResumeDue(11100),"stop cancels automatic resume");
+            s.Apply(state,"0");s.YieldRtx(12000);s.Apply(state,"1");s.Apply(0x50000001,"0");
+            Check(!s.ResumeDue(14000),"no resume after unloading");
+        }
+    }
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="--test-player")return TestPlayer();
@@ -341,6 +357,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(false,10020,250,110) && !clicks.Up(),"leave other windows and buttons alone");
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
+            CheckRtxPause();
             CheckMoonlight();
             CheckDualControls();
             CheckBlackScreen();

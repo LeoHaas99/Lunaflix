@@ -14,7 +14,7 @@ export function connectDualTV(post){
   });
  }
  if(launcher!=='desktop'){panel.hidden=true;return;}
- const status=document.querySelector('#dualStatus');
+ const status=document.querySelector('#dualStatus'),priority=document.querySelector('#preferLocalRtx');
  let state='off',busy=false,request=0;
  function present(data){
   state=data.state;
@@ -22,6 +22,8 @@ export function connectDualTV(post){
   const wait=state==='starting'||state==='stopping';
   button.textContent=state==='starting'?'Starting…':state==='stopping'?'Restoring…':state==='on'?'End Dual TV':'Start Dual TV';
   button.disabled=wait||busy;
+  priority.checked=data.preferLocalRtx===true;
+  priority.disabled=wait||busy;
   button.classList.toggle('primary',state==='on');
   button.classList.toggle('secondary',state!=='on');
   status.textContent=data.error||(state==='off'?'Off · One TV at a time with MPC-BE. Disconnect Moonlight and close MPC-BE before starting.':
@@ -41,14 +43,19 @@ export function connectDualTV(post){
    if(id===request)present(data);
   }catch{if(id===request)status.textContent='Cannot reach Lunaflix. Reopen Settings to try again.';}
  }
- button.onclick=async()=>{
+ async function change(options){
   if(busy)return;
-  ++request;busy=true;button.disabled=true;
+  ++request;busy=true;button.disabled=priority.disabled=true;
   try{
-   const data=await post('dual-tv',{enabled:state==='off'});
+   const data=await post('dual-tv',options);
    busy=false;present(data);
-  }catch(e){busy=false;button.disabled=false;status.textContent=e.message;}
- };
+  }catch(e){
+   if('preferLocalRtx' in options)priority.checked=!options.preferLocalRtx;
+   busy=false;button.disabled=priority.disabled=false;status.textContent=e.message;
+  }
+ }
+ button.onclick=()=>change({enabled:state==='off'});
+ priority.onchange=()=>change({preferLocalRtx:priority.checked});
  new MutationObserver(refresh).observe(document.querySelector('#settingsDialog'),{attributes:true,attributeFilter:['open']});
  setInterval(refresh,1500);
 }

@@ -60,6 +60,7 @@ internal sealed class DualPlayer : IDisposable {
     long focusUntil;
     bool attached,closeRequested;
     internal int Id{get{return movie==null?0:movie.Id;}}
+    internal bool Ready{get{return attached&&!closeRequested;}}
     internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output){
         Room=room;Ticket=ticket;send=output;remote=room=="remote";this.screen=screen;
     }
@@ -145,6 +146,10 @@ internal sealed class DualPlayer : IDisposable {
         int vk=key=="Enter"?13:key=="Escape"?27:key=="ArrowLeft"?37:key=="ArrowUp"?38:
                key=="ArrowRight"?39:key=="ArrowDown"?40:0;
         if(vk!=0)PostMessage(receiver,0x8421,new IntPtr(vk),IntPtr.Zero);
+    }
+    internal void YieldRtx(){
+        if(remote&&Ready&&receiver!=IntPtr.Zero&&Owner(receiver)==overlay.Id)
+            PostMessage(receiver,0x8422,new IntPtr(movie.Id),IntPtr.Zero);
     }
     void Report(string kind,bool ended){
         lock(sync){

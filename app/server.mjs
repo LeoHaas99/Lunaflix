@@ -1,4 +1,4 @@
-import {DualTV,dualHost,signInFlag} from './dual-tv.mjs';
+import {DualTV,dualHost,localRtxFlag,signInFlag} from './dual-tv.mjs';
 import {PlayerExitMonitor} from './player-exit.mjs';
 import {Profiles} from './profiles.mjs';
 import {favoriteCatalog,updateFavorites} from './public/favorites.js';
@@ -116,7 +116,7 @@ const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupD
 await backups.init();
 const playbackClients=new Set();
 const dual=new DualTV({
- signIn:signInFlag(base),
+ signIn:signInFlag(base),localRtx:localRtxFlag(base),
  profiles,cache:()=>playback.cache,running:playerRunning,
  settings:()=>({player:settings.player,appearance:get('appearance',null),ffmpeg:install.phone?.ffmpeg}),
  host:(receive,closed)=>dualHost(base,receive,closed),
@@ -276,9 +276,13 @@ const server=http.createServer(async(req,res)=>{
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    const roomKey=req.headers['x-lunaflix-room'];
    if(url.pathname==='/api/dual-tv'){
-    if(typeof arg?.enabled!=='boolean')return json(res,400,{error:'Choose whether to start Dual TV.'});
     if(roomKey||port!==47831||process.env.REELROOM_DATA)
      return json(res,403,{error:'Start Dual TV from the installed desktop app.'});
+    if(typeof arg?.preferLocalRtx==='boolean'&&arg.enabled===undefined){
+     try{dual.localRtx.set(arg.preferLocalRtx);return json(res,200,dual.status());}
+     catch{return json(res,409,{error:'Could not save RTX priority. Check the Dual TV installation.'});}
+    }
+    if(typeof arg?.enabled!=='boolean')return json(res,400,{error:'Choose whether to start Dual TV.'});
     try{
      if(arg.enabled&&arg.atSignIn===true)await sessions.serial(()=>dual.resume(()=>sessions.collectIfIdle()));
      else if(arg.enabled)await sessions.serial(async()=>{

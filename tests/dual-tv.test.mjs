@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-import {DualTV,dualHost,signInFlag} from '../app/dual-tv.mjs';
+import {DualTV,dualHost,localRtxFlag,signInFlag} from '../app/dual-tv.mjs';
 import {ProfilePlayback} from '../app/profile-playback.mjs';
 
 test('Windows rejects a primary, missing or SDR output and reserves the Moonlight keys',{skip:process.platform!=='win32'},t=>{
@@ -93,10 +93,10 @@ test('Windows sign-in requests a fresh session only when the installation has a 
  ]);
 });
 
-function setup(signIn){
+function setup(signIn,localRtx){
  const sent=[],closed=[],records=[];
  let receive,exit;
- const tv=new DualTV({signIn,
+ const tv=new DualTV({signIn,localRtx,
   running:async()=>false,cache:()=>({}),
   settings:()=>({player:'installed-mpc-be64.exe',ffmpeg:'installed-ffmpeg.exe'}),
   profiles:{
@@ -202,6 +202,29 @@ test('Sign-in leaves existing playback alone and never repeats failed display ap
  const lost=setup(saved());await lost.start();
  lost.send({event:'failed',error:'Display lost'});lost.exit();
  assert.equal(saved().pending(),false);
+});
+test('RTX priority is opt-in and only requests a handoff when the local movie starts second',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'lunaflix-rtx-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ mkdirSync(join(dir,'dual'));
+ const pref=localRtxFlag(dir);
+ assert.equal(pref.pending(),false);
+ for(const enabled of [false,true]){
+  for(const localFirst of [true,false]){
+   pref.set(enabled);
+   const {tv,start,sent,connection,event}=setup(signInFlag(dir),localRtxFlag(dir));
+   await start();connection(true);
+   assert.equal(tv.status().preferLocalRtx,enabled);
+   const remote={launcher:'moonlight',roomKey:sent[0].key};
+   const a=tv.play(viewer('1'),movie,localFirst?local:remote);
+   event(1,'progress');await a;
+   const b=tv.play(viewer('2'),other,localFirst?remote:local);
+   event(2,'progress');await b;
+   assert.deepEqual(sent.slice(1).map(x=>x.preferLocalRtx),[false,enabled&&!localFirst]);
+   event(1,'closed');event(2,'closed');connection(false);tv.disable();
+   assert.equal(localRtxFlag(dir).pending(),enabled);
+  }
+ }
 });
 test('Dual TV pins Moonlight to its current session and saves simultaneous views separately',async()=>{
  const {tv,start,sent,send,event,closed,records,exit,connection}=setup();

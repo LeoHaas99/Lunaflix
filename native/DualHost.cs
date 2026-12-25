@@ -31,7 +31,7 @@ internal sealed class DualHost : Form {
     readonly WebView2 web=new WebView2{Dock=DockStyle.Fill,TabStop=false,Enabled=false};
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=160};
     readonly Stopwatch elapsed=Stopwatch.StartNew();
-    DualPlayer here,there;
+    DualPlayer here,there,yieldFrom;
     long checkAt,missing;
     bool connected,ready,closing,starting,restored;
     Task opening;
@@ -40,6 +40,7 @@ internal sealed class DualHost : Form {
     public class Request {
         public string action{get;set;}
         public bool atSignIn{get;set;}
+        public bool preferLocalRtx{get;set;}
         public string key{get;set;}
         public string room{get;set;}
         public string ticket{get;set;}
@@ -161,7 +162,10 @@ internal sealed class DualHost : Form {
                 there=player;
                 // Keep the library underneath MPC-BE, on the same monitor.
                 SetWindowPos(Handle,new IntPtr(-2),0,0,0,0,0x13);
-            }else here=player;
+            }else{
+                here=player;
+                yieldFrom=request.preferLocalRtx?there:null;
+            }
             player.Open(request.player,request.path,remote?audio.Remote:audio.Local,
                 remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg);
         }catch(Exception error){
@@ -172,6 +176,7 @@ internal sealed class DualHost : Form {
     void Finish(bool remote,bool ended,string problem){
         var player=remote?there:here;
         if(player==null)return;
+        yieldFrom=null;
         if(remote)there=null;else here=null;
         try{
             if(problem!=null)Send(new {@event="error",room=player.Room,ticket=player.Ticket,error=problem});
@@ -202,6 +207,12 @@ internal sealed class DualHost : Form {
         try{
             bool ended;
             if(player.Poll(out ended))Finish(remote,ended,null);
+            else if(!remote&&yieldFrom!=null&&player.Ready){
+                // Never pause the other room for a failed local launch, or
+                // send a delayed request to a different movie.
+                var first=yieldFrom;yieldFrom=null;
+                if(first==there&&connected)first.YieldRtx();
+            }
         }catch(Exception error){Finish(remote,false,error.Message);}
     }
     void Poll(){

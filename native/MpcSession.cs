@@ -9,7 +9,7 @@ using System.Windows.Interop;
 // Local MPC-BE /slave protocol (mpcapi.h). The renderer, filters, playback
 // engine, input focus and history all stay in the normal MPC-BE process.
 internal sealed class MpcSession : IDisposable {
-    internal const int Pause=888, PlayPause=889, Options=815, PlayerMenu=949, SubtitleMenu=1001, AudioMenu=1000;
+    internal const int Play=887, Pause=888, PlayPause=889, Options=815, PlayerMenu=949, SubtitleMenu=1001, AudioMenu=1000;
     const int CopyData=0x4a, Command=0x111;
     const uint Connect=0x50000000, LoadState=0x50000001, PlayMode=0x50000002,
         NowPlaying=0x50000003, Subtitles=0x50000004, Audio=0x50000005,
@@ -56,6 +56,10 @@ internal sealed class MpcSession : IDisposable {
     bool disconnected,positionReceived;
     public IntPtr Target { get; private set; }
     public Action<int> Direction {get;set;}
+    public Action YieldRequested {get;set;}
+    string playMode;
+    long resumeAt;
+    internal bool Yielding {get{return resumeAt!=0;}}
     public uint ProcessId {get{return pid;}}
     public bool Loaded { get; private set; }
     public bool Paused { get; private set; }
@@ -95,6 +99,11 @@ internal sealed class MpcSession : IDisposable {
         } catch(ArgumentException){return false;}
     }
     IntPtr Receive(IntPtr h,int message,IntPtr sender,IntPtr data,ref bool handled) {
+        if(message==0x8422&&YieldRequested!=null&&pid!=0&&sender.ToInt64()==pid){
+            handled=true;
+            receiver.Dispatcher.BeginInvoke(YieldRequested);
+            return IntPtr.Zero;
+        }
         if(message==0x8421&&Direction!=null){
             handled=true;
             int key=sender.ToInt32();
@@ -113,14 +122,19 @@ internal sealed class MpcSession : IDisposable {
     }
     internal void Apply(ulong command,string value) {
         switch(command) {
-            case Disconnect: disconnected=true;break;
+            case Disconnect: disconnected=true;CancelYield();break;
             case LoadState:
                 if(value!="2"){
+                    playMode=null;CancelYield();
                     Loaded=false; Duration=0; Seconds=0;
                     Sound=new Tracks(); Captions=new Tracks();
                 }
                 break;
-            case PlayMode: Paused=value!="0";break;
+            case PlayMode:
+                playMode=value;
+                Paused=value!="0";
+                if(value!="1")CancelYield();
+                break;
             case NowPlaying:
                 var parts=Fields(value);
                 int duration;
@@ -152,7 +166,21 @@ internal sealed class MpcSession : IDisposable {
         finally { Marshal.FreeHGlobal(data.text); }
     }
     public void Post(int id) {
+        if(id==PlayPause||id==Pause||id==Play)CancelYield();
         if(Alive)PostMessage(Target,Command,new IntPtr(id),IntPtr.Zero);
+    }
+    // A short break in frame delivery lets NVIDIA choose the other video.
+    // Only resume our own pause, never an existing pause, stop or new file.
+    internal void YieldRtx(long now){
+        if(!Loaded||playMode!="0"||Yielding)return;
+        Post(Pause);
+        resumeAt=now+2000;
+    }
+    internal void CancelYield(){resumeAt=0;}
+    internal bool ResumeDue(long now){
+        if(!Yielding||now<resumeAt)return false;
+        CancelYield();
+        return Loaded&&playMode=="1";
     }
     public void Back() {
         if(!Alive)return;

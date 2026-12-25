@@ -33,8 +33,9 @@ export function dualHost(base,receive,closed){
 
 // This belongs to the installed copy, not a profile or library backup.
 // An empty flag carries no credentials, movie paths or old session keys.
-export function signInFlag(base){
- const file=join(base,'dual','resume-at-sign-in');
+export const signInFlag=base=>installationFlag(join(base,'dual','resume-at-sign-in'));
+export const localRtxFlag=base=>installationFlag(join(base,'dual','prefer-local-rtx'));
+function installationFlag(file){
  return {
   pending:()=>existsSync(file),
   set:on=>{if(on)writeFileSync(file,'',{flag:'a'});else rmSync(file,{force:true});}
@@ -42,15 +43,15 @@ export function signInFlag(base){
 }
 
 export class DualTV {
- constructor({profiles,cache,notify,host,running,settings=()=>({}),signIn}){
-  Object.assign(this,{profiles,cache,notify,host,running,settings,signIn});
+ constructor({profiles,cache,notify,host,running,settings=()=>({}),signIn,localRtx}){
+  Object.assign(this,{profiles,cache,notify,host,running,settings,signIn,localRtx});
   this.slots=new Map();
   this.state='off';
   this.error='';
  }
  status(){
   return {state:this.state,error:this.error,connected:!!this.connected,rate:this.state==='on'?this.rate:undefined,
-   local:this.slots.has('local'),remote:this.slots.has('remote')};
+   local:this.slots.has('local'),remote:this.slots.has('remote'),preferLocalRtx:!!this.localRtx?.pending()};
  }
  async resume(available){
   // The background shortcut runs at sign-in. Duplicate launches, a manual
@@ -116,7 +117,8 @@ export class DualTV {
     this.release(room,'This TV’s player did not start.');
    },30000);
    slot.timeout=timeout;
-   try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start)});}
+   const preferLocalRtx=room==='local'&&this.slots.has('remote')&&!!this.localRtx?.pending();
+   try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start),preferLocalRtx});}
    catch(error){this.release(room,error.message);}
   });
  }

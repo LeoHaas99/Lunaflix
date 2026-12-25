@@ -75,7 +75,12 @@ internal sealed class Player : IDisposable {
         title=label;style=overlayStyle;
         previews=previewSource;
         session=new MpcSession(channel);
-        if(moonlight)session.Direction=StreamDirection;
+        if(moonlight){
+            session.Direction=StreamDirection;
+            session.YieldRequested=delegate{
+                if(active&&session.Alive&&!black.Active)session.YieldRtx(clock.ElapsedMilliseconds);
+            };
+        }
         if(lgStream)refresh=new MoonlightRefresh(()=>SunshineStream.Connected()==true);
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
@@ -115,6 +120,7 @@ internal sealed class Player : IDisposable {
     }
     void ShowBlackScreen() {
         if(!active || black.Active || (!moonlight&&GetForegroundWindow()!=session.Target))return;
+        session.CancelYield();
         if(refresh!=null)refresh.Stop();
         fading=resumed=false;
         view.Reset();
@@ -284,6 +290,7 @@ internal sealed class Player : IDisposable {
         long now=clock.ElapsedMilliseconds;
         if(session.Target==IntPtr.Zero && now<15000)return;
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
+        if(moonlight&&session.ResumeDue(now)){session.Post(MpcSession.Play);return;}
         Bounds bounds;
         if(!session.Loaded || title==null || !Fullscreen(out bounds)) {
             // Starting the second renderer can momentarily change foreground
@@ -339,11 +346,12 @@ internal sealed class Player : IDisposable {
         int threshold=view!=null && view.Selected!=null?10:2;
         bool moved=inside && (Math.Abs(pos.x-previous.x)>threshold || Math.Abs(pos.y-previous.y)>threshold);
         if(moved || !inside)previous=pos;
-        bool changed=paused!=session.Paused;
+        // Don't bring up the control bar for a scheduled RTX pause.
+        bool changed=!session.Yielding&&paused!=session.Paused;
         bool playingAgain=active && changed && !session.Paused;
         bool show=!active || moved || changed || !bounds.Equals(screen);
         if(active && !bounds.Equals(screen)){Hide();RestoreFlybar();}
-        paused=session.Paused;
+        if(!session.Yielding)paused=session.Paused;
         screen=bounds;
         if(!active || changed || (show && !window.IsVisible) || now>=nextPoll) {
             if(!ConfirmSession())return;
