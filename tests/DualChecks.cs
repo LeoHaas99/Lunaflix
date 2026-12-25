@@ -61,8 +61,15 @@ internal static class DualChecks {
         Check(DualScreens.IsOurs(@"ROOT\MTTVDD")&&!DualScreens.IsOurs(@"PCI\DISPLAY"));
         const string prefix="{0.0.0.00000000}.";
         string endpoint=prefix+id,second=prefix+Guid.NewGuid().ToString("B");
-        string local=DualMpcProfile.Settings(lg,endpoint);
-        string remote=DualMpcProfile.Settings(virtualScreen,second);
+        string local=DualMpcProfile.Settings("local",lg,endpoint);
+        string remote=DualMpcProfile.Settings("remote",virtualScreen,second);
+        Check(local.Contains("ControlState=0\r\n")&&local.Contains("FullScreenCtrls=0\r\n")&&local.Contains("UseFlybar=0\r\n"));
+        var library=new IntPtr(10);var movie=new IntPtr(20);
+        Check(DualPlayer.AwaitingFocus(library,library,movie,200,1800));
+        Check(DualPlayer.AwaitingFocus(IntPtr.Zero,library,movie,500,1800));
+        Check(!DualPlayer.AwaitingFocus(movie,library,movie,200,1800));
+        Check(!DualPlayer.AwaitingFocus(new IntPtr(30),library,movie,200,1800));
+        Check(!DualPlayer.AwaitingFocus(library,library,movie,1800,1800));
         Check(local.Contains("FullScreenMonitor="+lg+"\r\n")&&local.Contains("SoundDeviceId="+endpoint));
         Check(remote.Contains("FullScreenMonitor="+virtualScreen+"\r\n")&&remote.Contains("SoundDeviceId="+second));
         Check(!remote.Contains(endpoint)&&!local.Contains(second));
@@ -70,8 +77,9 @@ internal static class DualChecks {
             Check(ini.Contains(@"[Filters\MPC Audio Renderer]")&&ini.Contains("AudioRenderer=MPC Audio Renderer"));
             Check(ini.Contains("PreventMinimize=1")&&ini.Contains("KeepHistory=0")&&ini.Contains("DualAudioOtput=0"));
         }
-        Check(Rejects(()=>DualMpcProfile.Settings("default",endpoint)));
-        Check(Rejects(()=>DualMpcProfile.Settings(lg,null)));
-        Check(Rejects(()=>DualMpcProfile.Settings(lg,"default")));
+        Check(Rejects(()=>DualMpcProfile.Settings("other",lg,endpoint)));
+        Check(Rejects(()=>DualMpcProfile.Settings("local","default",endpoint)));
+        Check(Rejects(()=>DualMpcProfile.Settings("local",lg,null)));
+        Check(Rejects(()=>DualMpcProfile.Settings("remote",lg,"default")));
     }
 }

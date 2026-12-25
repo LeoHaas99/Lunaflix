@@ -26,7 +26,8 @@ internal static class DualMpcProfile {
         }
         return values;
     }
-    internal static string Settings(string display,string endpoint){
+    internal static string Settings(string room,string display,string endpoint){
+        if(room!="local"&&room!="remote")throw new ArgumentException("Invalid TV.");
         if(!Regex.IsMatch(display??"",@"^\\\\\.\\DISPLAY\d+$",RegexOptions.IgnoreCase))
             throw new Exception("Choose a specific Windows display.");
         Guid id;
@@ -38,6 +39,13 @@ internal static class DualMpcProfile {
             var values=Current(section);
             switch(section){
                 case "Settings":
+                    // The connected LG uses the Lunaflix overlay. Never race
+                    // MPC's edge-triggered controls when the mouse moves.
+                    if(room=="local"){
+                        values["ControlState"]="0"; // also hide the bars before fullscreen
+                        values["FullScreenCtrls"]="0";
+                        values["UseFlybar"]="0";
+                    }
                     values["MultipleInstances"]="1";
                     values["FullScreenMonitor"]=display;
                     values["FullScreenMonitorID"]="";
@@ -87,7 +95,7 @@ internal static class DualMpcProfile {
         if(Path.GetFullPath(parent).Equals(folder,StringComparison.OrdinalIgnoreCase))
             throw new Exception("Choose the original MPC-BE installation.");
         Directory.CreateDirectory(folder);
-        var profile=Settings(display,device);
+        var profile=Settings(room,display,device);
         foreach(string name in new[]{"mpc-be64.exe","libmfxsw64.dll","MpcVideoRenderer64.ax",
             @"Filters\MpcVideoRenderer64.ax",@"Filters\MpcImageSource64.ax",@"Filters\MpcScriptSource64.ax"}){
             string from=Path.Combine(parent,name),to=Path.Combine(folder,name);

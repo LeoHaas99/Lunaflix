@@ -19,6 +19,8 @@ internal sealed class DualPlayer : IDisposable {
     [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]static extern bool BringWindowToTop(IntPtr window);
+    [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
     [DllImport("user32.dll")]static extern int SetWindowLong(IntPtr h,int index,int value);
     [DllImport("user32.dll")]static extern bool EnableWindow(IntPtr h,bool enabled);
@@ -55,6 +57,7 @@ internal sealed class DualPlayer : IDisposable {
     double position,duration;
     int source;
     long nextSave;
+    long focusUntil;
     bool attached,closeRequested;
     internal int Id{get{return movie==null?0:movie.Id;}}
     internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output){
@@ -76,11 +79,31 @@ internal sealed class DualPlayer : IDisposable {
         return "\""+value+"\"";
     }
     static uint Owner(IntPtr h){uint pid;GetWindowThreadProcessId(h,out pid);return pid;}
-    static void Focus(IntPtr target){
+    static void Focus(IntPtr target,bool raise=false){
         if(!IsWindow(target))return;
         uint pid,from=GetCurrentThreadId(),to=GetWindowThreadProcessId(GetForegroundWindow(),out pid);
         bool linked=from!=to&&to!=0&&AttachThreadInput(from,to,true);
-        try{SetForegroundWindow(target);}finally{if(linked)AttachThreadInput(from,to,false);}
+        try{
+            if(raise)BringWindowToTop(target);
+            SetForegroundWindow(target);
+        }finally{if(linked)AttachThreadInput(from,to,false);}
+    }
+    internal static bool AwaitingFocus(IntPtr foreground,IntPtr launchWindow,IntPtr player,long now,long deadline){
+        return now<deadline&&foreground!=player&&(foreground==IntPtr.Zero||foreground==launchWindow);
+    }
+    void ActivateLocal(){
+        // The first MPC window can exist before its renderer is ready.
+        // Hand off from the launching library once the movie is fullscreen.
+        // A deliberate switch to another app must always be respected.
+        if(focusUntil==0)return;
+        if(!AwaitingFocus(GetForegroundWindow(),origin,window,clock.ElapsedMilliseconds,focusUntil)){
+            focusUntil=0;
+            return;
+        }
+        if(IsWindowVisible(window)&&IsWindowEnabled(window)&&!IsIconic(window)){
+            Focus(window,true);
+            if(GetForegroundWindow()==window)focusUntil=0;
+        }
     }
     internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg){
         if(!Path.IsPathRooted(file)||!File.Exists(file))throw new Exception("Video unavailable.");
@@ -160,7 +183,6 @@ internal sealed class DualPlayer : IDisposable {
                 }else{
                     SetProp(window,"Lunaflix.PlayerWindow.1",new IntPtr(movie.Id));
                     if(!IsWindowVisible(window))ShowWindow(window,5);
-                    Focus(window);
                 }
             }
         }
@@ -176,8 +198,10 @@ internal sealed class DualPlayer : IDisposable {
             }
             if(!Matches())return false;
             attached=true;
+            if(!remote)focusUntil=clock.ElapsedMilliseconds+1800;
         }
         if(!IsIconic(window)&&!Matches())throw new Exception("MPC-BE left its assigned TV.");
+        if(!remote)ActivateLocal();
         if(clock.ElapsedMilliseconds>=nextSave){Report("progress",false);nextSave=clock.ElapsedMilliseconds+3000;}
         return false;
     }
