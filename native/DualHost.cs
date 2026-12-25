@@ -157,14 +157,17 @@ internal sealed class DualHost : Form {
             if(active!=null)throw new Exception("This TV is already playing.");
             if(remote&&(!connected||SunshineStream.Connected()!=true))throw new Exception("Reconnect Moonlight.");
             Verify();
-            var player=new DualPlayer(request.room,request.ticket,remote?screens.Remote:screens.Local,Send);
+            var player=new DualPlayer(request.room,request.ticket,remote?screens.Remote:screens.Local,Send,request.preferLocalRtx);
             if(remote){
                 there=player;
+                // A paused local movie may have been alone for a while.
+                // Present its frame before the second renderer starts.
+                if(here!=null)here.RefreshPausedFrame();
                 // Keep the library underneath MPC-BE, on the same monitor.
                 SetWindowPos(Handle,new IntPtr(-2),0,0,0,0,0x13);
             }else{
                 here=player;
-                yieldFrom=request.preferLocalRtx?there:null;
+                yieldFrom=player.PreferLocalRtx?there:null;
             }
             player.Open(request.player,request.path,remote?audio.Remote:audio.Local,
                 remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg);
@@ -207,7 +210,9 @@ internal sealed class DualHost : Form {
         try{
             bool ended;
             if(player.Poll(out ended))Finish(remote,ended,null);
-            else if(!remote&&yieldFrom!=null&&player.Ready){
+            else if(!remote&&player.Ready){
+                if(connected&&there!=null)player.RefreshPausedFrame();
+                if(yieldFrom==null)return;
                 // Never pause the other room for a failed local launch, or
                 // send a delayed request to a different movie.
                 var first=yieldFrom;yieldFrom=null;

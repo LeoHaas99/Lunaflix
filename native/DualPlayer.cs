@@ -51,18 +51,20 @@ internal sealed class DualPlayer : IDisposable {
     readonly bool remote;
     readonly Rectangle screen;
     internal readonly string Room,Ticket;
+    internal readonly bool PreferLocalRtx;
     Process movie,overlay;
     EventWaitHandle close;
     IntPtr receiver,origin,window;
     double position,duration;
     int source;
-    long nextSave;
+    long nextSave,nextRedraw;
     long focusUntil;
-    bool attached,closeRequested;
+    bool attached,closeRequested,paused;
     internal int Id{get{return movie==null?0:movie.Id;}}
     internal bool Ready{get{return attached&&!closeRequested;}}
-    internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output){
+    internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output,bool preferLocalRtx){
         Room=room;Ticket=ticket;send=output;remote=room=="remote";this.screen=screen;
+        PreferLocalRtx=room=="local"&&preferLocalRtx;
     }
     static int MonitorNumber(Rectangle screen){
         int current=0,number=0;
@@ -139,7 +141,7 @@ internal sealed class DualPlayer : IDisposable {
         if(values.Length!=4||!Int32.TryParse(values[0],out pid)||
            !double.TryParse(values[1],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out seconds)||
            !double.TryParse(values[2],NumberStyles.Integer,CultureInfo.InvariantCulture,out total)||total<=0||seconds<0)return;
-        lock(sync){source=pid;position=seconds;duration=total;}
+        lock(sync){source=pid;position=seconds;duration=total;paused=values[3]=="1";}
     }
     internal void Button(string key){
         if(!remote||!attached||receiver==IntPtr.Zero||Owner(receiver)!=overlay.Id)return;
@@ -150,6 +152,22 @@ internal sealed class DualPlayer : IDisposable {
     internal void YieldRtx(){
         if(remote&&Ready&&receiver!=IntPtr.Zero&&Owner(receiver)==overlay.Id)
             PostMessage(receiver,0x8422,new IntPtr(movie.Id),IntPtr.Zero);
+    }
+    // NVIDIA can move RTX to the other video when frames stop arriving.
+    internal bool ScheduleRedraw(long now,bool framePaused){
+        if(!PreferLocalRtx||!framePaused||now<nextRedraw)return false;
+        nextRedraw=now+250;
+        return true;
+    }
+    // MPC-BE's minimal view command calls RepaintVideo on the paused frame.
+    // It keeps the local private profile's native bars hidden, without
+    // seeking, changing focus or issuing playback commands to either TV.
+    internal void RefreshPausedFrame(){
+        const int ViewMinimal=827;
+        if(!Ready)return;
+        lock(sync){if(source!=movie.Id||!ScheduleRedraw(clock.ElapsedMilliseconds,paused))return;}
+        if(IsIconic(window)||!IsWindowEnabled(window)||!Matches())return;
+        PostMessage(window,0x111,new IntPtr(ViewMinimal),IntPtr.Zero);
     }
     void Report(string kind,bool ended){
         lock(sync){

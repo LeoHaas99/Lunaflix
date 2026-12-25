@@ -203,7 +203,7 @@ test('Sign-in leaves existing playback alone and never repeats failed display ap
  lost.send({event:'failed',error:'Display lost'});lost.exit();
  assert.equal(saved().pending(),false);
 });
-test('RTX priority is opt-in and only requests a handoff when the local movie starts second',async t=>{
+test('RTX priority follows only the local player in either launch order when enabled',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'lunaflix-rtx-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  mkdirSync(join(dir,'dual'));
@@ -220,7 +220,7 @@ test('RTX priority is opt-in and only requests a handoff when the local movie st
    event(1,'progress');await a;
    const b=tv.play(viewer('2'),other,localFirst?remote:local);
    event(2,'progress');await b;
-   assert.deepEqual(sent.slice(1).map(x=>x.preferLocalRtx),[false,enabled&&!localFirst]);
+   assert.deepEqual(sent.slice(1).map(x=>x.preferLocalRtx),[enabled&&localFirst,enabled&&!localFirst]);
    event(1,'closed');event(2,'closed');connection(false);tv.disable();
    assert.equal(localRtxFlag(dir).pending(),enabled);
   }

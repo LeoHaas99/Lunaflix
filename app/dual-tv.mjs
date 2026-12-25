@@ -117,7 +117,7 @@ export class DualTV {
     this.release(room,'This TV’s player did not start.');
    },30000);
    slot.timeout=timeout;
-   const preferLocalRtx=room==='local'&&this.slots.has('remote')&&!!this.localRtx?.pending();
+   const preferLocalRtx=room==='local'&&!!this.localRtx?.pending();
    try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start),preferLocalRtx});}
    catch(error){this.release(room,error.message);}
   });

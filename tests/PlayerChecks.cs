@@ -333,16 +333,19 @@ internal static class PlayerChecks {
         using(var s=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
             const ulong state=0x50000002;
             s.Apply(0x50000003,"|||clip.mkv|300");
+            Check(!s.FramePaused,"a load notification alone is not a paused frame");
             s.Apply(state,"1");s.YieldRtx(100);
-            Check(!s.Yielding&&!s.ResumeDue(2200),"manual pause stays paused");
-            s.Apply(state,"0");s.YieldRtx(3000);s.Apply(state,"1");s.YieldRtx(4100);
+            Check(s.FramePaused&&!s.Yielding&&!s.ResumeDue(2200),"manual pause stays paused");
+            s.Apply(state,"0");
+            Check(!s.FramePaused,"resume ends paused frame refresh");
+            s.YieldRtx(3000);s.Apply(state,"1");s.YieldRtx(4100);
             Check(s.Yielding&&!s.ResumeDue(4999)&&s.ResumeDue(5000)&&!s.ResumeDue(5100),"one two-second pause");
             s.Apply(state,"0");s.YieldRtx(6000);s.Apply(state,"1");s.Post(MpcSession.PlayPause);
             Check(!s.ResumeDue(8200),"manual playback change wins");
             s.Apply(state,"0");s.YieldRtx(9000);s.Apply(state,"1");s.Apply(state,"2");
-            Check(!s.ResumeDue(11100),"stop cancels automatic resume");
+            Check(!s.FramePaused&&!s.ResumeDue(11100),"stop cancels refresh and automatic resume");
             s.Apply(state,"0");s.YieldRtx(12000);s.Apply(state,"1");s.Apply(0x50000001,"0");
-            Check(!s.ResumeDue(14000),"no resume after unloading");
+            Check(!s.FramePaused&&!s.ResumeDue(14000),"no refresh or resume after unloading");
         }
     }
     [STAThread] static int Main(string[] args) {

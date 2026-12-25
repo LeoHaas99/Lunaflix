@@ -63,6 +63,7 @@ internal sealed class MpcSession : IDisposable {
     public uint ProcessId {get{return pid;}}
     public bool Loaded { get; private set; }
     public bool Paused { get; private set; }
+    internal bool FramePaused {get{return Loaded&&playMode=="1";}}
     public double Seconds { get; private set; }
     public int Duration { get; private set; }
     public string FileLabel { get; private set; }
@@ -180,7 +181,7 @@ internal sealed class MpcSession : IDisposable {
     internal bool ResumeDue(long now){
         if(!Yielding||now<resumeAt)return false;
         CancelYield();
-        return Loaded&&playMode=="1";
+        return FramePaused;
     }
     public void Back() {
         if(!Alive)return;

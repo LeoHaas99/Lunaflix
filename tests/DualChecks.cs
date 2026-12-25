@@ -31,8 +31,22 @@ internal static class DualChecks {
         Check(Rejects(()=>DualSession.WaitForDesktop(()=>{throw new Exception();},()=>false,ms=>delay+=ms)));
         Check(delay==90000);
     }
+    static void CheckRtxPriority(){
+        var area=System.Drawing.Rectangle.Empty;
+        using(var local=new DualPlayer("local","a",area,null,true))
+        using(var disabled=new DualPlayer("local","b",area,null,false))
+        using(var remote=new DualPlayer("remote","c",area,null,true)){
+            Check(!remote.PreferLocalRtx&&!remote.ScheduleRedraw(100,true));
+            Check(!disabled.PreferLocalRtx&&!disabled.ScheduleRedraw(100,true));
+            Check(local.PreferLocalRtx&&!local.ScheduleRedraw(100,false));
+            Check(local.ScheduleRedraw(100,true)&&!local.ScheduleRedraw(349,true));
+            Check(local.ScheduleRedraw(350,true)&&!local.ScheduleRedraw(600,false));
+            Check(local.ScheduleRedraw(700,true));
+        }
+    }
     static void Main(){
         CheckSession();
+        CheckRtxPriority();
         var json=new JavaScriptSerializer();
         var numbers=json.Deserialize<int[]>(DualSunshine.Bindings());
         var bindings=new Dictionary<int,int>();

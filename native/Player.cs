@@ -65,7 +65,7 @@ internal sealed class Player : IDisposable {
     WindowShown onShow;
     Cursor previous;
     Bounds screen;
-    bool active,paused,fading,resumed;
+    bool active,paused,fading,resumed,reportedPause;
     long lastActivity,nextPoll,hideAt,retryAt,firstMiss;
     int failures;
 
@@ -263,8 +263,9 @@ internal sealed class Player : IDisposable {
         if(session.ReadPosition()){
             if(progress!=null&&session.Duration>0){
                 try{
+                    reportedPause=session.FramePaused;
                     progress.WriteLine(String.Format(CultureInfo.InvariantCulture,"{0}|{1:0.###}|{2}|{3}",
-                        session.ProcessId,session.Seconds,session.Duration,session.Paused?1:0));
+                        session.ProcessId,session.Seconds,session.Duration,reportedPause?1:0));
                 }catch(IOException){Dispatcher.CurrentDispatcher.InvokeShutdown();return false;}
             }
             firstMiss=retryAt=0;failures=0;return true;
@@ -291,6 +292,9 @@ internal sealed class Player : IDisposable {
         if(session.Target==IntPtr.Zero && now<15000)return;
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
         if(moonlight&&session.ResumeDue(now)){session.Post(MpcSession.Play);return;}
+        // Tell the dual host about a pause promptly even if the overlay is
+        // hidden or the black screen is covering the picture.
+        if(progress!=null&&!moonlight&&session.FramePaused!=reportedPause)nextPoll=0;
         Bounds bounds;
         if(!session.Loaded || title==null || !Fullscreen(out bounds)) {
             // Starting the second renderer can momentarily change foreground
