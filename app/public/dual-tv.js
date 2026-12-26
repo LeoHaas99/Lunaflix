@@ -20,13 +20,15 @@ export function connectDualTV(post){
   state=data.state;
   const playing=data.local||data.remote;
   const wait=state==='starting'||state==='stopping';
-  button.textContent=state==='starting'?'Starting…':state==='stopping'?'Restoring…':state==='on'?'End Dual TV':'Start Dual TV';
+  const finishing=state==='stopping'&&data.local&&data.error;
+  button.textContent=state==='starting'?'Starting…':finishing?'Finishing playback…':state==='stopping'?'Restoring…':state==='on'?'End Dual TV':'Start Dual TV';
   button.disabled=wait||busy;
   priority.checked=data.preferLocalRtx===true;
   priority.disabled=wait||busy;
   button.classList.toggle('primary',state==='on');
   button.classList.toggle('secondary',state!=='on');
-  status.textContent=data.error||(state==='off'?'Off · One TV at a time with MPC-BE. Disconnect Moonlight and close MPC-BE before starting.':
+  status.textContent=finishing?data.error+' Playback can continue on this LG. Normal mode will return when you close the player.':
+   data.error||(state==='off'?'Off · One TV at a time with MPC-BE. Disconnect Moonlight and close MPC-BE before starting.':
    state==='starting'?'Waiting for the LG, audio and Sunshine. Approve the Windows display prompt when it appears. Wait for On before opening Moonlight.':
    state==='stopping'?'Restoring your usual Sunshine session…':
    'On · 4K HDR '+data.rate+' Hz · '+(data.connected?'Moonlight connected':'Open Lunaflix TV in Moonlight')+

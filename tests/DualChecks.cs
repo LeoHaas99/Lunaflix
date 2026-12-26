@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Web.Script.Serialization;
+using Result=DualDisplayWatch.Result;
 
 internal static class DualChecks {
     static void Check(bool value){if(!value)throw new Exception("Dual TV routing check failed.");}
@@ -31,6 +33,33 @@ internal static class DualChecks {
         Check(Rejects(()=>DualSession.WaitForDesktop(()=>{throw new Exception();},()=>false,ms=>delay+=ms)));
         Check(delay==90000);
     }
+    static void CheckDisplayChanges(){
+        var lg=new Rectangle(0,0,3840,2160);
+        var remote=new Rectangle(3840,0,3840,2160);
+        var moved=new Rectangle(6400,0,3840,2160);
+        Check(DualScreens.SafeArea(lg,remote,remote,false));
+        Check(DualScreens.SafeArea(lg,remote,moved,true));
+        Check(!DualScreens.SafeArea(lg,remote,moved,false));
+        Check(!DualScreens.SafeArea(lg,remote,new Rectangle(2560,0,3840,2160),true));
+        Check(!DualScreens.SafeArea(lg,remote,new Rectangle(-2560,0,2560,1440),true));
+
+        var watch=new DualDisplayWatch();
+        // A monitor wakes while the LG is playing. A successful check
+        // clears the deadline before the next independent interruption.
+        Check(!watch.Retrying);
+        Check(watch.Failed(100,true,true,true)==Result.Retry&&watch.Retrying);
+        Check(watch.Failed(3099,true,true,true)==Result.Retry);
+        watch.Reset();
+        Check(!watch.Retrying&&watch.Failed(4000,true,true,true)==Result.Retry);
+        Check(watch.Failed(7000,true,true,true)==Result.FinishLocal);
+        Check(watch.Failed(7000,true,true,false)==Result.Stop);
+        watch.Reset();
+        Check(watch.Failed(8000,true,true,true)==Result.Retry);
+        Check(watch.Failed(8001,false,true,true)==Result.Stop);
+        // An active or unconfirmed stream must stop immediately.
+        Check(watch.Failed(8001,true,false,true)==Result.FinishLocal);
+        Check(watch.Failed(8001,true,false,false)==Result.Stop);
+    }
     static void CheckRtxPriority(){
         var area=System.Drawing.Rectangle.Empty;
         using(var local=new DualPlayer("local","a",area,null,true))
@@ -46,6 +75,7 @@ internal static class DualChecks {
     }
     static void Main(){
         CheckSession();
+        CheckDisplayChanges();
         CheckRtxPriority();
         var json=new JavaScriptSerializer();
         var numbers=json.Deserialize<int[]>(DualSunshine.Bindings());

@@ -26,6 +26,7 @@ internal sealed class DualHost : Form {
     static readonly StreamWriter output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     readonly DualSession windows=new DualSession();
     readonly DualScreens screens=new DualScreens();
+    readonly DualDisplayWatch display=new DualDisplayWatch();
     readonly DualAudio audio=new DualAudio();
     readonly DualSunshine sunshine=new DualSunshine();
     readonly WebView2 web=new WebView2{Dock=DockStyle.Fill,TabStop=false,Enabled=false};
@@ -33,7 +34,7 @@ internal sealed class DualHost : Form {
     readonly Stopwatch elapsed=Stopwatch.StartNew();
     DualPlayer here,there,yieldFrom;
     long checkAt,missing;
-    bool connected,ready,closing,starting,restored;
+    bool connected,ready,closing,starting,restored,localOnly;
     Task opening;
     volatile bool canceled;
 
@@ -96,10 +97,44 @@ internal sealed class DualHost : Form {
                 throw new Exception("Another app uses F"+(13+i)+". Close it so Moonlight can have its own controls.");
         Shown+=(s,e)=>Begin();
     }
+    internal static void PlaceLibrary(Form library,Rectangle r){
+        // Windows can move the library when a third monitor wakes. Only
+        // reposition our own window, keeping focus and the movie's z-order.
+        if(library.Bounds!=r&&(!SetWindowPos(library.Handle,IntPtr.Zero,r.X,r.Y,r.Width,r.Height,0x14)||library.Bounds!=r))
+            throw new InvalidOperationException("Could not return the Moonlight library to its display.");
+    }
+    void VerifyDisplays(){
+        string problem=screens.DisplayProblem(there==null);
+        if(problem!=null)throw new InvalidOperationException(problem);
+        PlaceLibrary(this,screens.Remote);
+    }
     void Verify(){
-        if(!screens.Valid()||Bounds!=screens.Remote||!screens.HdrEnabled())
-            throw new Exception("The Windows display layout or HDR changed. Dual TV has stopped.");
+        if(localOnly||display.Retrying)throw new Exception("Wait for the Dual TV displays to reconnect.");
+        VerifyDisplays();
         audio.Check();
+    }
+    void CheckDisplays(long now,bool? live){
+        if(localOnly){
+            if(!screens.SameLG())throw new Exception("The connected LG is no longer the main 4K display.");
+            return;
+        }
+        try{
+            VerifyDisplays();
+            if(display.Retrying){display.Reset();ShowWindow(Handle,4);}
+        }catch(InvalidOperationException error){
+            ShowWindow(Handle,0);
+            var result=display.Failed(now,screens.SameLG(),there==null&&!connected&&live==false,here!=null&&here.Ready);
+            if(result==DualDisplayWatch.Result.Retry)return;
+            if(result==DualDisplayWatch.Result.Stop)throw;
+
+            // The LG is still on its original output. Shut down the stream now,
+            // but keep polling the existing local movie and saving its position.
+            localOnly=true;
+            sunshine.Stop();
+            connected=false;Send(new {@event="connection",connected});
+            Failed(error);
+            Finish(true,false,null);
+        }
     }
     internal static async Task ConfigureLibrary(CoreWebView2 core){
         core.Settings.AreDevToolsEnabled=false;
@@ -186,7 +221,7 @@ internal sealed class DualHost : Form {
             else player.Finish(ended);
         }finally{
             player.Dispose();
-            if(remote&&!closing)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+            if(remote&&!closing&&!localOnly)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
         }
     }
     void Button(string button){
@@ -225,13 +260,16 @@ internal sealed class DualHost : Form {
         try{
             long now=elapsed.ElapsedMilliseconds;
             if(now>=checkAt){
-                checkAt=now+450;Verify();
-                if(!sunshine.Running)throw new Exception("Sunshine exited. Returning to normal mode.");
+                checkAt=now+450;
+                audio.Check();
+                if(!localOnly&&!sunshine.Running)throw new Exception("Sunshine exited. Returning to normal mode.");
                 if(here!=null&&audio.PlayingOn(audio.Remote,here.Id))
                     Finish(false,false,"MPC-BE tried to use the Moonlight speakers. Check the connected LG.");
                 if(there!=null&&audio.PlayingOn(audio.Local,there.Id))
                     Finish(true,false,"MPC-BE tried to use the local LG. Check Steam Streaming Speakers.");
-                bool? live=SunshineStream.Connected();
+                bool? live=localOnly?false:SunshineStream.Connected();
+                CheckDisplays(now,live);
+                if(localOnly)live=false;
                 if(live!=false)missing=0;
                 if(live==true&&!connected){connected=true;Send(new {@event="connection",connected});}
                 if(live==false&&connected){
@@ -242,6 +280,7 @@ internal sealed class DualHost : Form {
                 }
             }
             UpdatePlayer(false);UpdatePlayer(true);
+            if(localOnly&&here==null)Close();
         }catch(Exception error){Failed(error);Close();}
     }
     static void Clean(Action action){

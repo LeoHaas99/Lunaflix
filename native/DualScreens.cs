@@ -6,7 +6,24 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Windows.Forms;
+
+// Let an idle Moonlight display settle after a monitor hot-plug. No playback
+// may be started during the retry, and a live stream never gets a grace period
+// on an unverified display.
+internal sealed class DualDisplayWatch {
+    internal enum Result { Retry, FinishLocal, Stop }
+    long deadline;
+    internal bool Retrying {get{return deadline!=0;}}
+    internal void Reset(){deadline=0;}
+    internal Result Failed(long now,bool sameLG,bool idle,bool playingHere){
+        if(!sameLG)return Result.Stop;
+        if(idle){
+            if(!Retrying)deadline=now+3000;
+            if(now<deadline)return Result.Retry;
+        }
+        return playingHere?Result.FinishLocal:Result.Stop;
+    }
+}
 
 internal sealed class DualScreens : IDisposable {
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
@@ -64,32 +81,42 @@ internal sealed class DualScreens : IDisposable {
         [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)]public string path;
     }
     [DllImport("user32.dll")]static extern int DisplayConfigGetDeviceInfo(ref Target target);
-    static PathInfo PathFor(string name){
-        int count,modes;
-        if(GetDisplayConfigBufferSizes(2,out count,out modes)!=0)throw new Exception("Cannot list active displays.");
-        var paths=new PathInfo[count];
-        if(QueryDisplayConfig(2,ref count,paths,ref modes,new byte[modes*64],IntPtr.Zero)!=0)throw new Exception("The display layout is changing.");
-        foreach(var path in paths.Take(count)){
+    static PathInfo[] ActivePaths(){
+        // Another monitor can appear between sizing and reading the table.
+        for(int i=0;i<3;i++){
+            int count,modes;
+            if(GetDisplayConfigBufferSizes(2,out count,out modes)!=0)break;
+            var paths=new PathInfo[count];
+            int result=QueryDisplayConfig(2,ref count,paths,ref modes,new byte[modes*64],IntPtr.Zero);
+            if(result==122)continue; // ERROR_INSUFFICIENT_BUFFER
+            if(result!=0)break;
+            Array.Resize(ref paths,count);
+            return paths;
+        }
+        throw new InvalidOperationException("The display layout is changing.");
+    }
+    static PathInfo PathFor(string name,PathInfo[] paths){
+        foreach(var path in paths){
             var src=new Source{type=1,size=Marshal.SizeOf(typeof(Source)),adapter=path.source,id=path.sourceId};
             if(DisplayConfigGetDeviceInfo(ref src)!=0||src.name!=name)continue;
+            if(paths.Count(p=>p.source==path.source&&p.sourceId==path.sourceId)!=1)
+                throw new InvalidOperationException("Dual TV requires separate displays. Turn off display duplication.");
             return path;
         }
-        throw new Exception("Windows has no active path for this display.");
+        throw new InvalidOperationException("Windows has no active path for this display.");
     }
-    internal static string TargetFor(string name){
-        var p=PathFor(name);
+    static string TargetFor(PathInfo p){
         var d=new Target{type=2,size=Marshal.SizeOf(typeof(Target)),adapter=p.target,id=p.targetId};
-        if(DisplayConfigGetDeviceInfo(ref d)!=0)throw new Exception("Cannot identify the TV.");
+        if(DisplayConfigGetDeviceInfo(ref d)!=0)throw new InvalidOperationException("Cannot identify the TV.");
         return d.label+"|"+d.technology+"|"+d.path;
     }
-    internal static bool Hdr(string name,bool enable){
-            var path=PathFor(name);
-            var color=new Color{type=9,size=32,adapter=path.target,id=path.targetId};
-            if(DisplayConfigGetDeviceInfo(ref color)!=0||(color.flags&1)==0)return false;
-            if((color.flags&2)!=0)return true;
-            if(!enable)return false;
-            color.type=10;color.size=24;color.flags=1;
-            return DisplayConfigSetDeviceInfo(ref color)==0;
+    static bool Hdr(PathInfo path,bool enable){
+        var color=new Color{type=9,size=32,adapter=path.target,id=path.targetId};
+        if(DisplayConfigGetDeviceInfo(ref color)!=0||(color.flags&1)==0)return false;
+        if((color.flags&2)!=0)return true;
+        if(!enable)return false;
+        color.type=10;color.size=24;color.flags=1;
+        return DisplayConfigSetDeviceInfo(ref color)==0;
     }
     static Display[] List(){
         var list=new System.Collections.Generic.List<Display>();
@@ -102,9 +129,11 @@ internal sealed class DualScreens : IDisposable {
     }
     static Mode Current(string name){
         var mode=new Mode{size=220};
-        if(!EnumDisplaySettings(name,-1,ref mode))throw new Exception("Display mode unavailable.");
+        if(!EnumDisplaySettings(name,-1,ref mode))throw new InvalidOperationException("Display mode unavailable.");
         return mode;
     }
+    static Rectangle Area(Mode m){return new Rectangle(m.x,m.y,m.width,m.height);}
+    string localTarget,remoteTarget;
     internal string Primary,Virtual;
     internal Rectangle Local,Remote;
     internal int Rate;
@@ -124,11 +153,12 @@ internal sealed class DualScreens : IDisposable {
     internal void CheckLocal(){
         var original=List();
         Primary=original.Single(d=>(d.flags&4)!=0).name;
-        if(!TargetFor(Primary).StartsWith("LG TV",StringComparison.OrdinalIgnoreCase))
+        var path=PathFor(Primary,ActivePaths());
+        localTarget=TargetFor(path);
+        if(!localTarget.StartsWith("LG TV",StringComparison.OrdinalIgnoreCase))
             throw new Exception("Set the directly connected LG TV as the main Windows display.");
-        var lg=Current(Primary);
-        Local=new Rectangle(lg.x,lg.y,lg.width,lg.height);
-        if(Local.Width!=3840||Local.Height!=2160||!Hdr(Primary,false))
+        Local=Area(Current(Primary));
+        if(Local.Width!=3840||Local.Height!=2160||!Hdr(path,false))
             throw new Exception("Enable 4K and HDR on the main LG before starting Dual TV.");
     }
     internal void Open(){
@@ -162,29 +192,46 @@ internal sealed class DualScreens : IDisposable {
                 int result=ChangeDisplaySettingsEx(Virtual,ref mode,IntPtr.Zero,4,IntPtr.Zero);
                 if(result!=0)continue;
                 Thread.Sleep(800);
-                if(!Hdr(Virtual,true))continue;
+                if(!Hdr(PathFor(Virtual,ActivePaths()),true))continue;
                 int stable=0;
                 for(int attempt=0;attempt<6;attempt++){
                     Thread.Sleep(400);
                     var current=Current(Virtual);
-                    Remote=new Rectangle(current.x,current.y,current.width,current.height);
-                    if(Valid()&&HdrEnabled()&&current.rate==rate){
+                    Remote=Area(current);
+                    if(DisplayProblem(false)==null&&current.rate==rate){
                         if(++stable>=2){Rate=current.rate;return;}
                     }else stable=0;
                 }
             }
             var last=Current(Virtual);
-            throw new Exception("Windows could not keep both screens in 4K HDR. Virtual screen: "+last.width+"×"+last.height+" at "+last.rate+" Hz, HDR "+Hdr(Virtual,false)+".");
+            throw new Exception("Windows could not keep both screens in 4K HDR. Virtual screen: "+last.width+"×"+last.height+" at "+last.rate+" Hz, HDR "+Hdr(PathFor(Virtual,ActivePaths()),false)+".");
         }
         throw new Exception("Windows couldn't extend the LG to a separate 4K HDR display.");
     }
-    internal bool HdrEnabled(){return Hdr(Virtual,false)&&Hdr(Primary,false);}
-    internal bool Valid(){
-        if(owner==null||owner.HasExited||Local.IntersectsWith(Remote)||Remote.Width!=3840||Remote.Height!=2160)return false;
+    // Windows may reuse a DISPLAY number and its coordinates for a different monitor.
+    bool SameLG(Display[] list,PathInfo path){
+        return list.Any(d=>d.name==Primary&&(d.flags&5)==5)&&Area(Current(Primary))==Local&&
+            TargetFor(path)==localTarget;
+    }
+    internal bool SameLG(){return SameLG(List(),PathFor(Primary,ActivePaths()));}
+    internal static bool SafeArea(Rectangle local,Rectangle previous,Rectangle actual,bool canMove){
+        return actual.Width==3840&&actual.Height==2160&&!local.IntersectsWith(actual)&&(canMove||previous==actual);
+    }
+    internal string DisplayProblem(bool canMove){
         var list=List();
-        if(!list.Any(d=>d.name==Virtual&&IsOurs(d.id)&&(d.flags&5)==1)||
-           !list.Any(d=>d.name==Primary&&(d.flags&5)==5))return false;
-        var a=Current(Primary);var b=Current(Virtual);
-        return Local==new Rectangle(a.x,a.y,a.width,a.height)&&Remote==new Rectangle(b.x,b.y,b.width,b.height);
+        var paths=ActivePaths();
+        var lg=PathFor(Primary,paths);
+        if(!SameLG(list,lg))return "The connected LG is no longer the main 4K display.";
+        if(owner==null||owner.HasExited||!list.Any(d=>d.name==Virtual&&IsOurs(d.id)&&(d.flags&5)==1))
+            return "The Moonlight display is no longer active.";
+        var output=PathFor(Virtual,paths);
+        string target=TargetFor(output);
+        if(remoteTarget!=null&&target!=remoteTarget)return "Windows replaced the Moonlight display.";
+        var area=Area(Current(Virtual));
+        if(!SafeArea(Local,Remote,area,canMove))return "The Moonlight display moved or lost its separate 4K area.";
+        if(!Hdr(lg,false))return "Check HDR on the connected LG.";
+        if(!Hdr(output,false))return "Check HDR on the Moonlight display.";
+        Remote=area;remoteTarget=target;
+        return null;
     }
 }

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {DualTV,dualHost,localRtxFlag,signInFlag} from '../app/dual-tv.mjs';
 import {ProfilePlayback} from '../app/profile-playback.mjs';
 
-test('Windows rejects a primary, missing or SDR output and reserves the Moonlight keys',{skip:process.platform!=='win32'},t=>{
+test('Windows guards both displays through monitor changes and reserves the Moonlight keys',{skip:process.platform!=='win32'},t=>{
  const dir=mkdtempSync(join(tmpdir(),'lunaflix-dual-'));
  const exe=join(dir,'DualChecks.exe');
  t.after(()=>{rmSync(exe,{force:true});rmdirSync(dir);});
@@ -203,6 +203,24 @@ test('Sign-in leaves existing playback alone and never repeats failed display ap
  const lost=setup(saved());await lost.start();
  lost.send({event:'failed',error:'Display lost'});lost.exit();
  assert.equal(saved().pending(),false);
+});
+test('After a display failure the LG can finish and save progress while new launches are blocked',async t=>{
+ const saved=savedState(t),{tv,start,event,send,connection,records,closed,exit}=setup(saved());
+ await start();connection(true);
+ const localMovie=tv.play(viewer('1'),movie,local);
+ event(1,'progress',{position:216});await localMovie;
+ connection(false);send({event:'failed',error:'Moonlight display unavailable.'});
+ assert.equal(tv.status().state,'stopping');
+ assert.equal(tv.status().local,true);
+ assert.equal(tv.status().connected,false);
+ assert.equal(saved().pending(),false);
+ assert.throws(()=>tv.play(viewer('2'),other,local),/unavailable/);
+ event(1,'progress',{position:225});
+ event(1,'closed',{position:240});exit();
+ assert.deepEqual(records.map(r=>[r[2],r[5]]),[[216,false],[225,false],[240,true]]);
+ assert.deepEqual(closed.map(s=>s[0]),['local']);
+ assert.equal(tv.status().state,'off');
+ assert.equal(tv.status().error,'Moonlight display unavailable.');
 });
 test('RTX priority skips native UHD HDR on the LG in either launch order',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'lunaflix-rtx-'));

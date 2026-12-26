@@ -47,6 +47,11 @@ internal sealed class DualRemoteChecks : Form {
             core.SetVirtualHostNameToFolderMapping("lunaflix.test",Path.Combine(dir,"public"),CoreWebView2HostResourceAccessKind.Deny);
             core.Navigate("https://lunaflix.test/index.html?launcher=moonlight&layout=tv");
             await Expect("document.querySelector('#first')?.matches(':focus')");
+            // Simulate Windows displacing the library, entirely offscreen.
+            var assigned=Bounds;
+            SetBounds(assigned.X+500,assigned.Y,1200,780);
+            DualHost.PlaceLibrary(this,assigned);
+            if(Bounds!=assigned)throw new Exception("The Moonlight window did not return to its display.");
             core.PostWebMessageAsString("ArrowRight");
             await Expect("document.querySelector('#second:focus') && getComputedStyle(document.querySelector('#second .avatar-tile')).boxShadow!=='none'");
             core.PostWebMessageAsString("Enter");
