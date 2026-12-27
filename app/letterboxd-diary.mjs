@@ -40,6 +40,7 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
   for(const id of ids){
    const record=catalogue.get(id)||{tmdbId:m.tmdbId};
    if(!record.duration&&runtime>0)record.duration=Math.round(runtime*60);
+   if(!art[id]?.backdrop&&m.backdrop)record.backdrop=m.backdrop;
    catalogue.set(id,record);
    register(m.title,year||years.get(id),id);
    register(m.originalTitle,year||years.get(id),id);
@@ -52,6 +53,6 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
   const id=entry.tmdbId?explicit:ids?.size===1?[...ids][0]:null;
   const movie=catalogue.get(id);
   return {...entry,id:id||'diary:'+filmKey(entry),groupId:movie?.groupId,
-   tmdbId:movie?.tmdbId||entry.tmdbId,duration:entry.runtime||movie?.duration||0};
+   tmdbId:movie?.tmdbId||entry.tmdbId,backdrop:movie?.backdrop,duration:entry.runtime||movie?.duration||0};
  });
 }

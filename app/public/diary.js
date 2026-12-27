@@ -1,6 +1,6 @@
 const longDate=value=>new Date(value+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 
-export function diaryReport(body,diary,esc,time,still,owned){
+export function diaryReport(body,diary,esc,time,thumbnail,owned){
  const entries=diary.entries.concat(diary.playback||[]).sort((a,b)=>b.date.localeCompare(a.date));
  if(!entries.length)return;
  const card=document.createElement('details');
@@ -33,7 +33,7 @@ export function diaryReport(body,diary,esc,time,still,owned){
     const link=entry.uri?`<a href="${esc(entry.uri)}" aria-label="Open log for ${esc(entry.title)}" target="_blank" rel="noopener noreferrer">↗</a>`:'';
     const duration=entry.seconds!=null?time(entry.seconds):entry.duration?'≈ '+time(entry.duration):'Runtime unknown';
     const facts=[duration,entry.rewatch&&'Rewatch',entry.liked&&'Liked',entry.reviewed&&'Reviewed'].filter(Boolean);
-    row.innerHTML=`<span class="recap-thumb">${still(entry)}</span><div>
+    row.innerHTML=`${thumbnail(entry)}<div>
      <strong>${name}</strong> ${link}
      <small><time datetime="${esc(entry.date)}">${longDate(entry.date)}</time> · ${esc(facts.join(' · '))}</small></div>`;
     list.append(row);

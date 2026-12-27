@@ -105,12 +105,18 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
  function paint(stats){
   const {titles,types,diary,calendar,credits,rankings}=stats;
   const {longest,months}=viewingPeriod(calendar);
-  const art=library().artwork||{},owned=new Set(groups().map(g=>g.id));
+  const art={...library().artwork},owned=new Set(groups().map(g=>g.id));
+  for(const {id,backdrop} of diary.entries){
+   if(backdrop&&!art[id]?.backdrop)art[id]={...art[id],backdrop};
+  }
   const total=types.movie+types.series,days=Object.keys(calendar).length;
   const image=(src,eager=false,backup)=>src?`<img alt="" decoding="async" ${eager?'':'loading="lazy"'} src="${esc(src)}"${backup?' data-backup="'+esc(backup)+'"':''}>`:'';
   function still(t,eager=false){
    const {backdrop,poster}=art[t.id]||{};
    return image(backdrop||poster,eager,backdrop&&poster);
+  }
+  function thumbnail(content,face=false){
+   return `<span class="recap-thumb${face?' recap-face':''}"><svg class="icon" aria-hidden="true"><use href="/icons.svg#film"/></svg>${content}</span>`;
   }
   function titleLink(t,content,style){
    return owned.has(t.id)?`<button type="button" class="${style}" data-recap-id="${esc(t.id)}">${content}</button>`
@@ -119,7 +125,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   function list(rows,day){
    return rows.map(t=>{
     const seconds=day?t.days[day]:t.seconds;
-    return titleLink(t,`<span class="recap-thumb">${still(t)}</span><span>${esc(t.title)}</span>
+    return titleLink(t,`${thumbnail(still(t))}<span>${esc(t.title)}</span>
      <span>${seconds?time(seconds):'Runtime unknown'}</span>`,'recap-item');
    }).join('');
   }
@@ -166,7 +172,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
     const {image:portrait}=credits[key][name],matches=members(key,name);
     const face=key==='actors'&&/^https:\/\/image\.tmdb\.org\/t\/p\/w185\/[\w-]+\.jpg$/i.test(portrait);
     return `<details><summary>
-     <span class="recap-thumb${face?' recap-face':''}">${face?image(portrait):picture(matches)}</span>
+     ${thumbnail(face?image(portrait):picture(matches),face)}
      <span class="recap-meter"><span><strong>${esc(name)}</strong><span>${plural(matches.length,key==='directors'?'film':'title')} · ${time(seconds)}</span></span>
       <i><i style="width:${100*seconds/rows[0][1]}%"></i></i></span>
      <svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"/></svg></summary>
@@ -200,7 +206,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    ${categoriesRow('genres')}${categoriesRow('decades')}`
    :`<p class="empty-report">No viewing history for ${esc(period)}.</p>`;
   body.innerHTML=content;
-  diaryReport(body,diary,esc,time,still,owned);
+  diaryReport(body,diary,esc,time,t=>thumbnail(still(t)),owned);
   body.insertAdjacentHTML('beforeend',allTime());
   body.onclick=event=>{
    const b=event.target.closest('button');

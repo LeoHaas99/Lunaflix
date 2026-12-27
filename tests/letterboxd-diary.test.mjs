@@ -15,12 +15,15 @@ const viewer={id:'one',editions:{film:'b'},states:{film:{watched:false}},positio
 }};
 
 test('runtime matching needs an unambiguous title and year, also using cached originals and runtimes',()=>{
- const cached=()=>[{title:{tmdbId:12,title:'Different',originalTitle:'Unknown',releaseDate:'2005-01-01'},runtime:80}];
+ const cached=()=>[{title:{tmdbId:12,title:'Different',originalTitle:'Unknown',releaseDate:'2005-01-01',backdrop:'saved-still'},runtime:80}];
  const items=history;
  const rows=resolveDiary(items,[movie],{},cached,viewer);
  assert.equal(rows[0].groupId,'film');
  assert.equal(rows[0].duration,6900);
  assert.equal(rows[2].duration,4800);
+ assert.equal(rows[2].backdrop,'saved-still');
+ assert.equal(rows[0].backdrop,undefined);
+ assert.equal(resolveDiary([history[2]],[],{},()=>[...cached(),{title:{...cached()[0].title,tmdbId:13}}],viewer)[0].backdrop,undefined);
  assert.equal(rows[2].groupId,undefined);
  assert.equal(resolveDiary(items,[movie,{...movie,id:'other'}],{},cached,viewer)[0].duration,0);
  assert.equal(resolveDiary(items,[{...movie,year:'2003'}],{},cached,viewer)[0].groupId,undefined);

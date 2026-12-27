@@ -69,9 +69,11 @@
  .recap-columns section{min-width:0}
  .recap-ranking>details>summary{display:flex;align-items:center;list-style:none;gap:1em;padding:.39em .14em;border-radius:.33em}
  .recap-ranking>details>summary:hover,.recap-ranking details[open] summary{color:var(--recap-accent)}
- .recap-ranking .icon{color:var(--recap-ink);width:1.4em;height:1.4em}
- .recap-ranking details[open] .icon{transform:rotate(180deg)}
- .recap-thumb{display:block;flex:none;overflow:hidden;width:6em;aspect-ratio:16/9;border-radius:.27em;background:var(--recap-muted)}
+ .recap-ranking summary>.icon{color:var(--recap-ink);width:1.4em;height:1.4em}
+ .recap-ranking details[open] summary>.icon{transform:rotate(180deg)}
+ .recap-thumb{position:relative;display:grid;place-items:center;flex:none;overflow:hidden;width:6em;aspect-ratio:16/9;border-radius:.27em;background:var(--recap-muted)}
+ .recap-thumb .icon{font-size:1.25em;color:var(--recap-ink)}
+ .recap-thumb img{position:absolute;inset:0}
  .recap-face{width:3.375em;aspect-ratio:1;border-radius:50%}
  .recap-meter{flex:1;min-width:0;display:grid;gap:.68em}
  .recap-meter>span{display:flex;align-items:baseline;gap:.5em;justify-content:space-between}
