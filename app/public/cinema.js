@@ -306,22 +306,31 @@ export function decorateFeature(group, library, progress, detail) {
 // Mark their original slots so switching back restores the exact Classic DOM order.
 function arrangeControls() {
   const restore = [];
-  function move(selector, parent, before = null) {
+  function move(selector, parent, before = null, className) {
     const control = $(selector), slot = document.createComment(selector);
+    const originalClass = control.className;
     control.before(slot);
     $(parent).insertBefore(control, before && $(before));
-    restore.push(() => slot.replaceWith(control));
+    if (className) control.className = className;
+    restore.push(() => {
+      if (className) control.className = originalClass;
+      slot.replaceWith(control);
+    });
   }
-  move('#continueSort', '#continueOrder');
-  move('#catalogueHeading', '#catalogueToolbar', '.layout-bar');
-  move('#sort', '#sortControl');
-  move('#navDirectors', '#libraryNav', '#libraryNav [data-view=collections]');
-  move('#favoriteShelf', '#catalogueToolbar', '#favoriteScope');
-  move('#appearanceForm', '#prefAppearance');
-  move('.app-status', '#prefLibrary', '#settingsForm');
+  if (cinematic()) {
+    move('#continueSort', '#continueOrder');
+    move('#catalogueHeading', '#catalogueToolbar', '.layout-bar');
+    move('#sort', '#sortControl');
+    move('#navDirectors', '#libraryNav', '#libraryNav [data-view=collections]');
+    move('#favoriteShelf', '#catalogueToolbar', '#favoriteScope');
+    move('#appearanceForm', '#prefAppearance');
+    move('.app-status', '#prefLibrary', '#settingsForm');
+  }
   if (tv()) {
-    for (const selector of ['#chooseProfile', '#libraryTools']) move(selector, '.rail-bottom', '#blackScreen');
-  } else {
+    if (cinematic()) move('#chooseProfile', '.rail-bottom', '#blackScreen');
+    move('#libraryTools', '#prefLibrary', '#footerStatus', 'secondary');
+    move('#blackScreen', '#prefDisplay', '#prefDisplay .setting-row', 'secondary');
+  } else if (cinematic()) {
     move('.rail .brand', '.topbar', '.search');
     move('#libraryNav', '.topbar', '.search');
     move('#blackScreen', '.topbar', '#libraryTools');
@@ -369,7 +378,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
     root.dataset.look = look;
     row = 'watch';
     recentPage = 0;
-    undo = cinematic() ? arrangeControls() : null;
+    undo = arrangeControls();
     const series = $('#seriesLabel'), name = cinematic() ? 'TV Shows' : 'Series';
     series.textContent = name;
     series.closest('button').title = name;

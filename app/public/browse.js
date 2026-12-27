@@ -177,7 +177,10 @@ export function connectBrowse(redraw,post,resetPosition){
   }catch(error){message.textContent=error.message;}
   finally{saving=false;for(const control of fields)control.disabled=false;}
  };
- $('#libraryTools').onclick=()=>tools.showModal();
+ $('#libraryTools').onclick=()=>{
+  $('#settingsDialog[open]')?.close();
+  tools.showModal();
+ };
  $('#showFilters').onclick=()=>{
   filters.showModal();
   if(cinematic())filters.querySelector('.filter-body').scrollTop=0;

@@ -444,7 +444,10 @@ export function connectTV(redraw){
    const now=document.activeElement;
    if(scope===document&&now&&now!==document.body&&!d.contains(now)&&now!==prev.el&&visible(now))return;
    if(scope!==document&&(!prev.el||!scope.contains(prev.el))&&!scope.querySelector(prev.selector||':not(*)'))return;
-   if(scope===document&&prev.el?.closest('#toolsDialog')&&!$('#toolsDialog').open){focus($('#libraryTools'),false);return;}
+   if(scope===document&&prev.el?.closest('#toolsDialog')&&!$('#toolsDialog').open){
+    focus(tv()?$('#settings'):$('#libraryTools'),false);
+    return;
+   }
    if(document.activeElement?.closest('dialog[open]')&&scope!==document&&scope.contains(document.activeElement)&&!scope.contains(prev.el))return;
    focus((visible(prev.el)&&prev.el)||(prev.selector&&scope.querySelector(prev.selector))||(scope===document?mainFirst():destination(scope)),false);
   });

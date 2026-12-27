@@ -3,6 +3,7 @@
 html:not([data-look=cinema]) .cinema-only { display:none !important }
 html:not([data-look=cinema]) :is(.filter-banner,.filter-body) {display:contents}
 .display-settings button[data-look][aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+#settingsDialog :is(#blackScreen,#libraryTools) {display:inline-flex;align-items:center;gap:.65em;margin-bottom:1em}
 /* Type scales more slowly than the screen. Reserve the larger sizes for the TV layout. */
 html[data-look=cinema] {
   --gut:3.15vw;
