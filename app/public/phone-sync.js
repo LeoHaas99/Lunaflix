@@ -5,8 +5,10 @@ import {refreshTag,readRefresh,refreshSettings} from './phone-refresh.js';
 // Both the installed window and the background worker can deliver it.
 export const historyTag='lunaflix-offline-history';
 const stagingKey=historyTag+'.';
-// Keep a completion if the viewer starts a replay before reconnecting.
-const key=change=>change.viewer+'.'+change.id+(change.watched!==undefined?'.mark':change.ended?'.end':'.play');
+// Coalesce checkpoints within one movie play. A second offline finish
+// must not overwrite the first one while waiting for a connection.
+const key=change=>change.viewer+'.'+change.id+(change.watched!==undefined?'.mark':change.ended?'.end':'.play')+
+ (change.movieRun?'.'+change.movieRun:'');
 const playerKey='lunaflix-phone-profile';
 const rosterKey='lunaflix-download-viewers';
 let database;

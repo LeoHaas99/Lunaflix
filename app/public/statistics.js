@@ -13,6 +13,8 @@ const categories={directors:'Top directors',actors:'Top actors',genres:'Top genr
 const tabs={overview:'Overview',log:'Viewing log',directors:'Directors',actors:'Actors'};
 const icon=name=>`<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
 const dateText=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const clockText=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'});
+const viewingDate=e=>dateText.format(new Date(e.date+'T00:00:00'))+(e.at?' · '+clockText.format(e.at):'');
 const average=rows=>{
  const scores=rows.map(rating).filter(Boolean);
  return scores.length?(scores.reduce((a,b)=>a+b)/scores.length).toFixed(1):'';
@@ -106,7 +108,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   </label>
  </div><div class="recap-content shelf-results" aria-busy="true"></div>`;
  const select=root.querySelector('select'),body=root.lastChild;
- let tab='overview',revision=0,stats,progress='',creditError='',refreshPeople;
+ let tab='overview',revision=0,stats,progress='',creditError='',refreshPeople,logControls={};
  const current=stamp=>root.isConnected&&stamp===revision;
  function changeTab(key,person){
   tab=key;
@@ -149,6 +151,38 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   updateProgress('');
   refreshPeople?.();
  }
+ function removeViewing(entry,button){
+  const dialog=document.querySelector('#insights .recap-confirm');
+  dialog.querySelector('strong').textContent=entry.title;
+  dialog.querySelector('time').textContent=' · '+viewingDate(entry);
+  dialog.querySelector('[role=alert]').textContent='';
+  const [cancel,remove]=dialog.querySelectorAll('button');
+  dialog.oncancel=null;
+  cancel.disabled=remove.disabled=false;
+  cancel.onclick=()=>dialog.close();
+  remove.onclick=async()=>{
+   const scroll=body.scrollTop,index=[...body.querySelectorAll('[data-remove-viewing]')].indexOf(button);
+   cancel.disabled=remove.disabled=true;
+   dialog.oncancel=e=>e.preventDefault();
+   try{
+    await api('statistics-remove',{key:entry.key});
+   }catch(error){
+    dialog.querySelector('[role=alert]').textContent=error.message;
+    cancel.disabled=remove.disabled=false;
+    dialog.oncancel=null;
+    cancel.focus();
+    return;
+   }
+   dialog.close();
+   if(!root.isConnected)return;
+   await show();
+   if(!root.isConnected||tab!=='log')return;
+   body.scrollTop=scroll;
+   const buttons=body.querySelectorAll('[data-remove-viewing]');
+   (buttons[index]||buttons[index-1]||body.querySelector('input')||root.querySelector('[data-tab=log]')).focus({preventScroll:true});
+  };
+  dialog.showModal();
+ }
  async function show(){
   const stamp=++revision;
   const [year,month=0]=select.value.split('-').map(Number);
@@ -167,6 +201,11 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
     }
    }
    select.value=value;
+   if(!select.value){
+    // The last viewing in the selected month or year was removed.
+    select.value='0';
+    return show();
+   }
    progress=creditError='';
    changeTab(tab);
   }catch(error){
@@ -209,11 +248,13 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    const ratingText=rating(entry)?`<span class="recap-rating">${icon('star')}${rating(entry)}</span>`:'';
    const link=/^https:\/\/(?:www\.)?(?:letterboxd\.com|boxd\.it)\//i.test(entry.uri)?
     `<a href="${esc(entry.uri)}" aria-label="Open log for ${esc(t.title)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:'';
+   const remove=tab==='log'?`<button type="button" data-remove-viewing="${esc(entry.key)}" title="Remove from stats"
+    aria-label="Remove ${esc(entry.title)} on ${viewingDate(entry)} from stats">${icon('circle-minus')}</button>`:'';
    return `<article class="recap-card">${titleLink(t,`<span class="recap-still">${icon('film')}${still(t)}
      <span class="recap-flags">${label?'<span>'+label+'</span>':''}${entry.liked?icon('heart'):''}${entry.reviewed?icon('edit'):''}${ratingText}</span>
-     <span class="recap-date"><time datetime="${esc(entry.date)}">${dateText.format(new Date(entry.date+'T00:00:00'))}</time>${duration}</span>
+     <span class="recap-date"><time datetime="${esc(entry.date)}">${viewingDate(entry)}</time>${duration}</span>
     </span><strong>${esc(summary?t.title:entry.title)}${year?' <span>'+esc(year)+'</span>':''}</strong>
-    ${role?'<span class="recap-role">'+esc(role)+'</span>':''}`,'recap-title')}${link}</article>`;
+    ${role?'<span class="recap-role">'+esc(role)+'</span>':''}`,'recap-title')}${link}${remove}</article>`;
   }
   const members=(key,name)=>stats.credits[key][name].ids.map(id=>byId.get(id));
   function list(rows,day,roles){
@@ -364,7 +405,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   body.dataset.tab=tab;
   if(!days){
    body.innerHTML=`<p class="empty-report">No dated viewing history for this profile.</p>${allTime()}`;
-  }else if(tab==='log')diaryReport(body,entries,card,time);
+  }else if(tab==='log')diaryReport(body,entries,card,time,logControls);
   else if(tab==='actors'||tab==='directors')peopleView(tab);
   else{
    const activity=month?monthCalendar(year,month,calendar,titles,still,esc):
@@ -381,6 +422,11 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    const b=event.target.closest('button');
    if(!b)return;
    const {recapId,period,day,viewAll,people,name,category}=b.dataset;
+   if(b.dataset.removeViewing){
+    const entry=entries.find(e=>e.key===b.dataset.removeViewing);
+    if(entry&&!body.hasAttribute('aria-busy'))removeViewing(entry,b);
+    return;
+   }
    if(recapId){detail(recapId);return;}
    if(b.hasAttribute('data-load-cast')){void loadCredits();return;}
    if(viewAll||people&&tab==='overview'){
@@ -389,6 +435,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
     return;
    }
    if(period){
+    logControls={};
     select.value=period;
     select.focus({preventScroll:true});
     void show();
@@ -415,6 +462,6 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   else img.remove();
  },true);
  for(const b of root.querySelectorAll('.recap-tabs button'))b.onclick=()=>changeTab(b.dataset.tab);
- select.onchange=show;
+ select.onchange=()=>{logControls={};void show();};
  void show();
 }

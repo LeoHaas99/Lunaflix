@@ -156,6 +156,10 @@ internal sealed class Player : IDisposable {
         }
         session.EndReached+=delegate{
             if(sent)return;
+            // A desktop player can clear its shared resume point at EOF.
+            // Dual TV already reports this event through its own receiver.
+            if(progress==null&&session.Duration>0)
+                SaveTrack("ended",session.Duration+":"+session.Duration);
             if(!dismissed&&plan[4]>0&&(active||Foreground())&&(black==null||!black.Active))
                 Advance(plan[6]==1?(15-countdown/1000).ToString():"manual");
             // Dual TV lets the receiver handle EOF so it can cover the room

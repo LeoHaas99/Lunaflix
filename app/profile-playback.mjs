@@ -63,7 +63,7 @@ export class ProfilePlayback {
   try{
    const config=this.settings();
    const overlay=config.playerOverlay===false?null:{title:playbackTitle(item),appearance,tvText};
-   const tracks=playbackTracks(this.profiles,p,item);
+   const tracks=playbackTracks(this.profiles,p,item,playbackRank);
    const playerWindow=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay,tracks,p.experience?.dim!==false);
    this.onStart();return {playerWindow,playbackRank};
   }catch(e){

@@ -1,17 +1,52 @@
 import {randomUUID} from 'node:crypto';
 import {inProgress} from './progress.mjs';
 import {finished} from './watch-confirmations.mjs';
+import {localAirDate} from './public/collection-seasons.js';
 import {languageCode,validTrack} from './public/audio.js';
 
 const key='viewerProfiles.v1', main='main';
-const blank=(id,name)=>({id,name,states:{},positions:{},prompts:[]});
+const blank=(id,name)=>({id,name,states:{},positions:{},prompts:[],moviePlays:[]});
 const copy=v=>structuredClone(v);
 const samePath=(a,b)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
 const sameRecord=(a,b)=>!!a&&!!b&&a.position===b.position&&samePath(a.historyPath,b.historyPath);
+
+// Freeze the evidence for older daily samples before a new play replaces
+// the saved position. Keep the raw data and every resume point intact.
+function upgradeMovieHistory(p,items){
+ if(p.moviePlays)return;
+ p.moviePlays=[];
+ const previous=new Set(),logged=new Set();
+ const positions=new Map();
+ for(const file of items){
+  if(file.kind!=='movie')continue;
+  const point=p.positions[file.id];
+  if(!point)continue;
+  const id=file.groupId;
+  if(!positions.has(id))positions.set(id,[]);
+  positions.get(id).push(point);
+  if(point.completed??finished(point))previous.add(id);
+ }
+ for(const [date,records] of Object.entries(p.viewingDays||{})){
+  for(const [id,row] of Object.entries(records)){
+   if(row.kind!=='movie')continue;
+   row.completed=(positions.get(id)||[]).some(point=>{
+    if(point.updated&&localAirDate(new Date(point.updated))===date)return point.completed??finished(point);
+    return finished({position:row.seconds,duration:point.duration});
+   });
+   if(row.completed)logged.add(id);
+  }
+ }
+ const earlier=[...previous].filter(id=>!logged.has(id));
+ if(earlier.length)p.earlierMovies=earlier;
+}
+
 export class Profiles {
  constructor(get,put,items=[]){
   this.put=put;this.data=get(key,null);
-  if(this.data)return;
+  if(this.data){
+   for(const p of this.data.people)upgradeMovieHistory(p,items);
+   return;
+  }
   const p=blank(main,'My profile');p.states=copy(get('states',{}));
   for(const f of items)if(f.importedWatched&&p.states[f.id]?.watched===undefined)p.states[f.id]={...p.states[f.id],watched:true};
   const previous=get('watchConfirmations',[]);
@@ -44,7 +79,14 @@ export class Profiles {
   if(this.data.seeded||!items.length||!snapshot.readable)return false;
   const p=this.get(main);
   for(const f of items)if(f.importedWatched&&p.states[f.id]?.watched===undefined)p.states[f.id]={...p.states[f.id],watched:true};
-  for(const [id,v] of Object.entries(snapshot.positions)){if(!p.positions[id])p.positions[id]={position:v.position,rank:v.rank,duration:v.duration};this.data.owners[id]=main;}
+  for(const [id,v] of Object.entries(snapshot.positions)){
+   if(!p.positions[id]){
+    p.positions[id]={position:v.position,rank:v.rank,duration:v.duration};
+    const item=finished(v)&&items.find(f=>f.id===id);
+    if(item?.kind==='movie')(p.earlierMovies??=[]).push(item.groupId);
+   }
+   this.data.owners[id]=main;
+  }
   // One final snapshot for the old, single-viewer session if the upgrade landed mid-film.
   if(legacyPlaying&&snapshot.found)this.data.legacyBaseline=Object.fromEntries(Object.entries(snapshot.positions).map(([id,v])=>[id,v.position]));
   this.data.seeded=true;this.save();return true;
@@ -143,9 +185,20 @@ export class Profiles {
   this.#applyWatched(next,id,watched,items);
   this.#commitProfile(p,next);
  }
+ removeViewing(p,key){
+  this.#commitProfile(p,{...p,removedViewings:[...(p.removedViewings||[]),key]});
+ }
  // Both players save the watched change together with the final position.
  #recordCompletion(p,item,at=Date.now()){
-  if(p.states[item.id]?.watched??p.states[item.groupId]?.watched)return;
+  const watched=p.states[item.id]?.watched??p.states[item.groupId]?.watched;
+  if(item.kind==='movie'){
+   const {groupId:id,title,year}=item;
+   const play={key:randomUUID(),id,title,year,at,date:localAirDate(new Date(at)),
+    duration:p.positions[item.id].duration,watched:!!watched};
+   // Copy on write so an unsuccessful offline batch cannot leak a finish.
+   p.moviePlays=[...p.moviePlays,play];
+  }
+  if(watched)return;
   if(item.kind==='series'&&p.autoMarkEpisodes===true){
    this.#applyWatched(p,item.id,true,[item],at);
   }else if(!p.prompts.some(entry=>entry.id===item.id)){
@@ -176,19 +229,22 @@ export class Profiles {
   this.#recordPlayback(p,item,position,duration,ended,stopped,Date.now(),this.rank());
   this.save();
  }
- #recordPlayback(p,item,position,duration,ended,stopped,at,rank){
+ #recordPlayback(p,item,position,duration,ended,stopped,at,rank,movieRun){
   const previous=p.positions[item.id];
-  const completed=ended||((stopped||previous?.completed)&&finished({position,duration}));
+  const offlineMovie=item.kind==='movie'&&Number.isSafeInteger(movieRun)&&movieRun>0;
+  const already=previous?.completed&&(!offlineMovie||previous.movieRun===movieRun);
+  const completed=ended||((stopped||already)&&finished({position,duration}));
   p.positions[item.id]={position,duration,rank,completed:!!completed,updated:at};
+  if(offlineMovie)p.positions[item.id].movieRun=movieRun;
   p.states[item.id]={...p.states[item.id],lastPlayed:new Date(at).toISOString()};
-  if(completed&&!previous?.completed)this.#recordCompletion(p,item,at);
+  if(completed&&!already)this.#recordCompletion(p,item,at);
  }
  // A retry after a lost response must neither create another prompt nor
  // reorder Continue Watching. Only publish the batch after durable storage.
  syncOffline(p,changes,items){
   const next={...p,positions:{...p.positions},states:{...p.states},prompts:[...p.prompts],watchedAt:{...p.watchedAt}};
   const files=new Map(items.map(f=>[f.id,f]));
-  const results=changes.map(({id,at,position,duration,ended,stopped,watched})=>{
+  const results=changes.map(({id,at,position,duration,ended,stopped,watched,movieRun})=>{
    const item=files.get(id);
    if(!item||at>Date.now())return 'retry';
    // A native launch may still fail and roll back its lastPlayed stamp.
@@ -201,7 +257,7 @@ export class Profiles {
     this.#applyWatched(next,id,watched,[item],at);
     next.prompts=next.prompts.filter(entry=>entry.id!==id);
    }else{
-    this.#recordPlayback(next,item,Math.floor(position),Math.ceil(duration),ended,stopped,at,-at);
+    this.#recordPlayback(next,item,Math.floor(position),Math.ceil(duration),ended,stopped,at,-at,movieRun);
    }
    return 'saved';
   });
@@ -216,20 +272,35 @@ export class Profiles {
   p.states[item.id]={...p.states[item.id],lastPlayed:new Date().toISOString()};this.save();
   return rank;
  }
+ nativeProgress(p,item,rank,position,duration,ended){
+  const session=this.data.sessions.find(s=>s.rank===rank&&s.profileId===p.id&&s.id===item.id);
+  if(!session||session.last?.ended)return;
+  session.last={position,duration,ended,at:Date.now()};
+  if(ended)this.save();
+ }
  settle(snapshot,items,cache){
   if(!snapshot.readable)return false;
   for(const s of this.data.sessions){
    const p=this.get(s.profileId),raw=snapshot.positions[s.id],item=items.find(f=>f.id===s.id);
-   if(!item||!samePath(raw?.historyPath,s.path))continue;
+   if(!item)continue;
    if(p.positions[s.id]?.rank<s.rank)continue;
-   // An unchanged native entry may still belong to whoever watched this file previously.
-   if(sameRecord(raw,s.before)&&raw.position!==s.start)continue;
-   const duration=cache[s.id]?.duration||raw.duration||p.positions[s.id]?.duration||null;
-   p.positions[s.id]={rank:s.rank,position:raw.position,duration,updated:Date.now()};
+   // A session-bound report can verify a second finish even if MPC-BE
+   // reset the file, or left the same shared history record as last time.
+   const reported=s.last?.ended||s.last?.position>s.start&&finished(s.last);
+   const changed=samePath(raw?.historyPath,s.path)&&(!sameRecord(raw,s.before)||raw.position===s.start);
+   if(!changed&&!reported)continue;
+   const useReport=reported&&(s.last.ended||!changed||raw.position===0);
+   const {position,duration:total}=useReport?s.last:raw;
+   const duration=cache[s.id]?.duration||total||s.last?.duration||p.positions[s.id]?.duration||null;
+   const at=useReport?s.last.at:Date.now();
+   p.positions[s.id]={rank:s.rank,position,duration,updated:at};
    // A player exit at 0:00 is distinct from the zero saved by an explicit reset.
-   if(item.kind==='series'&&raw.position===0)p.positions[s.id].exitedAtStart=true;
+   if(item.kind==='series'&&position===0)p.positions[s.id].exitedAtStart=true;
    this.data.owners[s.id]=p.id;
-   if(raw.position!==s.start&&finished({position:raw.position,duration}))this.#recordCompletion(p,item);
+   if(s.last?.ended||position!==s.start&&finished({position,duration})){
+    if(item.kind==='movie')p.positions[s.id].completed=true;
+    this.#recordCompletion(p,item,at);
+   }
   }
   this.data.sessions=[];this.save();return true;
  }

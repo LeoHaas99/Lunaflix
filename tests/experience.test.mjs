@@ -33,17 +33,21 @@ test('resume rewind, shelf visibility and editions belong to one viewer and pres
  assert.throws(()=>set('__proto__',true));
 });
 
-test('viewing calendar counts playback only, with monthly rankings and separate all-time completions',()=>{
+test('TV counts measured playback while incomplete movies stay out of the calendar and rankings',()=>{
  const {profiles}=storage(),p=profiles.get('main');
  let now=new Date(2024,4,2,13).getTime();
  const log=viewingLog(()=>{},()=>now);
- for(const n of [0,5,10,10,2000,2005]){log(p,movie,n,3600,'desk');now+=5000;}
+ const episode={...tv,id:'e'};
+ for(const n of [0,5,10,10,2000,2005]){
+  for(const file of [episode,movie])log(p,file,n,3600,'desk');
+  now+=5000;
+ }
  p.states.a=p.states.b={watched:true};
- const summary=month=>statistics(p,[group,{...group,id:'movie2',files:[{...movie,id:'b'}]}],{},
+ const summary=month=>statistics(p,[group,{...group,id:'movie2',files:[{...movie,id:'b'}]},{...tv,id:tv.groupId,year:2001,files:[episode]}],{},
   ()=>({cast:[{name:'Actor'}],genres:['Drama']}),2024,month);
  const s=summary(5);
  assert.deepEqual(s.calendar,{'2024-05-02':15});
- assert.equal(s.types.movie,15);
+ assert.deepEqual(s.types,{movie:0,series:15});
  assert.equal(s.coverage.actors,1);
  assert.deepEqual(s.rankings.actors,[]); // No repeat actors in a single title.
  assert.deepEqual(s.rankings.genres,[['Drama',15]]);

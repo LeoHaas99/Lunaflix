@@ -323,7 +323,7 @@ function checkpoint(ended = false, stopped = false, leaving = false){
   active.saved=position;
   active.stopped=stopped||ended;
   active.ended=ended;
-  const at=sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped});
+  const at=sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped,movieRun:active.movieRun});
   savePosition(file.id,ended?0:position,video.duration,ended,viewer,at);
   return;
  }
@@ -777,12 +777,18 @@ video.addEventListener('loadedmetadata',()=>{
 video.addEventListener('playing',()=>{
  if(!active||active.interrupted)return;
  clearTimeout(active.waiting);
+ if(active.offline&&active.file.kind==='movie'&&(!active.started||active.ended)){
+  active.movieRun=Date.now();
+  active.ended=false;
+ }
  active.started=true;
  $('player-status').textContent='';
  $('player-actions').replaceChildren();
 });
 video.addEventListener('waiting',()=>{if(active)watchBuffer(active);});
-video.addEventListener('pause',()=>{if(!video.ended)checkpoint(false,true);});
+// Pausing in the credits saves progress. Only leaving or reaching the end
+// can finish a movie.
+video.addEventListener('pause',()=>{if(!video.ended)checkpoint(false,active?.file.kind!=='movie');});
 video.addEventListener('ended',()=>checkpoint(true));
 video.addEventListener('error',()=>{
  if(!active||active.interrupted)return;

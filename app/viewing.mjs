@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {continueFor} from './public/continue.js';
 import {localAirDate} from './public/collection-seasons.js';
 
@@ -24,11 +25,12 @@ export function preferences(profiles,p,arg,files){
  return experience(p);
 }
 
-// Only count movement consistent with elapsed wall time. A scrub or a long
-// pause between reports cannot turn a few seconds into hours watched.
+// TV still uses daily measured time. Movie entries come exclusively from
+// confirmed finishes, even when playback spans days or changes devices.
 export function viewingLog(save,now=Date.now){
  const last=new Map();
  return (p,file,position,duration,session,stop=false)=>{
+  if(file.kind!=='series')return;
   const time=now(),key=[p.id,file.id,session].join('|'),prior=last.get(key);
   if(stop)last.delete(key);else last.set(key,{time,position});
   if(last.size>500)last.delete(last.keys().next().value);
@@ -64,21 +66,71 @@ function peopleRanking(people,titles,minimum){
  return {ranking,credits:Object.fromEntries(credits)};
 }
 
-export function statistics(p,groups,metadata,extra,year,month,diary=[]){
- const prefix=year===0?'':String(year)+(month?'-'+String(month).padStart(2,'0'):'');
- const calendar={},titles=new Map(),types={movie:0,series:0};
- const shelf=new Map(),categories={genres:new Map(),decades:new Map()};
- const library=new Map(groups.map(g=>[g.id,g])),actors=new Map(),directors=new Map();
+// Build the profile's complete log before applying a date range. An earlier
+// watch still matters in a different month, or for another cut of a film.
+export function viewingHistory(p,metadata,diary){
  const matched=new Map();
- const coverage={actors:0,directors:0};
- // Duplicate library groups for one film must not make its entire cast
- // look like repeat appearances. Movie and TV IDs use separate namespaces.
  function titleId(id,kind,tmdbId=metadata[id]?.tmdbId){
   if(!tmdbId)return id;
   const key=kind+':'+tmdbId;
   if(!matched.has(key))matched.set(key,id);
   return matched.get(key);
  }
+ const removed=new Set(p.removedViewings),copies=new Map();
+ // Old rows have no UUID. Give each a stable key independent of later
+ // metadata matches, changes to filters, and removals of identical rows.
+ function legacyKey(...parts){
+  const hash=createHash('sha256').update(JSON.stringify([p.id,...parts])).digest('hex');
+  const n=copies.get(hash)||0;
+  copies.set(hash,n+1);
+  return hash+'-'+n;
+ }
+ const samples=new Map();
+ for(const [date,records] of Object.entries(p.viewingDays||{})){
+  for(const [groupId,r] of Object.entries(records)){
+   if(r.completed===false)continue;
+   const id=titleId(groupId,r.kind),day=date+'|'+id;
+   const sample=samples.get(day);
+   if(sample)sample.seconds+=r.seconds;
+   else samples.set(day,{key:legacyKey('daily',date,groupId),date,id,kind:r.kind,title:r.title,seconds:r.seconds});
+  }
+ }
+ const plays=(p.moviePlays||[]).map(e=>({...e,id:titleId(e.id,'movie',e.tmdbId),kind:'movie'}));
+ const entries=[],earliest=new Map();
+ function remember(id,date){
+  if(!earliest.has(id)||earliest.get(id)>date)earliest.set(id,date);
+ }
+ for(const entry of diary){
+  const {date,title,year,uri}=entry;
+  const id=titleId(entry.id,'movie',entry.tmdbId),day=date+'|'+id;
+  const key=legacyKey('diary',date,title,year,uri);
+  // Only old daily samples could overlap the import. A new finish is
+  // always independent, including on the same day as a diary entry.
+  const sample=entry.overlapped!==false&&samples.get(day);
+  if(sample)samples.delete(day);
+  if(removed.has(key))continue;
+  entries.push({...entry,key,id,overlap:!!sample,...(sample&&{seconds:sample.seconds})});
+  remember(id,date);
+ }
+ const playback=[...samples.values()].filter(row=>!removed.has(row.key));
+ for(const e of playback)if(e.kind==='movie')remember(e.id,e.date);
+ for(const e of playback)if(e.kind==='movie'&&earliest.get(e.id)<e.date)e.rewatch=true;
+ for(const id of p.earlierMovies||[])remember(titleId(id,'movie'),'');
+ for(const e of plays.sort((a,b)=>a.at-b.at)){
+  if(removed.has(e.key))continue;
+  e.rewatch=!!e.watched||earliest.get(e.id)<=e.date;
+  remember(e.id,e.date);
+  playback.push(e);
+ }
+ return {entries,playback};
+}
+
+export function statistics(p,groups,metadata,extra,year,month,diary=[]){
+ const prefix=year===0?'':String(year)+(month?'-'+String(month).padStart(2,'0'):'');
+ const calendar={},titles=new Map(),types={movie:0,series:0};
+ const shelf=new Map(),categories={genres:new Map(),decades:new Map()};
+ const library=new Map(groups.map(g=>[g.id,g])),actors=new Map(),directors=new Map();
+ const coverage={actors:0,directors:0};
  // Keep the title ID through aggregation. Remakes can share a name, and
  // different editions and episodes can share a single library backdrop.
  function record(id,title,kind,date,seconds,entry){
@@ -105,35 +157,21 @@ export function statistics(p,groups,metadata,extra,year,month,diary=[]){
   if(image)entry.image=image;
   map.set(key,entry);
  }
- const playback=p.viewingDays||{},samples=new Map();
- for(const [date,records] of Object.entries(playback)){
-  if(!date.startsWith(prefix))continue;
-  for(const [groupId,r] of Object.entries(records)){
-   const id=titleId(groupId,r.kind),key=date+'|'+id;
-   record(id,r.title,r.kind,date,r.seconds);
-   samples.set(key,{date,id,title:r.title,year:titles.get(id).year,seconds:(samples.get(key)?.seconds||0)+r.seconds});
-  }
+ const history=viewingHistory(p,metadata,diary);
+ const summary={total:history.entries.length,entries:[],playback:[],days:{},estimated:0,overlaps:0,unknown:0};
+ function include(entry,bucket){
+  const {date,title,id,kind='movie'}=entry;
+  if(!date.startsWith(prefix))return;
+  const seconds=entry.seconds??entry.duration??0;
+  if(entry.overlap)summary.overlaps++;
+  if(!seconds)summary.unknown++;
+  if(entry.seconds==null)summary.estimated+=seconds;
+  record(id,title,kind,date,seconds,entry);
+  if(bucket===summary.entries)summary.days[date]=(summary.days[date]||0)+1;
+  bucket.push({...entry,year:entry.year||titles.get(id).year});
  }
- // A diary entry is a whole viewing with an approximate runtime. Prefer
- // measured samples for the first same-day viewing of the same movie.
- const summary={total:diary.length,entries:[],days:{},estimated:0,overlaps:0,unknown:0};
- for(const entry of diary){
-  const {date,title,duration}=entry;
-  if(!date.startsWith(prefix))continue;
-  const id=titleId(entry.id,'movie',entry.tmdbId);
-  const key=date+'|'+id;
-  const sample=samples.get(key);
-  const overlap=entry.overlapped!==false&&!!sample;
-  const seconds=overlap?0:duration;
-  if(overlap){summary.overlaps++;samples.delete(key);}
-  else if(!duration)summary.unknown++;
-  summary.estimated+=seconds;
-  summary.days[date]=(summary.days[date]||0)+1;
-  summary.entries.push(overlap?{...entry,id,overlap,seconds:sample.seconds}:{...entry,id,overlap});
-  record(id,title,'movie',date,seconds,entry);
- }
- // Unmatched samples are one row per title and day, not completed plays.
- summary.playback=[...samples.values()];
+ for(const entry of history.playback)include(entry,summary.playback);
+ for(const entry of history.entries)include(entry,summary.entries);
  let watched=0;
  for(const g of groups){
   const seen=p.states[g.id]?.watched??g.files.every(f=>p.states[f.id]?.watched);
@@ -176,7 +214,7 @@ export function statistics(p,groups,metadata,extra,year,month,diary=[]){
   }));
  }
  const complete=[...shelf].filter(([,v])=>v[0]>=2&&v[0]===v[1]).map(([name,v])=>[name,v[0]]).sort((a,b)=>b[1]-a[1]);
- const dates=[...Object.keys(playback),...diary.map(row=>row.date)];
+ const dates=[...history.playback,...history.entries].map(row=>row.date);
  return {types,calendar,watched,complete,count:titles.size,diary:summary,rankings,credits,coverage,titles:ordered,
   periods:[...new Set(dates.map(k=>k.slice(0,7)))].sort().reverse(),
   years:[...new Set(dates.map(k=>k.slice(0,4)))]};

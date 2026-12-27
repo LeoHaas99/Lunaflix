@@ -96,6 +96,27 @@
  .recap-card a{position:absolute;right:0;top:calc(100cqw * 9/16 + .4em);color:var(--recap-ink);padding:.2em}
  .recap-card a .icon{width:1.15em;height:1.15em}
  .recap-card a:hover,button.recap-title:hover{color:var(--recap-accent)}
+ .diary-list .recap-title strong{padding-right:2.2em}
+ .diary-list .recap-card:has(a) strong{padding-right:4em}
+ .diary-list .recap-card a{right:2.2em}
+ [data-remove-viewing]{
+  position:absolute;right:-.2em;top:calc(100cqw * 9/16 + .15em);display:grid;place-items:center;
+  width:2.25em;height:2.25em;border-radius:50%;padding:0;color:var(--recap-ink);
+ }
+ [data-remove-viewing] .icon{width:1.33em;height:1.33em}
+ [data-remove-viewing]:is(:hover,:focus-visible){color:var(--text);background:var(--recap-muted)}
+ .recap-confirm{
+  background:var(--bg);color:var(--text);border:1px solid var(--recap-muted);border-radius:.9em;
+  width:min(30em,90vw);padding:1.6em;line-height:1.5;overflow-wrap:anywhere;
+ }
+ .recap-confirm::backdrop{background:#000a}
+ .recap-confirm h2{font-size:1.45em;margin:0 0 .65em}
+ .recap-confirm p{color:var(--recap-ink);margin:.65em 0 1.5em}
+ .recap-confirm [role=alert]:empty{display:none}
+ .recap-confirm div{display:flex;gap:.65em;justify-content:flex-end;flex-wrap:wrap}
+ .recap-confirm button{padding:.7em 1em;border-radius:.45em;font-weight:600;background:var(--recap-muted)}
+ .recap-confirm button:last-child{color:white;background:#ae3046}
+ .recap-confirm button:hover{filter:brightness(1.18)}
  .recap-still{
   display:flex;flex-direction:column;justify-content:space-between;position:relative;isolation:isolate;
   aspect-ratio:16/9;overflow:hidden;border-radius:var(--round,.4em);background:#172231;color:white;

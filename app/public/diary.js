@@ -4,20 +4,20 @@ export const rating=e=>Number(e.rating)||0;
 export const searchKey=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
 export function logEntries({entries,playback}){
- return entries.concat(playback).sort((a,b)=>b.date.localeCompare(a.date));
+ return entries.concat(playback).sort((a,b)=>b.date.localeCompare(a.date)||(b.at||0)-(a.at||0));
 }
 
 export function filterLog(entries,term,filter,sort){
  const key=searchKey(term);
  const rows=entries.filter(e=>(!key||searchKey(e.title+' '+(e.year||'')).includes(key))&&
   (filter==='all'||(filter==='missing'?!duration(e):e[filter])));
- if(sort==='oldest')rows.sort((a,b)=>a.date.localeCompare(b.date));
+ if(sort==='oldest')rows.sort((a,b)=>a.date.localeCompare(b.date)||(a.at||0)-(b.at||0));
  if(sort==='rating')rows.sort((a,b)=>rating(b)-rating(a));
  if(sort==='time')rows.sort((a,b)=>duration(b)-duration(a));
  return rows;
 }
 
-export function diaryReport(body,entries,card,time){
+export function diaryReport(body,entries,card,time,controls={}){
  const filters=[['all','All entries'],['rewatch','Rewatches'],['liked','Liked'],['reviewed','Reviewed'],['rating','Rated'],['missing','Missing runtime']]
   .filter(([key])=>key==='all'||entries.some(e=>key==='missing'?!duration(e):e[key]));
  body.innerHTML=`<div class="recap-tools">
@@ -33,7 +33,13 @@ export function diaryReport(body,entries,card,time){
  </div><div class="diary-list"></div>`;
  const list=body.lastChild,q=body.querySelector('input'),[filter,sort]=body.querySelectorAll('select');
  const count=body.querySelector('[role=status]');
+ q.value=controls.term||'';
+ if(controls.filter)filter.value=controls.filter;
+ if(controls.sort)sort.value=controls.sort;
+ if(!filter.value)filter.value='all';
+ if(!sort.value)sort.value='newest';
  function draw(){
+  Object.assign(controls,{term:q.value,filter:filter.value,sort:sort.value});
   const rows=filterLog(entries,q.value,filter.value,sort.value);
   count.textContent=rows.length===entries.length?rows.length:rows.length+' of '+entries.length;
   body.scrollTop=0;

@@ -1,6 +1,6 @@
 import {missingEpisodes} from './public/continue.js';
 import {localAirDate,missingAiredSeasons} from './public/collection-seasons.js';
-import {statistics} from './viewing.mjs';
+import {statistics,viewingHistory} from './viewing.mjs';
 import {diaryKey,resolveDiary} from './letterboxd-diary.mjs';
 import {creditMovies,creditSeries,matchFilmLibrary,matchSeriesLibrary} from './director-filmography.mjs';
 import {languageCode} from './public/audio.js';
@@ -154,11 +154,17 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
  }
  return async (route,arg,p)=>{
   if(route==='watchlist')return updateList(p,arg);
-  if(route==='statistics'||route==='statistics-credits'){
+  if(route==='statistics'||route==='statistics-credits'||route==='statistics-remove'){
    const metadata=art.metadata,library=groups();
    const entries=get(diaryKey(p.id))?.entries||[];
    const diary=resolveDiary(entries,library,metadata,homeMovies,p);
    const history=new Map(diary.map(t=>[t.id,t]));
+   if(route==='statistics-remove'){
+    const {entries,playback}=viewingHistory(p,metadata,diary);
+    if(![...entries,...playback].some(entry=>entry.key===arg.key))throw Error('This viewing is no longer in the log.');
+    profiles.removeViewing(p,arg.key);
+    return {ok:true};
+   }
    function match(id){
     const meta=metadata[id],entry=history.get(id);
     const tmdbId=meta?.tmdbId||entry?.tmdbId;
@@ -170,10 +176,11 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
    if(route==='statistics-credits'){
     const ids=arg.ids;
     if(!Array.isArray(ids)||!ids.length||ids.length>4)throw Error('Choose up to four viewing history titles.');
-    const days=Object.values(p.viewingDays||{});
+    const log=viewingHistory(p,metadata,diary);
+    const visible=new Set([...log.entries,...log.playback].map(e=>e.id));
     const matches=ids.map(id=>{
      const meta=match(id);
-     if(!meta||!history.has(id)&&!days.some(records=>Object.hasOwn(records,id)))throw Error('Choose a title from your viewing history.');
+     if(!meta||!visible.has(id))throw Error('Choose a title from your viewing history.');
      return meta;
     });
     const results=await Promise.all(matches.map(meta=>info.cached(meta)??info.facts(meta.media,meta.tmdbId)));

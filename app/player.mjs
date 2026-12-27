@@ -35,7 +35,7 @@ export function episodeHandoffs(){
 }
 // The hidden receiver can outlive the PowerShell launcher. Bind a single
 // duplex pipe to this viewer and file. Never accept a path or a target ID from the player.
-export function playbackTracks(profiles,viewer,item){
+export function playbackTracks(profiles,viewer,item,playbackRank){
  const original=languageCode(item.originalLanguage)||'und';
  if(!item.groupId||process.platform!=='win32')return original;
  const state=viewer.states[item.groupId];
@@ -62,9 +62,14 @@ export function playbackTracks(profiles,viewer,item){
    buffer=parts.pop();
    if(buffer.length>64)return socket.destroy();
    for(const line of parts){
-    if(/^tick:\d{1,7}:\d{1,7}$/.test(line)){
+    if(/^(tick|ended):\d{1,7}:\d{1,7}$/.test(line)){
      const [,position,total]=line.split(':').map(Number);
-     try{if(position<=total&&total>0)item.sample?.(position,total);}catch{/* Keep transport controls available if saving fails. */}
+     if(position>total||!total)continue;
+     try{
+      if(item.kind==='movie'&&playbackRank!==undefined){
+       profiles.nativeProgress(viewer,item,playbackRank,position,total,line.startsWith('ended:'));
+      }else if(line.startsWith('tick:'))item.sample?.(position,total);
+     }catch{/* Keep transport controls available if saving fails. */}
      continue;
     }
     const next=/^(next|covered):(now|manual|[1-9]|1[0-5])$/.exec(line);
