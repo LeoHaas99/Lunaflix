@@ -396,10 +396,11 @@ function render(){
  if(!library)return;
  const restore=keepFocus($('#catalogueScroll'));
  const restoreRecent=keepFocus($('#recentGrid'));
- const row=cinema.prepare(view,movieLayout==='folders');
+ const row=cinema.prepare(view);
  if(view==='favorites'&&!cinematic()){navigateTo('home');return;}
  const saved=view==='favorites';
  const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
+ tools.setCatalogue(view,cinematic()&&folderMode);
  browse.enter(saved?'favorites':browseView(view,movieLayout),folderOverview);
  creditObserver?.disconnect();creditData.clear();cardLogos.reset();
  tools.refreshShelf();
@@ -1000,8 +1001,10 @@ $('#phoneAccess').onclick=async()=>{
 $('#settingsDialog').addEventListener('close',()=>{$('#phoneAccessStatus').textContent='';});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();($('#shelfSearch')||$('#search')).focus();}});
 function navigateTo(section,shortcut=null){
- const returning=section==='favorites'&&fromFavorites;
- fromFavorites=view==='favorites'&&shortcut?{
+ // A director credit can navigate directly from a title opened over a report.
+ const leftPage=tools.leavePage();
+ const returning=!leftPage&&section==='favorites'&&fromFavorites;
+ fromFavorites=!leftPage&&view==='favorites'&&shortcut?{
   profile:library.profile.id,shortcut,query:$('#search').value,scope:$('#favoriteKind').value,
   order:$('#sort').value,top:$('#catalogueScroll').scrollTop
  }:null;
@@ -1016,10 +1019,6 @@ function navigateTo(section,shortcut=null){
  }
  view=section;collectionOverviewQuery='';openedCollectionId=shortcut?.type==='collection'?shortcut.id:null;
  if(shortcut?.type==='director')movieLayout='folders';
- for(const button of document.querySelectorAll('nav [data-view]')){
-  const selected=button.dataset.view===section;button.classList.toggle('active',selected);
-  if(selected)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
- }
  collections(shortcut?.type==='director'?shortcut.name:'');render();
  if(returning){
   const {id,type}=returning.shortcut;

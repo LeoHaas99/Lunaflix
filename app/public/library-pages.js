@@ -23,7 +23,23 @@ export function shelfReturn(card){
 export function libraryPages({library,detail}){
  const main=$('main'),page=$('#insights'),body=$('#insightBody'),back=$('#insightBack');
  const title=$('#insightTitle'),label=$('#insightKicker');
- const stack=[],previousNav=[],search=$('#search');
+ const stack=[],search=$('#search'),nav=$('#libraryNav');
+ let catalogue=nav.querySelector('button.active');
+ function select(button){
+  for(const item of nav.querySelectorAll('button')){
+   const active=item===button;
+   item.classList.toggle('active',active);
+   if(active)item.setAttribute('aria-current','page');
+   else item.removeAttribute('aria-current');
+  }
+ }
+ // Background refreshes can redraw the catalogue underneath an open page.
+ function setCatalogue(view,directors){
+  const button=directors?$('#navDirectors'):nav.querySelector('[data-view="'+view+'"]');
+  if(catalogue===button)return;
+  catalogue=button;
+  if(page.hidden)select(catalogue);
+ }
  const scroller=()=>body.querySelector('.shelf-results')||page;
  function setSearch(input){
   $('#shelfSearch')?.remove();
@@ -37,35 +53,24 @@ export function libraryPages({library,detail}){
   main.dataset.page=kind;
   main.classList.add('reading-page');
   page.hidden=false;
-  for(const [id,active] of [['openWatchlist',kind==='watchlist'],['navStats',kind==='stats']]){
-   $('#'+id).classList.toggle('active',active);
-   if(active)$('#'+id).setAttribute('aria-current','page');
-   else $('#'+id).removeAttribute('aria-current');
-  }
+  select(kind==='watchlist'?$('#openWatchlist'):kind==='stats'?$('#navStats'):null);
  }
  function leave(restore=false){
-  if(page.hidden)return;
+  if(page.hidden)return false;
   stack.length=0;
-  page.hidden=true;body.replaceChildren();setSearch(null);
+  page.hidden=true;delete page.dataset.page;body.replaceChildren();setSearch(null);
   main.classList.remove('reading-page');delete main.dataset.page;
-  for(const b of [$('#openWatchlist'),$('#navStats')]){
-   b.classList.remove('active');b.removeAttribute('aria-current');
-  }
-  for(const b of previousNav.splice(0)){
-   b.classList.add('active');b.setAttribute('aria-current','page');
-  }
+  select(catalogue);
   if(restore){
    window.scrollTo({top:previousY,behavior:'instant'});
    if(returnTo?.isConnected)returnTo.focus({preventScroll:true});
   }
+  return true;
  }
  function open(name,kicker=library().profile.name,from=null){
   const kind=from?'actor':name==='Watchlist'?'watchlist':name==='Library health'?'health':'stats';
   if($('#toolsDialog').open)$('#toolsDialog').close();
   if(page.hidden){
-   for(const b of document.querySelectorAll('#libraryNav button.active')){
-    previousNav.push(b);b.classList.remove('active');b.removeAttribute('aria-current');
-   }
    previousY=window.scrollY;
    returnTo=from?null:document.activeElement;
   }
@@ -105,8 +110,8 @@ export function libraryPages({library,detail}){
  };
  document.addEventListener('click',e=>{
   if(e.target.closest('#navSearch')&&$('#shelfSearch'))return;
-  if(!page.hidden&&e.target.closest('#libraryNav [data-view],#navDirectors,#navSearch,.rail .brand,.topbar .brand,#favoriteList'))leave();
+  if(!page.hidden&&e.target.closest('#navSearch,.rail .brand,.topbar .brand,#favoriteList'))leave();
  },true);
  $('#search').addEventListener('focus',()=>leave());
- return {open,sync(id){if(viewer!==id)leave();viewer=id;}};
+ return {open,leave,setCatalogue,sync(id){if(viewer!==id)leave();viewer=id;}};
 }

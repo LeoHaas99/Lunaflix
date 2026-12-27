@@ -107,7 +107,7 @@ export function connectFavorites({save,open,toast}){
    if(rows[i]===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }
   const parent=document.querySelector('nav [data-view].active');
-  if((active&&!document.querySelector('html[data-look=cinema]'))||document.querySelector('#navDirectors.active'))parent?.removeAttribute('aria-current');else parent?.setAttribute('aria-current','page');
+  if(active&&!document.querySelector('html[data-look=cinema]'))parent?.removeAttribute('aria-current');else parent?.setAttribute('aria-current','page');
  }
  async function change(entry,starred){
   if(pending||!entry)return;const owner=profile;pending=true;draw();

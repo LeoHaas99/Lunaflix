@@ -446,13 +446,8 @@ export function connectCinema({post, redraw, toast, favorite}) {
     load(value, requestRevision) {
       if (!saving && requestRevision === revision) look = value === 'classic' ? 'classic' : 'cinema';
     },
-    prepare(view, folders) {
+    prepare(view) {
       sync();
-      const directors = cinematic() && view === 'movie' && folders;
-      $('#navDirectors').classList.toggle('active', directors);
-      if (directors) $('#navDirectors').setAttribute('aria-current','page');
-      else $('#navDirectors').removeAttribute('aria-current');
-      $('#libraryNav').classList.toggle('on-directors', directors);
       if (view !== 'home') row = 'watch';
       if (search.value !== lastQuery) { recentPage = 0; lastQuery = search.value; }
       $('#recentShelf').hidden = true;

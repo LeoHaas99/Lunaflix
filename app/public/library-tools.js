@@ -75,5 +75,5 @@ export function libraryTools({post,esc,toast,load,detail,library,groups,renderCa
   }
   explore.attachTitle(content,g,p);
  }
- return {sync,attach,dismiss,dismissLabel,...explore};
+ return {sync,attach,dismiss,dismissLabel,leavePage:pages.leave,setCatalogue:pages.setCatalogue,...explore};
 }
