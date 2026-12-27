@@ -1,5 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,
-      [ValidatePattern('^[a-z]{2,3}(-[a-z]{2,3}-[a-z]{2,3}-[a-f0-9]{32})?$')][string]$Tracks='und',
+      [switch]$Fade,[ValidatePattern('^[a-z]{2,3}(-[a-z]{2,3}-[a-z]{2,3}-[a-f0-9]{32})?$')][string]$Tracks='und',
       [ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle,
       [ValidatePattern('^([0-9a-fA-F]{6}-){3}(desktop|large|extra)$')][string]$OverlayStyle)
 $ErrorActionPreference = 'Stop'
@@ -83,6 +83,7 @@ if ($Fullscreen) { $arguments += ' /fullscreen' }
 # MPC-BE needs the notification window at launch, even when reusing an instance.
 # A missing or slow overlay must never prevent native playback.
 $overlay=Join-Path $PSScriptRoot 'Lunaflix-Player.exe'
+$ready=$null
 # The receiver can select audio and subtitles without displaying overlay controls.
 if (Test-Path -LiteralPath $overlay -PathType Leaf) {
  try {
@@ -102,17 +103,31 @@ if (Test-Path -LiteralPath $overlay -PathType Leaf) {
   }catch{}
   $playerArgs=$channel
   if ($lgStream) { $playerArgs+=' --lg-stream' }
+  if ($Fade) {
+   if ($Fullscreen) { $playerArgs+=" --fade=$($origin.ToInt64())" }
+   else { $playerArgs+=' --fade=window' }
+  }
   $playerArgs+=" --tracks=$Tracks"
   if ($OverlayTitle) { $playerArgs+=" $OverlayTitle $OverlayStyle$previewArgs" }
   $hostId=[ReelroomWindow]::Start($overlay,$playerArgs,$true)
   for ($wait=0; $wait -lt 60; $wait++) {
    $receiver=[ReelroomWindow]::Receiver($hostId,$channel)
-   if ($receiver) { $arguments += " /slave $receiver"; break }
+   if ($receiver) {
+    $arguments += " /slave $receiver"
+    if ($Fade) { $ready=[Threading.EventWaitHandle]::OpenExisting("Local\$channel.Ready") }
+    break
+   }
    Start-Sleep -Milliseconds 25
   }
  } catch {}
 }
-$startedId=[ReelroomWindow]::Start($Player,$arguments,$false)
+# Fullscreen MPC-BE can promote its logo above even a topmost window.
+# Only start minimized when the receiver has offered a playback-ready signal.
+if ($ready) { $arguments+=' /minimized' }
+try {
+ $startedId=[ReelroomWindow]::Start($Player,$arguments,($null -ne $ready))
+ if ($ready) { [void]$ready.WaitOne(10000) }
+} finally { if ($ready) { $ready.Dispose() } }
 $playerName = [IO.Path]::GetFileNameWithoutExtension($Player)
 for ($attempt=0; $attempt -lt 50; $attempt++) {
  $candidates = @(Get-Process -Name $playerName -ErrorAction SilentlyContinue | Sort-Object @{Expression={if($_.Id -eq $startedId){0}else{1}}})
@@ -129,7 +144,7 @@ for ($attempt=0; $attempt -lt 50; $attempt++) {
   }
   [ReelroomWindow]::Activate($handle)
   Start-Sleep -Milliseconds 150
-  if ([ReelroomWindow]::IsWindowVisible($handle)) {
+  if ([ReelroomWindow]::IsWindowVisible($handle) -and ![ReelroomWindow]::IsIconic($handle)) {
    # Identify this exact MPC window even with the overlay or return shortcut off.
    $null=[ReelroomWindow]::SetProp($handle,'Lunaflix.PlayerWindow.1',[IntPtr]$candidate.Id)
    # A new launch takes over the existing binding and captures the window that started this title.

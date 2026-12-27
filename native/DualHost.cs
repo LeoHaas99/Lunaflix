@@ -42,6 +42,7 @@ internal sealed class DualHost : Form {
         public string action{get;set;}
         public bool atSignIn{get;set;}
         public bool preferLocalRtx{get;set;}
+        public bool fade{get;set;}
         public string key{get;set;}
         public string room{get;set;}
         public string ticket{get;set;}
@@ -206,7 +207,7 @@ internal sealed class DualHost : Form {
                 yieldFrom=player.PreferLocalRtx?there:null;
             }
             player.Open(request.player,request.path,remote?audio.Remote:audio.Local,
-                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg,request.tracks);
+                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg,request.tracks,request.fade);
         }catch(Exception error){
             if(active==null&&(remote?there:here)!=null)Finish(remote,false,error.Message);
             else Send(new {@event="error",room=request.room,ticket=request.ticket,error=error.Message});

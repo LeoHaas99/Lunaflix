@@ -5,6 +5,7 @@ import {actorControls,actorTitles} from './actor-shelf.js';
 import {searchKey} from './search.js';
 import {shelfReturn} from './library-pages.js';
 import {runtimeSort} from './release-dates.js';
+import {watchlistFilters} from './browse-defaults.js';
 
 const $=s=>document.querySelector(s);
 const image=url=>typeof url==='string'&&/^([/]artwork[/]|https:\/\/image\.tmdb\.org\/t\/p\/)/.test(url);
@@ -17,7 +18,7 @@ export function bucket(entry,owned,today=localAirDate()){
  return owned?'Available':entry.releaseDate>today?'Upcoming':'Missing';
 }
 export {highlights} from './actor-shelf.js';
-export function discovery({api,esc,toast,detail,open,button,library,groups,renderCatalogue,watched}){
+export function discovery({api,esc,toast,detail,open,button,library,groups,renderCatalogue,watched,browseDefaults}){
  const watchlist=()=>library().experience?.watchlist||[];
  const owns=entry=>available(entry,groups(),library().artwork);
  const fresh=f=>f.addedAt>Date.now()-14*86400000&&!library().states[f.id]?.watched;
@@ -68,12 +69,20 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
    return tab;
   });
   const options=toolbar?.(tabs,draw);
-  let states,sort;
+  let states,sort,saved;
+  function applyDefaults(){
+   const defaults=browseDefaults(),next=options?defaults.filmography:defaults.watchlistFilter;
+   if(JSON.stringify(next)===JSON.stringify(saved))return false;
+   saved=next;
+   current=options?Number(next.tab==='all'):watchlistFilters.indexOf(next);
+   options?.apply(next);
+   return true;
+  }
   function draw(preserve=false){
    states=library().states;
    const term=searchKey(query.value.trim());
    const list=titles().filter(t=>!term||[t.title,t.originalTitle,t.role].some(s=>s&&searchKey(s).includes(term)));
-   const settings=options?.(current);
+   const settings=options?.read(current);
    sort=settings?.sort;
    const entries=select(list,current,settings);
    controls.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===current)));
@@ -87,8 +96,10 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
   query.oninput=()=>draw();
   root.addEventListener('redisplay',()=>draw());
   root.addEventListener('librarychange',e=>{
-   if(states!==library().states||e.detail==='durations'&&runtimeSort(sort))draw(true);
+   if(applyDefaults())draw();
+   else if(states!==library().states||e.detail==='durations'&&runtimeSort(sort))draw(true);
   });
+  applyDefaults();
   draw();
  }
  $('#openWatchlist').onclick=()=>{
@@ -122,10 +133,10 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
   }
   shelf(root,()=>titles,['Highlights','All'],(list,i,options)=>actorTitles(list,options,resolve,watched),actorControls);
  }
- function refreshActor(change){
+ function refreshShelf(change){
   const page=$('#insights');
-  if(!page.hidden&&page.dataset.page==='actor')$('#insightBody').firstChild?.dispatchEvent(new CustomEvent('librarychange',{detail:change}));
+  if(!page.hidden&&['actor','watchlist'].includes(page.dataset.page))$('#insightBody').firstChild?.dispatchEvent(new CustomEvent('librarychange',{detail:change}));
  }
  const attachTitle=titleInfo({api,esc,button,watch,actor,image});
- return {watch,attachTitle,news,fresh,refreshActor};
+ return {watch,attachTitle,news,fresh,refreshShelf};
 }

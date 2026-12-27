@@ -10,6 +10,23 @@ const collectionSorts=['name','nameDesc','mostTitles','fewestTitles','random'];
 const validPair=(p,key)=>p&&['','unwatched','watched'].includes(p.status)&&
  (['title','oldest','newest'].includes(p.sort)||canShuffleTitles(key)&&p.sort==='random'||
   movieView(key)&&['shortest','longest','lastAdded','firstAdded'].includes(p.sort));
+export const watchlistFilters=['all','available','missing','upcoming'];
+export const defaultFilmography=Object.freeze({
+ tab:'highlights',media:'',status:'',highlightsSort:'prominence',allSort:'newest',
+ owned:false,released:false,roles:false
+});
+export function validActorSort(sort,media){
+ return sort==='prominence'||validPair({status:'',sort},media==='movie'?'titles':'collections');
+}
+function validFilmography(p){
+ return ['highlights','all'].includes(p?.tab)&&['','movie','tv'].includes(p.media)&&
+  ['','watched','unwatched'].includes(p.status)&&validActorSort(p.highlightsSort,p.media)&&validActorSort(p.allSort,p.media)&&
+  [p.owned,p.released,p.roles].every(v=>typeof v==='boolean');
+}
+function filmographyDefaults(p){
+ if(!validFilmography(p))return {...defaultFilmography};
+ return Object.fromEntries(Object.keys(defaultFilmography).map(k=>[k,p[k]]));
+}
 const pair=({status,sort})=>({status,sort});
 const tvScopes=['scripted','noTalk','all'];
 // Preserve the 0.44.0 TV-grid flags for older open clients. Only Collections still uses a split view.
@@ -29,6 +46,8 @@ export function readBrowseDefaults(record){
  return {...views.titles,views,
   directorSort:directorSorts.includes(record?.directorSort)?record.directorSort:'name',
   collectionSort:collectionSorts.includes(record?.collectionSort)?record.collectionSort:'name',
+  filmography:filmographyDefaults(record?.filmography),
+  watchlistFilter:watchlistFilters.includes(record?.watchlistFilter)?record.watchlistFilter:'all',
   continueWatching:validContinue(record?.continueWatching)?continuePair(record.continueWatching):{kind:'all',sort:'recent'},
   ...enabledSeasonPrefs(record),...(record?.collectionDiscovery?{collectionDiscovery:collectionDiscoveryDefaults(record.collectionDiscovery)}:{}),showSingleMovieDirectors:record?.showSingleMovieDirectors===true,showMissingDirectorMovies:record?.showMissingDirectorMovies===true,directorDiscoveryScope:record?.directorDiscoveryScope==='all'?'all':'features',hideUnreleasedDirectorMovies:record?.hideUnreleasedDirectorMovies!==false};
 }
@@ -45,6 +64,10 @@ export function updateBrowseDefaults(stored,patch){
  options.directorSort=patch.directorSort??current.directorSort;
  if(Object.hasOwn(patch,'collectionSort')&&!collectionSorts.includes(patch.collectionSort))invalid();
  options.collectionSort=patch.collectionSort??current.collectionSort;
+ if(Object.hasOwn(patch,'filmography')&&!validFilmography(patch.filmography))throw new TypeError('Choose valid filmography filters and sort orders.');
+ options.filmography=filmographyDefaults(patch.filmography??current.filmography);
+ if(Object.hasOwn(patch,'watchlistFilter')&&!watchlistFilters.includes(patch.watchlistFilter))throw new TypeError('Choose a valid watchlist filter.');
+ options.watchlistFilter=patch.watchlistFilter??current.watchlistFilter;
  if(Object.hasOwn(patch,'continueWatching')&&!validContinue(patch.continueWatching))throw new TypeError('Choose a valid Continue watching type and sort order.');
  options.continueWatching=continuePair(patch.continueWatching??current.continueWatching);
  Object.assign(options,enabledSeasonPrefs({...current,...patch}));

@@ -1,7 +1,7 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
 import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,previewStart,formatBadges} from './cinema.js';
 import {continueFor} from './continue.js';
-import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults} from './browse-defaults.js';
+import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults,defaultFilmography,validActorSort} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -53,6 +53,16 @@ export function connectBrowse(redraw,post,resetPosition){
  const continueKind=kindSwitch('#continueKind button'),order=$('#continueSort');
  const collectionSource=kindSwitch('#collectionTabs button');
  fields.continueSort.innerHTML=order.innerHTML;
+ const actorOrders={highlightsSort:fields.actorHighlightsSort,allSort:fields.actorAllSort};
+ for(const select of Object.values(actorOrders))select.innerHTML='<option value="prominence">Top roles</option>'+fields.sort.innerHTML;
+ function actorSortOptions(){
+  const media=fields.actorMedia.value;
+  for(const [key,select] of Object.entries(actorOrders)){
+   titleSortOptions(select,media==='movie'?'titles':'collections');
+   if(!validActorSort(select.value,media))select.value=defaultFilmography[key];
+  }
+ }
+ fields.actorMedia.onchange=actorSortOptions;
  order.onchange=()=>redraw();
  function applyContinue(){continueKind.select(saved.continueWatching.kind);order.value=saved.continueWatching.sort;}
  const missing=$('#missingDirectorMovies'),scope=$('#directorDiscoveryScope'),released=$('#hideUnreleasedDirectorMovies');
@@ -75,6 +85,8 @@ export function connectBrowse(redraw,post,resetPosition){
   titles:'Choose how the movie title grid opens.',
   directors:'Choose how to sort directors and the movies on each shelf. Movie counts include all titles in your library.',
   series:'Each show has one cover. Open it to see your episodes and any aired seasons missing from your library.',
+  actor:'Filters apply to both tabs. Choose Movies to sort by runtime or date added.',
+  watchlist:'Choose which titles to show when you open your watchlist.',
   collections:'Choose how to sort collections and the titles inside them. Each movie or TV show in your library counts as one title.'
  };
  function setStatus(value){
@@ -97,9 +109,19 @@ export function connectBrowse(redraw,post,resetPosition){
  function applyDefaults(){applyView();single.checked=saved.showSingleMovieDirectors;applyDiscovery();applyCollectionDiscovery();}
  function showEditor(key){
   editing=key;fields.section.value=key;
-  $('#defaultContinueFields').hidden=key!=='home';$('#defaultCatalogueFields').hidden=key==='home';
+  $('#defaultContinueFields').hidden=key!=='home';$('#defaultCatalogueFields').hidden=!browseViews.includes(key);
+  $('#defaultActorFields').hidden=$('#defaultActorChecks').hidden=key!=='actor';
+  $('#defaultWatchlistField').hidden=key!=='watchlist';
   if(key==='home'){
    fields.continueKind.value=draft.continueWatching.kind;fields.continueSort.value=draft.continueWatching.sort;
+  }else if(key==='actor'){
+   const p=draft.filmography;
+   fields.actorTab.value=p.tab;fields.actorMedia.value=p.media;fields.actorStatus.value=p.status;
+   fields.actorHighlightsSort.value=p.highlightsSort;fields.actorAllSort.value=p.allSort;
+   fields.actorOwned.checked=p.owned;fields.actorReleased.checked=p.released;fields.actorRoles.checked=p.roles;
+   actorSortOptions();
+  }else if(key==='watchlist'){
+   fields.watchlistFilter.value=draft.watchlistFilter;
   }else{
    $('#directorOrderField').hidden=key!=='directors';
    $('#collectionOrderField').hidden=key!=='collections';
@@ -129,6 +151,12 @@ export function connectBrowse(redraw,post,resetPosition){
    draft.splitCollectionSeasons=fields.splitCollectionSeasons.checked;
   }
   if(editing==='home')draft.continueWatching={kind:fields.continueKind.value,sort:fields.continueSort.value};
+  else if(editing==='actor')draft.filmography={
+   tab:fields.actorTab.value,media:fields.actorMedia.value,status:fields.actorStatus.value,
+   highlightsSort:fields.actorHighlightsSort.value,allSort:fields.actorAllSort.value,
+   owned:fields.actorOwned.checked,released:fields.actorReleased.checked,roles:fields.actorRoles.checked
+  };
+  else if(editing==='watchlist')draft.watchlistFilter=fields.watchlistFilter.value;
   else draft.views[editing]={status:fields.status.value,sort:fields.sort.value};
   draft.showSingleMovieDirectors=fields.showSingleMovieDirectors.checked;
   draft.showMissingDirectorMovies=fields.showMissingDirectorMovies.checked;
@@ -145,6 +173,8 @@ export function connectBrowse(redraw,post,resetPosition){
   const changes={views:{}},profile=loadedProfile,previousCollection=collectionPrefs();
   if(draft.directorSort!==saved.directorSort)changes.directorSort=draft.directorSort;
   if(draft.collectionSort!==saved.collectionSort)changes.collectionSort=draft.collectionSort;
+  if(draft.watchlistFilter!==saved.watchlistFilter)changes.watchlistFilter=draft.watchlistFilter;
+  if(Object.keys(defaultFilmography).some(k=>draft.filmography[k]!==saved.filmography[k]))changes.filmography=draft.filmography;
   if(draft.continueWatching.kind!==saved.continueWatching.kind||draft.continueWatching.sort!==saved.continueWatching.sort)changes.continueWatching=draft.continueWatching;
   for(const key of browseViews){
    const a=draft.views[key],b=saved.views[key];if(a.status!==b.status||a.sort!==b.sort)changes.views[key]=a;
@@ -228,7 +258,14 @@ export function connectBrowse(redraw,post,resetPosition){
   sortDirectors(entries,counts,families){return sortDirectors(entries,counts,directorOrder.value,directorOrder.ranks,families);},
   sortCollections(entries){return sortCollections(entries,collectionOrder.value,collectionOrder.ranks);},
   restoreFavoriteOrder(order){titleOrder.value=order;showOrder();},
-  open(){if(saving)return;draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';},
+  open(){
+   if(saving)return;
+   const page=$('#insights'),section=!page.hidden&&page.dataset?.page;
+   draft=structuredClone(saved);
+   showEditor(section==='actor'||section==='watchlist'?section:active==='favorites'?'titles':active||'home');
+   message.textContent='';
+  },
+  get defaults(){return saved;},
   get continueKind(){return continueKind.value;},
   get collectionSource(){return collectionSource.value;},
   get defaultSort(){return directory?saved.directorSort:active==='favorites'?'title':saved.views[active||'titles'].sort;},
@@ -313,7 +350,7 @@ function expand(){
  const {card,focused}=preview;
  const group=shelfCards.get(card)||titles.get(card.dataset.id);
  if(!group||!card.isConnected||card.closest('[inert],[hidden]')||!card.matches(focused?':focus':':hover')||
-    document.querySelector('dialog[open]')||!$('#cardMenu').hidden)return closePreview();
+    document.querySelector('dialog[open],#playbackCover')||!$('#cardMenu').hidden)return closePreview();
  // Read the grid once, before moving artwork or showing the popover.
  const layout=previewLayout(card);
  if(!layout)return closePreview();

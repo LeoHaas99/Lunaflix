@@ -506,6 +506,17 @@ internal static class PlayerChecks {
             CheckDualControls();
             CheckBlackScreen();
             CheckPlayerBlackScreen();
+            var startup=new Player.Startup();
+            Check(!startup.Ready(200,false,false,0),"the player window can still show a logo");
+            Check(!startup.Ready(350,true,false,0),"loading a first frame does not show movement");
+            Check(!startup.Ready(400,true,false,621),"a resume seek is not proof of playback");
+            Check(!startup.Ready(450,true,false,621),"a stalled renderer stays covered");
+            Check(startup.Ready(500,true,false,621.05),"reveal moving video");
+            Check(!startup.Ready(520,false,false,null),"unloading discards a stale sample");
+            Check(!startup.Ready(550,true,true,890),"a new title has its own startup");
+            Check(startup.Ready(900,true,true,890),"a paused first frame is visible");
+            Check(startup.Ready(2600,true,false,null),"unavailable position cannot strand the user");
+            Check(startup.Ready(10000,false,false,null),"a failed launch eventually exposes errors");
             Check(Player.EpisodeElapsed(7000,20000,false,false)==7000,"hidden prompt holds the countdown");
             Check(Player.EpisodeElapsed(7000,50,true,true)==7000,"pause holds the countdown");
             Check(Player.EpisodeElapsed(7000,50,true,false)==7050,"visible playing prompt advances");

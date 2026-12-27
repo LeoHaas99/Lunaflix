@@ -6,6 +6,7 @@ test('each browsing view has its own draft, temporary filters and reset target',
  const nodes=new Map(),node=()=>({querySelectorAll:()=>[],value:'',checked:false,hidden:false,addEventListener(){},setAttribute(){}});
  const get=s=>{if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);};
  const keys=['continueKind','continueSort','section','status','sort','directorSort','collectionSort','splitCollectionSeasons','showSingleMovieDirectors','showMissingDirectorMovies','directorDiscoveryScope','hideUnreleasedDirectorMovies','showMissingCollectionMovies','collectionDiscoveryScope','hideUnreleasedCollectionMovies','showMissingCollectionTV','collectionTVScope'];
+ keys.push('actorTab','actorMedia','actorHighlightsSort','actorAllSort','actorStatus','actorOwned','actorReleased','actorRoles','watchlistFilter');
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  const kinds=['all','movie','series'].map(value=>({value,setAttribute(key,state){this[key]=state;}}));
@@ -163,6 +164,36 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(selectedSource(),'all');sources[2].onclick();
  control.load('another viewer',readBrowseDefaults());assert.equal(collections.value,'name');
  assert.equal(selectedSource(),'all');
+ get('#insights').dataset={page:'actor'};control.open();
+ assert.equal(fields.section.value,'actor');
+ assert.equal(get('#defaultCatalogueFields').hidden,true);
+ assert.equal(fields.actorTab.value,'highlights');assert.equal(fields.actorAllSort.value,'newest');
+ fields.actorTab.value='all';fields.actorMedia.value='movie';fields.actorMedia.onchange();
+ fields.actorStatus.value='unwatched';fields.actorHighlightsSort.value='title';fields.actorAllSort.value='shortest';
+ fields.actorOwned.checked=true;fields.actorRoles.checked=true;fields.actorReleased.checked=true;
+ edit('watchlist');fields.watchlistFilter.value='available';edit('actor');
+ assert.equal(fields.actorAllSort.value,'shortest');
+ await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
+ assert.deepEqual(control.defaults.filmography,{tab:'all',media:'movie',status:'unwatched',highlightsSort:'title',allSort:'shortest',owned:true,released:true,roles:true});
+ get('#insights').dataset.page='watchlist';control.open();
+ assert.equal(fields.section.value,'watchlist');assert.equal(fields.watchlistFilter.value,'available');
+ edit('actor');fields.actorMedia.value='tv';fields.actorMedia.onchange();
+ assert.equal(fields.actorHighlightsSort.value,'title');assert.equal(fields.actorAllSort.value,'newest');
+ control.open();edit('actor');assert.equal(fields.actorAllSort.value,'shortest');
+ control.load('new viewer',readBrowseDefaults());control.open();assert.equal(fields.watchlistFilter.value,'all');
+ edit('actor');assert.equal(fields.actorTab.value,'highlights');
+});
+
+test('filmography and watchlist preferences survive partial updates and reject invalid filters',()=>{
+ const filmography={...readBrowseDefaults().filmography,media:'movie',allSort:'lastAdded',owned:true};
+ const saved=updateBrowseDefaults(null,{views:{},filmography,watchlistFilter:'upcoming'});
+ for(const patch of [{views:{}},{status:'',sort:'title'}]){
+  const read=readBrowseDefaults(updateBrowseDefaults(saved,patch));
+  assert.deepEqual(read.filmography,filmography);assert.equal(read.watchlistFilter,'upcoming');
+ }
+ for(const bad of [{media:'tv'},{media:''},{status:'invalid'},{tab:'titles'},{roles:1},{owned:'true'},{released:null},{highlightsSort:'invalid'}])
+  assert.throws(()=>updateBrowseDefaults(saved,{views:{},filmography:{...filmography,...bad}}),/filmography/);
+ assert.throws(()=>updateBrowseDefaults(saved,{views:{},watchlistFilter:'unknown'}),/watchlist/);
 });
 
 for(const [titles,directors] of [['shortest','longest'],['lastAdded','firstAdded']])

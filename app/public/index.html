@@ -193,11 +193,24 @@
   <h3 id="browseDefaultsHeading">Browsing defaults</h3>
   <p class="muted">Choose a view to edit its defaults for this profile. You can switch views before saving.</p>
   <form id="browseDefaultsForm">
-   <label>Library view<select name="section" aria-describedby="browseViewHint"><option value="home">Continue watching</option><option value="titles">Movies · Titles</option><option value="directors">Movies · Directors</option><option value="series">TV shows</option><option value="collections">Collections</option></select></label>
+   <label>Library view<select name="section" aria-describedby="browseViewHint"><option value="home">Continue watching</option><option value="titles">Movies · Titles</option><option value="directors">Movies · Directors</option><option value="series">TV shows</option><option value="collections">Collections</option><option value="actor">Actor filmography</option><option value="watchlist">Watchlist</option></select></label>
    <small class="muted" id="browseViewHint">Choose how the movie title grid opens.</small>
    <div id="defaultContinueFields" class="panel-fields" hidden>
     <label>Default type<select name="continueKind"><option value="all">All</option><option value="movie">Movies</option><option value="series">TV shows</option></select></label>
     <label>Default sort order<select name="continueSort"></select></label>
+   </div>
+   <label id="defaultWatchlistField" hidden>Default filter<select name="watchlistFilter"><option value="all">All</option><option value="available">In library</option><option value="missing">Not in library</option><option value="upcoming">Upcoming</option></select></label>
+   <div id="defaultActorFields" class="panel-fields" hidden>
+    <label>Opening tab<select name="actorTab"><option value="highlights">Highlights</option><option value="all">All</option></select></label>
+    <label>Title type<select name="actorMedia"><option value="">Movies &amp; TV</option><option value="movie">Movies</option><option value="tv">TV shows</option></select></label>
+    <label>Highlights order<select name="actorHighlightsSort"></select></label>
+    <label>All credits order<select name="actorAllSort"></select></label>
+    <label>Default watched status<select name="actorStatus"><option value="">Any status</option><option value="unwatched">Unwatched</option><option value="watched">Watched</option></select></label>
+   </div>
+   <div id="defaultActorChecks" class="panel-fields filter-checks" hidden>
+    <label class="missing-filter"><input type="checkbox" name="actorOwned"> In library only</label>
+    <label class="missing-filter"><input type="checkbox" name="actorReleased"> Hide unreleased</label>
+    <label class="missing-filter"><input type="checkbox" name="actorRoles"> Hide self &amp; archive footage</label>
    </div>
    <div id="defaultCatalogueFields" class="panel-fields">
     <label>Default watched status<select name="status"><option value="">All</option><option value="unwatched" selected>Unwatched</option><option value="watched">Watched</option></select></label>

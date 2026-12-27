@@ -36,7 +36,7 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
 let startupBusy=false;
-const tools=libraryTools({post,esc,toast,load,detail,renderCatalogue,watched,library:()=>library,groups:()=>groups});
+const tools=libraryTools({post,esc,toast,load,detail,renderCatalogue,watched,library:()=>library,groups:()=>groups,browseDefaults:()=>browse.defaults});
 const playerOverlay=$('#playerOverlay');
 playerOverlay.onchange=async()=>{
  playerOverlay.disabled=true;
@@ -229,7 +229,7 @@ function readMovieDurations(list){
  }).catch(error=>toast(error.message)).finally(()=>{
   for(const file of batch)checkedDurations.add(file);
   readingDurations=false;
-  tools.refreshActor('durations');
+  tools.refreshShelf('durations');
   if(view==='movie'&&runtimeSort($('#sort').value))render();
  });
  return true;
@@ -402,7 +402,7 @@ function render(){
  const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
  browse.enter(saved?'favorites':browseView(view,movieLayout),folderOverview);
  creditObserver?.disconnect();creditData.clear();cardLogos.reset();
- tools.refreshActor();
+ tools.refreshShelf();
  try{
   const mixed=view==='collections',home=view==='home',movie=view==='movie';
   if(mixed&&openedCollectionId&&!openCollection()){openedCollectionId=null;$('#search').value=collectionOverviewQuery;}
@@ -878,16 +878,29 @@ function detail(id,wholeShow=false,previous=null){
  }
  restore();
 }
+// A manual popover shares the browser's top layer with title dialogs and
+// expanded cards. It covers the rail too, without moving keyboard focus.
+function coverLibrary(){
+ const cover=document.createElement('div');
+ cover.id='playbackCover';cover.popover='manual';
+ cover.setAttribute('aria-hidden','true');
+ document.body.append(cover);
+ cover.showPopover?.();
+ // A dropped connection must never strand the viewer on a black page.
+ const timeout=setTimeout(()=>cover.remove(),32000);
+ return ()=>{clearTimeout(timeout);cover.remove();};
+}
 let openingPlayer=false,playKey;
 async function playFile(button){
  if(openingPlayer)return;
  const id=button.dataset.playFile??button.dataset.id;
  const choices=button.closest('#detailContent[data-kind="series"]')?seasonChoices:null;
+ let uncover;
  openingPlayer=true;
  button.setAttribute('aria-busy','true');
  try{
   const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);
-  if(library.experience?.dim)document.documentElement.classList.add('opening-player');
+  if(library.experience?.dim)uncover=coverLibrary();
   playKey=crypto.randomUUID();
   const res=await post('play',{
    playKey,id,fullscreen:full,fromStart:button.id==='fromStart',
@@ -897,10 +910,13 @@ async function playFile(button){
   choices?.set('played',{id,rank:res.playbackRank});
   // MPC-BE has its own window. Leave the launching page in place, including
   // any open title details, so direct plays also return to their original row.
-  if(!res.playerWindow?.dual)toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
+  if(!res.playerWindow?.dual){
+   if(res.playerWindow?.returnShortcut===false)toast('MPC-BE opened. Use Alt+F4 to return.');
+   else if(!uncover)toast(library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
+  }
   await load();
  }finally{
-  document.documentElement.classList.remove('opening-player');
+  uncover?.();
   openingPlayer=false;
   button.removeAttribute('aria-busy');
  }

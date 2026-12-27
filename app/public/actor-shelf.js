@@ -1,5 +1,6 @@
 import {localAirDate} from './collection-seasons.js';
 import {sortCatalogue} from './release-dates.js';
+import {defaultFilmography,validActorSort} from './browse-defaults.js';
 
 const prominent=(a,b)=>(b.prominence||0)-(a.prominence||0);
 
@@ -66,9 +67,16 @@ export function actorControls(tabs,draw){
  bar.prepend(tabs);
  const toggle=bar.querySelector('button.header-button'),count=toggle.querySelector('b');
  const order=bar.querySelector('select'),fields=filters.querySelectorAll('select,input');
- const defaults=['prominence','newest'];
- const orders=defaults.map(sort=>({sort,ranks:new Map()}));
- let current=orders[0];
+ const keys=['highlightsSort','allSort'];
+ let saved,orders,current;
+ function apply(defaults){
+  saved=defaults;
+  orders=keys.map(key=>({sort:saved[key],ranks:new Map()}));
+  for(const field of fields){
+   if(field.type==='checkbox')field.checked=saved[field.name];
+   else field.value=saved[field.name];
+  }
+ }
  // Use Collection sorts for mixed credits and Director sorts for movies.
  // The profile editor can hide its movie options independently of this view.
  const movieOnly=[];
@@ -88,18 +96,12 @@ export function actorControls(tabs,draw){
   toggle.setAttribute('aria-expanded',String(!filters.hidden));
  };
  filters.onchange=()=>draw();
- filters.querySelector('button').onclick=()=>{
-  for(const field of fields){
-   if(field.type==='checkbox')field.checked=false;
-   else field.value='';
-  }
-  draw();
- };
- return index=>{
+ filters.querySelector('button').onclick=()=>{apply(saved);draw();};
+ function read(index){
   current=orders[index];
   const values=Object.fromEntries([...fields].map(f=>[f.name,f.type==='checkbox'?f.checked:f.value]));
   for(const option of movieOnly)option.disabled=option.hidden=values.media!=='movie';
-  if(movieOnly.some(o=>o.disabled&&o.value===current.sort))current.sort=defaults[index];
+  if(!validActorSort(current.sort,values.media))current.sort=defaultFilmography[keys[index]];
   if(current.sort==='random'){
    if(!reshuffle.parentNode)order.add(reshuffle);
   }else reshuffle.remove();
@@ -107,5 +109,6 @@ export function actorControls(tabs,draw){
   const active=Object.values(values).filter(Boolean).length;
   count.hidden=!active;count.textContent=active||'';
   return {...values,...current,featured:index===0};
- };
+ }
+ return {apply,read};
 }

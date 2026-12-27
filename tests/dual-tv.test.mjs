@@ -290,12 +290,14 @@ test('Dual TV pins Moonlight to its current session and saves simultaneous views
  assert.throws(()=>tv.play(viewer('2'),movie,{launcher:'tv'}),/Start/);
  assert.throws(()=>tv.play(viewer('2'),movie,{...local,roomKey:remote.roomKey}),/Start/);
  const a=viewer('1',321.4),b=viewer('2',219);
+ b.experience={dim:false};
  const film={...movie,kind:'movie',groupId:'film',originalLanguage:'ko'};
  a.states.film={audioLanguage:'de',subtitleLanguage:'en'};
  b.states.film={subtitleLanguage:'off'};
  const one=tv.play(a,film,{...local,player:'wrong.exe',originalLanguage:'fr'});
  assert.throws(()=>tv.play(a,movie,remote),/profile/);
  const two=tv.play(b,film,{...remote,fromStart:true,tvText:'extra'});
+ assert.deepEqual(sent.slice(1).map(s=>s.fade),[true,false]);
  assert.match(sent[1].tracks,process.platform==='win32'?/^ko-de-en-[a-f0-9]{32}$/:/^ko$/);
  assert.match(sent[2].tracks,process.platform==='win32'?/^ko-und-off-[a-f0-9]{32}$/:/^ko$/);
  assert.ok(sent.slice(1).every(s=>s.player==='installed-mpc-be64.exe'&&s.ffmpeg==='installed-ffmpeg.exe'));

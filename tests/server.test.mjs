@@ -447,7 +447,9 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
     });
     await t.test('catalogue defaults are validated, saved per viewer and restored after restart',async()=>{
       const defaults={status:'unwatched',sort:'oldest',showSingleMovieDirectors:false};
-      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({continueWatching:{kind:'all',sort:'recent'},directorSort:'name',collectionSort:'name',status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
+      const allViews=({status,sort,showSingleMovieDirectors,showMissingDirectorMovies=false,directorDiscoveryScope='features',hideUnreleasedDirectorMovies=true})=>({
+        watchlistFilter:'all',filmography:{tab:'highlights',media:'',status:'',highlightsSort:'prominence',allSort:'newest',owned:false,released:false,roles:false},
+        continueWatching:{kind:'all',sort:'recent'},directorSort:'name',collectionSort:'name',status,sort,showSingleMovieDirectors,showMissingDirectorMovies,directorDiscoveryScope,hideUnreleasedDirectorMovies,views:Object.fromEntries(['titles','directors','series','collections'].map(k=>[k,{status,sort}]))});
       const read=async id=>(await (await fetch(base+'/api/library',{headers:{'X-Lunaflix-Profile':id}})).json()).browseDefaults;
       const post=(route,id,body)=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'},body:JSON.stringify(body)});
       assert.deepEqual(library.browseDefaults,allViews(defaults));
@@ -458,6 +460,11 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.deepEqual(await (await post('browse-defaults','main',{status:a.status,sort:a.sort})).json(),allViews(a),'an older client preserves the director setting');
       assert.deepEqual(await (await post('browse-defaults',friend,b)).json(),allViews(b));
       const expected=allViews(a);
+      const shelves={filmography:{...expected.filmography,tab:'all',media:'movie',allSort:'shortest',released:true},watchlistFilter:'available'};
+      Object.assign(expected,shelves);
+      assert.deepEqual(await(await post('browse-defaults','main',{views:{},...shelves})).json(),expected);
+      for(const invalid of [{filmography:{...shelves.filmography,media:'tv'}},{watchlistFilter:'invalid'}])
+        assert.equal((await post('browse-defaults','main',{views:{},...invalid})).status,400);
       assert.equal((await post('browse-defaults','main',{views:{},showMissingDirectorMovies:'true'})).status,400);
       assert.equal((await post('directors/filmography','main',{shelf:'Unknown shelf'})).status,400);
       assert.equal((await post('browse-defaults','main',{views:{},directorDiscoveryScope:'guess'})).status,400);

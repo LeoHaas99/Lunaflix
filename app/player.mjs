@@ -68,11 +68,12 @@ export function overlayArguments({title,appearance,tvText}){
  return {label:Buffer.from(title.slice(0,512)).toString('base64'),
   style:[bg.slice(1),panel.slice(1),accent.slice(1),size].join('-')};
 }
-export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null,tracks=null) {
+export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null,tracks=null,fade=false) {
  const args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',helper,'-Player',player,'-Media',media];
  if(['desktop','tv'].includes(launcher))args.push('-OriginRole',launcher);
  if(tracks)args.push('-Tracks',tracks);
  if(fullscreen)args.push('-Fullscreen');
+ if(fade)args.push('-Fade');
  if(Number.isFinite(startSeconds)&&startSeconds>=0)args.push('-StartMilliseconds',String(Math.round(startSeconds*1000)));
  // Keep punctuation and Unicode literal across both Windows command lines.
  if(overlay){

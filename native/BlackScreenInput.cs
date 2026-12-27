@@ -6,6 +6,7 @@ using System.Threading;
 // The PC's AIR-300 can close the local player. A streamed instance has
 // its own Back signal, even while Windows is activating a new window.
 internal static class PlayerSignals {
+    internal static string Ready(string channel){return @"Local\"+channel+".Ready";}
     internal static string Close(uint pid,bool streamed){
         return (streamed?@"Local\Lunaflix.Moonlight.Close.":@"Local\Lunaflix.TV.Close.")+pid;
     }

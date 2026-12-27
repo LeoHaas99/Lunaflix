@@ -24,6 +24,7 @@ internal sealed class Player : IDisposable {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Bounds bounds);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h,int flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Cursor point,int flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Cursor cursor);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Cursor point);
@@ -73,11 +74,85 @@ internal sealed class Player : IDisposable {
     long lastActivity,nextPoll,hideAt,retryAt,firstMiss;
     int failures;
 
-    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string tracks) {
+    // A visible MPC window can still be drawing its logo. Require a fresh
+    // position that advances, including when resuming well into a movie.
+    internal sealed class Startup {
+        long loadedAt=-1;
+        double? previous;
+        internal bool Ready(long now,bool loaded,bool paused,double? position){
+            if(now>=10000)return true; // Never obscure an error dialog indefinitely.
+            if(!loaded){loadedAt=-1;previous=null;return false;}
+            if(loadedAt<0)loadedAt=now;
+            if(now-loadedAt>=2000 || (paused&&now-loadedAt>=300))return true;
+            if(!position.HasValue)return false;
+            double delta=position.Value-(previous??position.Value);
+            previous=position;
+            return delta>0&&delta<=1;
+        }
+    }
+    Startup startup;
+    Window cover;
+    EventWaitHandle ready;
+    long signaledAt;
+    void PlaceCover(Bounds area){
+        int width=area.right-area.left,height=area.bottom-area.top;
+        if(width<=0||height<=0)return;
+        cover=new Window{
+            Title="Lunaflix",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
+            Background=Brushes.Black,ShowInTaskbar=false,ShowActivated=false,Focusable=false,
+            Cursor=System.Windows.Input.Cursors.None,Topmost=true,Width=1,Height=1
+        };
+        var handle=new WindowInteropHelper(cover).EnsureHandle();
+        ShowWindow(handle,0);
+        SetWindowLong(handle,-20,GetWindowLong(handle,-20)|0x08000080);
+        HwndSource.FromHwnd(handle).CompositionTarget.BackgroundColor=Colors.Black;
+        SetWindowPos(handle,IntPtr.Zero,area.left,area.top,width,height,0x14);
+        cover.Show();
+        SetWindowPos(handle,new IntPtr(-1),area.left,area.top,width,height,0x50);
+    }
+    void BeginStartup(string channel,string target){
+        if(target==null)return;
+        ready=new EventWaitHandle(false,EventResetMode.ManualReset,PlayerSignals.Ready(channel));
+        startup=new Startup();
+        if(target=="window")return;
+        // Dual TV provides a point on its assigned display. Normal launches
+        // start on the library's monitor, even before MPC creates a window.
+        var parts=target.Split(',');
+        IntPtr monitor;
+        if(parts.Length==2){
+            monitor=MonitorFromPoint(new Cursor{x=int.Parse(parts[0]),y=int.Parse(parts[1])},2);
+        }else{
+            var origin=new IntPtr(long.Parse(target));
+            monitor=MonitorFromWindow(origin==IntPtr.Zero?GetForegroundWindow():origin,2);
+        }
+        var info=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
+        if(GetMonitorInfo(monitor,ref info))PlaceCover(info.screen);
+    }
+    void Uncover(){
+        startup=null;
+        if(ready!=null){if(signaledAt==0)ready.Set();ready.Dispose();ready=null;}
+        if(cover!=null){cover.Close();cover=null;}
+    }
+    bool Starting(long now){
+        if(session.Target==IntPtr.Zero)return now<3000;
+        if(!session.Alive)return false;
+        // Keep the fullscreen background until the launcher restores MPC.
+        if(signaledAt>0)return now-signaledAt<1000&&(!IsWindowVisible(session.Target)||IsIconic(session.Target));
+        bool sample=session.Loaded&&session.ReadPosition();
+        if(startup.Ready(now,session.Loaded,session.FramePaused,sample?(double?)session.Seconds:null)){
+            ready.Set();
+            signaledAt=now;
+        }
+        return true;
+    }
+    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string tracks,string fade) {
         moonlight=remoteTV;
         if(dual)progress=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         title=label;style=overlayStyle;
         previews=previewSource;
+        // The launcher waits for the session receiver before spawning MPC.
+        // Bring up the non-activating black surface before publishing it.
+        try{BeginStartup(channel,fade);}catch(Exception e){Debug.WriteLine(e);Uncover();}
         session=new MpcSession(channel);
         var languages=tracks.Split('-');
         originalLanguage=languages[0];
@@ -406,10 +481,16 @@ internal sealed class Player : IDisposable {
     }
     void Tick(object sender,EventArgs args) {
         long now=clock.ElapsedMilliseconds;
+        if(session.Loaded){
+            session.InitialAudio(originalLanguage,preferredLanguage);
+            session.UpdateSubtitles(preferredSubtitle);
+        }
+        if(startup!=null){
+            try{if(Starting(now))return;}catch(Exception e){Debug.WriteLine(e);}
+            Uncover();
+        }
         if(session.Target==IntPtr.Zero && now<15000)return;
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
-        session.InitialAudio(originalLanguage,preferredLanguage);
-        session.UpdateSubtitles(preferredSubtitle);
         // MPC-BE does not push changes made with its own menu or shortcuts.
         if(session.AudioChanged!=null&&now>=nextTrackCheck){
             nextTrackCheck=now+1500;
@@ -520,6 +601,7 @@ internal sealed class Player : IDisposable {
     }
     public void Dispose() {
         timer.Stop();
+        Uncover();
         if(trackPipe!=null)trackPipe.Dispose();
         if(refresh!=null)refresh.Dispose();
         if(blackRequest!=null)blackRequest.Dispose();
@@ -536,7 +618,9 @@ internal sealed class Player : IDisposable {
         bool remoteTV=args[1]=="--dual-remote",dual=remoteTV||args[1]=="--dual-local";
         bool lgStream=remoteTV||args[1]=="--lg-stream";
         int first=lgStream||dual?2:1;
-        string tracks="und";
+        string tracks="und",fade=null;
+        if(first<args.Length&&args[first].StartsWith("--fade=",StringComparison.Ordinal))
+            fade=args[first++].Substring("--fade=".Length);
         if(first<args.Length&&args[first].StartsWith("--tracks=",StringComparison.Ordinal))
             tracks=args[first++].Substring("--tracks=".Length);
         int count=args.Length-first;
@@ -545,7 +629,7 @@ internal sealed class Player : IDisposable {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
             var previews=count==4?new PlayerPreview(args[first+2],args[first+3]):null;
             var label=count>0?Encoding.UTF8.GetString(Convert.FromBase64String(args[first])):null;
-            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV,tracks)){
+            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV,tracks,fade)){
                 Dispatcher.Run();
             }
             return 0;

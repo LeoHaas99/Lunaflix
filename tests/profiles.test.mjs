@@ -138,11 +138,13 @@ test('a fullscreen library launches fullscreen playback without changing the vie
  const x=fixture();x.point('f',1800);await x.service.ready();const calls=[];let prefer=false;
  x.service.settings=()=>({player:'MPC',fullscreen:prefer});x.service.launch=async(...args)=>calls.push(args);
  const appearance={bg:'#03060c',panel:'#080f1c',accent:'#5379ac'};
+ x.other.experience={dim:false};
  await x.service.start(x.first,items[0],{fullscreen:true,appearance,tvText:'extra'});await x.close();
  await x.service.start(x.other,items[0],{fullscreen:false});await x.close();
  prefer=true;await x.service.start(x.other,items[0]);
  assert.deepEqual(calls.map(([,p,full,seek])=>[p,full,seek]),[[items[0].path,true,1800],[items[0].path,false,0],[items[0].path,true,0]]);
  assert.deepEqual(calls[0][5],{title:'F',appearance,tvText:'extra'});
+ assert.deepEqual(calls.map(call=>playerCommand(...call).args.includes('-Fade')),[true,false,false]);
 });
 test('opting out of the overlay keeps native fullscreen playback and resume',async()=>{
  const x=fixture();x.point('f',370);await x.service.ready();
@@ -151,6 +153,7 @@ test('opting out of the overlay keeps native fullscreen playback and resume',asy
  const {playerWindow}=await x.service.start(x.first,{...items[0],originalLanguage:'ko'},{launcher:'tv'});
  assert.deepEqual(playerWindow.slice(0,6),['MPC',items[0].path,true,370,'tv',null]);
  const {args}=playerCommand(...playerWindow);
+ assert.ok(args.includes('-Fade'),'startup cover works without the custom playback controls');
  assert.match(args[args.indexOf('-Tracks')+1],process.platform==='win32'?/^ko-und-und-[a-f0-9]{32}$/:/^ko$/);
 });
 test('TV episodes and movies share the same Moonlight launch path with either set of controls',async()=>{

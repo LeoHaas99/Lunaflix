@@ -53,7 +53,7 @@ internal sealed class DualPlayer : IDisposable {
     internal readonly string Room,Ticket;
     internal readonly bool PreferLocalRtx;
     Process movie,overlay;
-    EventWaitHandle close;
+    EventWaitHandle close,ready;
     IntPtr receiver,origin,window;
     double position,duration;
     int source;
@@ -108,13 +108,15 @@ internal sealed class DualPlayer : IDisposable {
             if(GetForegroundWindow()==window)focusUntil=0;
         }
     }
-    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg,string tracks){
+    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg,string tracks,bool fade){
         if(!Path.IsPathRooted(file)||!File.Exists(file))throw new Exception("Video unavailable.");
         int monitor=MonitorNumber(screen);
         string exe=DualMpcProfile.Prepare(player,Room,display,device);
         string controls=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Lunaflix-Player.exe"));
         string channel="Lunaflix.Player."+Guid.NewGuid().ToString("N");
-        string args=channel+" --dual-"+Room+" "+Quoted("--tracks="+tracks)+" "+Quoted(label)+" "+Quoted(style);
+        string args=channel+" --dual-"+Room;
+        if(fade)args+=" --fade="+screen.Left+","+screen.Top;
+        args+=" "+Quoted("--tracks="+tracks)+" "+Quoted(label)+" "+Quoted(style);
         if(!String.IsNullOrEmpty(ffmpeg)&&File.Exists(ffmpeg))args+=" "+Quoted(ffmpeg)+" "+Quoted(file);
         overlay=new Process{StartInfo=new ProcessStartInfo(controls,args){
             WorkingDirectory=Path.GetDirectoryName(controls),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true}};
@@ -126,9 +128,11 @@ internal sealed class DualPlayer : IDisposable {
             Thread.Sleep(25);
         }
         if(receiver==IntPtr.Zero||Owner(receiver)!=overlay.Id)throw new Exception("Lunaflix controls could not start.");
+        if(fade)EventWaitHandle.TryOpenExisting(PlayerSignals.Ready(channel),out ready);
         origin=GetForegroundWindow();
         args=Quoted(file)+(remote?" /nofocus":"")+" /new /play /close /monitor "+monitor+" /fullscreen /start "+
             Math.Max(1L,(long)start*1000)+" /slave "+receiver.ToInt64();
+        if(ready!=null)args+=" /minimized";
         movie=Process.Start(new ProcessStartInfo(exe,args){
             WorkingDirectory=Path.GetDirectoryName(exe),UseShellExecute=remote,
             WindowStyle=remote?ProcessWindowStyle.Hidden:ProcessWindowStyle.Normal});
@@ -193,6 +197,15 @@ internal sealed class DualPlayer : IDisposable {
             lock(sync)ended=duration>0&&position>=duration-3;
             return true;
         }
+        if(ready!=null){
+            if(!ready.WaitOne(0)&&clock.ElapsedMilliseconds<10000){
+                // Even minimized, the remote player may briefly take input
+                // from the local screen before its first frame.
+                if(remote&&Owner(GetForegroundWindow())==movie.Id)Focus(origin);
+                return false;
+            }
+            ready.Dispose();ready=null;
+        }
         if(window==IntPtr.Zero){
             IntPtr h=MovieWindow();
             if(h!=IntPtr.Zero&&Owner(h)==movie.Id){
@@ -200,12 +213,13 @@ internal sealed class DualPlayer : IDisposable {
                 if(remote){
                     bool restore=Owner(GetForegroundWindow())==movie.Id;
                     SetWindowLong(window,-20,(GetWindowLong(window,-20)&~0x40000)|0x08000080);
-                    if(!IsWindowVisible(window))ShowWindow(window,4);
+                    if(!IsWindowVisible(window)||IsIconic(window))ShowWindow(window,4);
                     EnableWindow(window,false);
                     if(restore)Focus(origin);
                 }else{
                     SetProp(window,"Lunaflix.PlayerWindow.1",new IntPtr(movie.Id));
-                    if(!IsWindowVisible(window))ShowWindow(window,5);
+                    if(IsIconic(window))ShowWindow(window,9);
+                    else if(!IsWindowVisible(window))ShowWindow(window,5);
                 }
             }
         }
@@ -236,6 +250,7 @@ internal sealed class DualPlayer : IDisposable {
     }
     public void Dispose(){
         bool restore=!remote&&movie!=null&&Owner(GetForegroundWindow())==movie.Id;
+        if(ready!=null)ready.Dispose();
         if(close!=null)close.Dispose();
         if(movie!=null){
             if(!movie.HasExited){
