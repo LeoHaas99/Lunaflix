@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {actorTitles} from '../app/public/actor-shelf.js';
+import {actorSelection} from '../app/public/actor-shelf.js';
 import {missingTitle} from '../app/public/director-filmography.js';
 
 const today='2026-03-03';
@@ -17,10 +17,11 @@ function titleFor(entry){
  const kind=entry.media==='tv'?'series':'movie';
  return entry.groupId?{id:entry.groupId,title:entry.title,kind}:missingTitle(entry,kind);
 }
-const view=(options,list=credits)=>actorTitles(list,options,titleFor,title=>{
+const selection=(options,list=credits)=>actorSelection(list,options,titleFor,title=>{
  assert.ok(!title.missing);
  return title.id==='film';
 },today);
+const view=(options,list)=>selection(options,list).titles;
 const titles=(options,list)=>view(options,list).map(t=>t.title);
 
 test('All interleaves first air and release dates, keeping unknown dates last in either direction',()=>{
@@ -40,6 +41,41 @@ test('actor filters match catalogue watched status, local availability and relea
  assert.deepEqual(titles({media:'movie',roles:true,released:true}),['Adventure','Early','Western']);
  assert.deepEqual(titles({media:'tv',status:'watched'}),[]);
  assert.deepEqual(view({sort:'newest'}).slice(1,3).map(t=>t.id),['tmdb-missing:tv:1','film']);
+});
+
+test('Feature films only filters owned and missing movies independently of self and archive appearances',()=>{
+ const films=credits.map(t=>({...t,feature:[1,2,3].includes(t.tmdbId)}));
+ films[3].appearance=true;
+ const features={media:'features',sort:'title'};
+ assert.deepEqual(titles(features,films),['Adventure','Unannounced','Western']);
+ assert.deepEqual(titles({...features,owned:true},films),['Western']);
+ assert.deepEqual(titles({...features,roles:true},films),['Unannounced','Western']);
+ assert.deepEqual(titles({...features,featured:true},films),['Western']);
+ assert.equal(selection({media:'movie'}).checks.length,0);
+ assert.deepEqual(selection({...features,owned:true,status:'watched'}).checks.map(t=>t.title),['Western']);
+});
+
+test('Highlights only checks contenders, backfills shorts and reuses verified features on All',()=>{
+ const films=Array.from({length:30},(_,i)=>({tmdbId:i+1,title:'Movie '+i,releaseDate:today,prominence:i}));
+ const options={media:'features',featured:true,sort:'oldest'};
+ const checked=[];
+ for(;;){
+  const {checks}=selection(options,films);
+  if(!checks.length)break;
+  assert.ok(checks.length<=4);
+  for(const film of checks){
+   checked.push(film.tmdbId);
+   film.feature=film.tmdbId!==29;
+  }
+ }
+ assert.deepEqual(checked,Array.from({length:15},(_,i)=>30-i));
+ assert.equal(titles(options,films).length,14);
+ const all={...options,featured:false};
+ assert.deepEqual(selection(all,films).checks.map(t=>t.tmdbId),[1,2,3,4]);
+ films[0].feature=null;
+ assert.equal(selection(all,films).unverified,true);
+ assert.equal(titles(all,films).length,14);
+ assert.equal(titles({media:'movie'},films).length,30);
 });
 
 test('Highlights ranks matching roles before applying display order and respects TV and appearance filters',()=>{
@@ -66,7 +102,7 @@ test('random order stays stable while narrowing and restoring the filmography',(
 test('movie orders use local runtimes and added dates and leave missing films at the end',()=>{
  const files={film:[{duration:3600,addedAt:10},{duration:7200,addedAt:30}],early:[{duration:4500,addedAt:20}]};
  const resolve=t=>({...titleFor(t),files:files[t.groupId]});
- const ordered=sort=>actorTitles(credits,{media:'movie',sort},resolve,()=>false,today).map(t=>t.title);
+ const ordered=sort=>actorSelection(credits,{media:'movie',sort},resolve,()=>false,today).titles.map(t=>t.title);
  const byFilm=['Western','Early','Adventure','Tomorrow','Unannounced'];
  assert.deepEqual(ordered('shortest'),byFilm);
  assert.deepEqual(ordered('longest'),byFilm);

@@ -132,7 +132,7 @@ const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
 const info=filmInfo({art,provider,get,put,probe:formats.probe});
-const tools=insights({art,provider,info,get,logos,profiles,
+const tools=insights({art,provider,info,get,logos,profiles,filmographies,
  homeMovies:function*(){
   for(const row of db.prepare("SELECT value FROM kv WHERE key GLOB 'home.[0-9]*'").iterate())yield JSON.parse(row.value);
  },

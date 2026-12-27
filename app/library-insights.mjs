@@ -123,7 +123,7 @@ const movieGenres={12:'Adventure',14:'Fantasy',16:'Animation',18:'Drama',27:'Hor
  35:'Comedy',36:'History',37:'Western',53:'Thriller',80:'Crime',99:'Documentary',878:'Science Fiction',
  9648:'Mystery',10402:'Music',10749:'Romance',10751:'Family',10752:'War',10770:'TV Movie'};
 
-export function insights({art,provider,info,get,logos,profiles,groups,items,guide,collections,homeMovies=()=>[]}){
+export function insights({art,provider,info,get,logos,profiles,groups,items,guide,collections,filmographies,homeMovies=()=>[]}){
  const present=()=>new Map(groups().map(g=>[g.id,g]));
  async function updateList(p,arg){
   const local=present().get(arg.id);
@@ -185,6 +185,19 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
    }
    return {ok:true};
   }
+  if(route==='actor-features'){
+   // Only check movie credits from this actor's cached list. The client requests
+   // one small batch at a time so changing filters can stop the work.
+   if(!Array.isArray(arg.ids)||!arg.ids.length||arg.ids.length>4)throw Error('Choose up to four movie credits.');
+   const credits=await info.actor(arg.id);
+   const movies=new Set(credits?.filter(t=>t.media!=='tv').map(t=>t.tmdbId));
+   if(!arg.ids.every(id=>movies.has(id)))throw Error('Choose movies from this filmography.');
+   const features=await Promise.all(arg.ids.map(async id=>{
+    try{return (await filmographies.movieType(id)).feature;}
+    catch{return null;}
+   }));
+   return {features};
+  }
   if(route==='actor'){
    const credits=await info.actor(arg.id);
    if(!credits)return {titles:null};
@@ -193,7 +206,8 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
    const files=items(),metadata=art.metadata;
    const films=matchFilmLibrary(credits.filter(t=>t.media!=='tv'),files,metadata);
    const series=matchSeriesLibrary(credits.filter(t=>t.media==='tv'),files,metadata);
-   const titles=credits.map(t=>({...t,groupId:(t.media==='tv'?series:films).byTmdbId.get(t.tmdbId)}));
+   const titles=credits.map(t=>({...t,groupId:(t.media==='tv'?series:films).byTmdbId.get(t.tmdbId),
+    feature:t.media==='tv'?false:filmographies?.featureStatus(t)}));
    return {titles:shelfTitles(titles,logos)};
   }
   const file=items().find(f=>f.id===arg.id);

@@ -1,6 +1,6 @@
 import {localAirDate} from './collection-seasons.js';
 import {sortCatalogue} from './release-dates.js';
-import {defaultFilmography,validActorSort} from './browse-defaults.js';
+import {defaultFilmography,actorSortView,validActorSort} from './browse-defaults.js';
 
 const prominent=(a,b)=>(b.prominence||0)-(a.prominence||0);
 
@@ -13,11 +13,17 @@ export function highlights(titles,today=localAirDate()){
  return [...ranked].sort(prominent).slice(0,14);
 }
 
-export function actorTitles(credits,options,titleFor,watched,today=localAirDate()){
+function topRoles(list,today){
+ const acting=list.filter(t=>!t.appearance);
+ return highlights(acting.length?acting:list,today);
+}
+
+export function actorSelection(credits,options,titleFor,watched,today=localAirDate()){
  const {featured,media,status,owned,released,roles,sort,ranks}=options;
+ const features=media==='features';
  const matches=new Map(),dates={};
  for(const entry of credits){
-  if(media&&(entry.media||'movie')!==media)continue;
+  if(features?entry.media==='tv'||entry.feature===false:media&&(entry.media||'movie')!==media)continue;
   if(roles&&entry.appearance)continue;
   const title=titleFor(entry);
   if(title.missing){
@@ -28,16 +34,21 @@ export function actorTitles(credits,options,titleFor,watched,today=localAirDate(
   matches.set(entry,title);
   dates[title.id]=entry;
  }
- let list=[...matches.keys()];
+ let list=[...matches.keys()],checks=[],unverified=false;
+ if(features){
+  // Only check credits that could still make this tab. As shorts drop out
+  // of Highlights, the next highest ranked roles take their places.
+  unverified=list.some(t=>t.feature===null);
+  const candidates=list.filter(t=>t.feature!==null);
+  checks=(featured?topRoles(candidates,today):candidates).filter(t=>t.feature===undefined).slice(0,4);
+  list=list.filter(t=>t.feature===true);
+ }
  // Choose the highlights before ordering them. Oldest first should reorder
  // the same fourteen roles, not turn them into the actor's earliest credits.
- if(featured){
-  const acting=list.filter(t=>!t.appearance);
-  list=highlights(acting.length?acting:list,today);
- }
+ if(featured)list=topRoles(list,today);
  if(sort==='prominence'&&!featured)list.sort(prominent);
  const titles=list.map(t=>matches.get(t));
- return sort==='prominence'?titles:sortCatalogue(titles,dates,sort,ranks);
+ return {titles:sort==='prominence'?titles:sortCatalogue(titles,dates,sort,ranks),checks,unverified};
 }
 
 export function actorControls(tabs,draw){
@@ -53,9 +64,7 @@ export function actorControls(tabs,draw){
  filters.id='actorFilters';filters.hidden=true;
  filters.setAttribute('role','group');filters.setAttribute('aria-label','Filmography filters');
  filters.innerHTML=`
-  <label class="select-control"><select name="media" aria-label="Title type">
-   <option value="">Movies &amp; TV</option><option value="movie">Movies</option><option value="tv">TV shows</option>
-  </select></label>
+  <label class="select-control"><select name="media" aria-label="Title type"></select></label>
   <label class="select-control"><select name="status" aria-label="Watched status">
    <option value="">Any status</option><option value="unwatched">Unwatched</option><option value="watched">Watched</option>
   </select></label>
@@ -63,6 +72,7 @@ export function actorControls(tabs,draw){
   <label><input type="checkbox" name="released"> Hide unreleased</label>
   <label><input type="checkbox" name="roles"> Hide self &amp; archive footage</label>
   <button type="button">Reset filters</button>`;
+ filters.querySelector('[name=media]').innerHTML=document.querySelector('#browseDefaultsForm [name=actorMedia]').innerHTML;
  tabs.replaceWith(bar,filters);
  bar.prepend(tabs);
  const toggle=bar.querySelector('button.header-button'),count=toggle.querySelector('b');
@@ -100,7 +110,7 @@ export function actorControls(tabs,draw){
  function read(index){
   current=orders[index];
   const values=Object.fromEntries([...fields].map(f=>[f.name,f.type==='checkbox'?f.checked:f.value]));
-  for(const option of movieOnly)option.disabled=option.hidden=values.media!=='movie';
+  for(const option of movieOnly)option.disabled=option.hidden=actorSortView(values.media)!=='titles';
   if(!validActorSort(current.sort,values.media))current.sort=defaultFilmography[keys[index]];
   if(current.sort==='random'){
    if(!reshuffle.parentNode)order.add(reshuffle);

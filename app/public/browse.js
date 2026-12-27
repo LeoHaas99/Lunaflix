@@ -1,7 +1,7 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
 import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,previewStart,formatBadges} from './cinema.js';
 import {continueFor} from './continue.js';
-import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults,defaultFilmography,validActorSort} from './browse-defaults.js';
+import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults,defaultFilmography,actorSortView,validActorSort} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -58,7 +58,7 @@ export function connectBrowse(redraw,post,resetPosition){
  function actorSortOptions(){
   const media=fields.actorMedia.value;
   for(const [key,select] of Object.entries(actorOrders)){
-   titleSortOptions(select,media==='movie'?'titles':'collections');
+   titleSortOptions(select,actorSortView(media));
    if(!validActorSort(select.value,media))select.value=defaultFilmography[key];
   }
  }
@@ -85,7 +85,7 @@ export function connectBrowse(redraw,post,resetPosition){
   titles:'Choose how the movie title grid opens.',
   directors:'Choose how to sort directors and the movies on each shelf. Movie counts include all titles in your library.',
   series:'Each show has one cover. Open it to see your episodes and any aired seasons missing from your library.',
-  actor:'Filters apply to both tabs. Choose Movies to sort by runtime or date added.',
+  actor:'Filters apply to both tabs. Feature films exclude shorts, TV movies and short-film collections.',
   watchlist:'Choose which titles to show when you open your watchlist.',
   collections:'Choose how to sort collections and the titles inside them. Each movie or TV show in your library counts as one title.'
  };

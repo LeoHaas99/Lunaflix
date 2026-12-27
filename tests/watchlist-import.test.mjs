@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {insights,watchTitles} from '../app/library-insights.mjs';
 import {filmInfo} from '../app/film-info.mjs';
+import {DirectorFilmography} from '../app/director-filmography.mjs';
 import {highlights} from '../app/public/discovery.js';
 
 const match={id:70,title:'Another',media_type:'movie',release_date:'2013-01-03',poster_path:'/cover.jpg'};
@@ -53,4 +54,30 @@ test('actor collections use library matches, keep roles by media and rank releas
  assert.equal(titles.find(t=>t.tmdbId===50&&!t.media).groupId,group.id);
  assert.deepEqual(highlights(titles,'2026-01-01').map(t=>t.tmdbId),[70,50]);
  assert.equal(highlights(Array(20).fill(titles[0])).length,14);
+});
+
+test('actor feature checks reuse Director classifications and only request selected movie credits',async()=>{
+ const store=new Map(),get=k=>store.get(k),put=(k,v)=>store.set(k,v);
+ const calls=[],art={metadata,api:async route=>{
+  calls.push(route);
+  const id=Number(route.split('/')[1]);
+  if(id===4)throw Error('offline');
+  return {id,runtime:id===2?40:85,genres:id===3?[{id:10770}]:[]};
+ }};
+ const films=[1,2,3,4,5].map(tmdbId=>({tmdbId,title:'Film '+tmdbId}));
+ films.push({tmdbId:6,title:'A Short Film Collection'},{tmdbId:7,title:'Series',media:'tv'});
+ const filmographies=new DirectorFilmography(get,put,art);
+ const api=insights({info:{actor:async()=>films},art,filmographies,items:()=>[]});
+ await filmographies.movieType(5);
+ const initial=await api('actor',{id:1});
+ assert.deepEqual(initial.titles.map(t=>t.feature),[undefined,undefined,undefined,undefined,true,false,false]);
+ await assert.rejects(api('actor-features',{id:1,ids:[7,8]}),/filmography/);
+ await assert.rejects(api('actor-features',{id:1,ids:[1,2,3,4,5]}),/four/);
+ assert.deepEqual(calls,['movie/5']);
+ const result=await api('actor-features',{id:1,ids:[1,2,3,4]});
+ assert.deepEqual(result.features,[true,false,false,null]);
+ assert.equal((await filmographies.movieType(1)).feature,true);
+ assert.deepEqual((await api('actor',{id:1})).titles.map(t=>t.feature),[true,false,false,undefined,true,false,false]);
+ assert.equal(calls.length,5);
+ assert.equal(films.some(f=>'feature' in f),false);
 });

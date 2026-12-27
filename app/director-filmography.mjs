@@ -10,7 +10,7 @@ const titleKey=s=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replac
 // Leave dramatic anthology features and titles such as "A Short Film About Love" eligible.
 function shortCollection(f){
  const titles=[f.title,f.originalTitle].filter(Boolean);
- return titles.some(t=>/\bshort[\s-]+films\b(?:\s*(?:$|[:(–—-]))|\bshorts?\s+(?:collection|compilation|anthology)\b/i.test(t))||
+ return titles.some(t=>/\bshort[\s-]+films\b(?:\s*(?:$|[:(–—-]))|\bshort(?:[\s-]+film)?s?\s+(?:collection|compilation|anthology)\b/i.test(t))||
   /^(?:(?:this|an?|the)\s+)?(?:collection|compilation|selection|anthology|programme?)\s+(?:of|featuring)\s+[^.!?]{0,70}\b(?:short[\s-]+films|shorts)\b/i.test(f.overview||'');
 }
 export function isFeatureFilm(m){
@@ -94,17 +94,30 @@ export class DirectorFilmography {
   })().finally(()=>this.pending.delete(id));
   this.pending.set(id,request);return request;
  }
+ cachedMovieType(id){
+  const cached=this.get('directorMovieType.'+id,null);
+  if(cached&&this.now()-cached.saved<week)return cached;
+ }
+ featureStatus(film){
+  if(shortCollection(film))return false;
+  return this.cachedMovieType(film.tmdbId)?.feature;
+ }
  async movieType(id,refresh){
-  const key='directorMovieType.'+id,cached=this.get(key,null);
+  const key='directorMovieType.'+id;
   if(this.pending.has(key))return this.pending.get(key);
-  if(!refresh&&cached&&this.now()-cached.saved<week)return {...cached,stale:false};
+  const cached=!refresh&&this.cachedMovieType(id);
+  if(cached)return {...cached,stale:false};
   const request=(async()=>{
    try{
     const m=await this.art.api('movie/'+id,{language:'en-US',append_to_response:'keywords,release_dates'});
     if(m?.id!==id||!Object.hasOwn(m,'runtime')||!Array.isArray(m.genres))throw Error('TMDB returned incomplete movie details. Please refresh.');
     const result={feature:isFeatureFilm(m),released:typeof m.status==='string'&&m.status?m.status==='Released':null,saved:this.now()};
     this.put(key,result);return {...result,stale:false};
-   }catch(e){if(cached)return {...cached,stale:true};throw e;}
+   }catch(e){
+    const previous=this.get(key,null);
+    if(previous)return {...previous,stale:true};
+    throw e;
+   }
   })().finally(()=>this.pending.delete(key));
   this.pending.set(key,request);return request;
  }

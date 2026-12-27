@@ -15,11 +15,12 @@ export const defaultFilmography=Object.freeze({
  tab:'highlights',media:'',status:'',highlightsSort:'prominence',allSort:'newest',
  owned:false,released:false,roles:false
 });
+export const actorSortView=media=>media==='movie'||media==='features'?'titles':'collections';
 export function validActorSort(sort,media){
- return sort==='prominence'||validPair({status:'',sort},media==='movie'?'titles':'collections');
+ return sort==='prominence'||validPair({status:'',sort},actorSortView(media));
 }
 function validFilmography(p){
- return ['highlights','all'].includes(p?.tab)&&['','movie','tv'].includes(p.media)&&
+ return ['highlights','all'].includes(p?.tab)&&['','movie','features','tv'].includes(p.media)&&
   ['','watched','unwatched'].includes(p.status)&&validActorSort(p.highlightsSort,p.media)&&validActorSort(p.allSort,p.media)&&
   [p.owned,p.released,p.roles].every(v=>typeof v==='boolean');
 }

@@ -175,13 +175,17 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(fields.actorAllSort.value,'shortest');
  await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
  assert.deepEqual(control.defaults.filmography,{tab:'all',media:'movie',status:'unwatched',highlightsSort:'title',allSort:'shortest',owned:true,released:true,roles:true});
+ fields.actorMedia.value='features';fields.actorMedia.onchange();
+ await get('#browseDefaultsForm').onsubmit({preventDefault(){}});
+ assert.equal(control.defaults.filmography.media,'features');
+ assert.equal(control.defaults.filmography.allSort,'shortest');
  get('#insights').dataset.page='watchlist';control.open();
  assert.equal(fields.section.value,'watchlist');assert.equal(fields.watchlistFilter.value,'available');
  edit('actor');fields.actorMedia.value='tv';fields.actorMedia.onchange();
  assert.equal(fields.actorHighlightsSort.value,'title');assert.equal(fields.actorAllSort.value,'newest');
- control.open();edit('actor');assert.equal(fields.actorAllSort.value,'shortest');
+ control.open();edit('actor');assert.equal(fields.actorAllSort.value,'shortest');assert.equal(fields.actorMedia.value,'features');
  control.load('new viewer',readBrowseDefaults());control.open();assert.equal(fields.watchlistFilter.value,'all');
- edit('actor');assert.equal(fields.actorTab.value,'highlights');
+ edit('actor');assert.equal(fields.actorTab.value,'highlights');assert.equal(fields.actorMedia.value,'');
 });
 
 test('filmography and watchlist preferences survive partial updates and reject invalid filters',()=>{

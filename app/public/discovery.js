@@ -1,7 +1,7 @@
 import {titleInfo} from './title-info.js';
 import {missingTitle} from './director-filmography.js';
 import {localAirDate} from './collection-seasons.js';
-import {actorControls,actorTitles} from './actor-shelf.js';
+import {actorControls,actorSelection} from './actor-shelf.js';
 import {searchKey} from './search.js';
 import {shelfReturn} from './library-pages.js';
 import {runtimeSort} from './release-dates.js';
@@ -84,12 +84,18 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
    const list=titles().filter(t=>!term||[t.title,t.originalTitle,t.role].some(s=>s&&searchKey(s).includes(term)));
    const settings=options?.read(current);
    sort=settings?.sort;
-   const entries=select(list,current,settings);
+   const {titles:entries,notice}=select(list,current,settings,()=>draw(true));
    controls.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===current)));
    $('#insightKicker').textContent=entries.length+(entries.length===1?' title':' titles');
    const top=preserve?results.scrollTop:0;
    const restore=preserve?shelfReturn(document.activeElement):null;
    renderCatalogue(results,entries,sort);
+   if(notice){
+    const note=document.createElement('p');
+    note.className='report-note';note.setAttribute('role','status');note.textContent=notice;
+    if(entries.length)results.append(note);
+    else results.replaceChildren(note);
+   }
    results.scrollTop=top;
    restore?.()?.focus({preventScroll:true});
   }
@@ -105,8 +111,8 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
  $('#openWatchlist').onclick=()=>{
   const root=open('Watchlist');
   const statuses=['All','Available','Missing','Upcoming'];
-  shelf(root,watchlist,['All','In library','Not in library','Upcoming'],(list,i)=>
-   (i?list.filter(t=>bucket(t,owns(t))===statuses[i]):list).map(titleFor));
+  shelf(root,watchlist,['All','In library','Not in library','Upcoming'],(list,i)=>({
+   titles:(i?list.filter(t=>bucket(t,owns(t))===statuses[i]):list).map(titleFor)}));
  };
  function news(show){
   const bar=$('#libraryNews');
@@ -131,7 +137,27 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
    if(!cards.has(entry))cards.set(entry,titleFor(entry));
    return cards.get(entry);
   }
-  shelf(root,()=>titles,['Highlights','All'],(list,i,options)=>actorTitles(list,options,resolve,watched),actorControls);
+  let checking=false;
+  async function checkFeatures(batch,redraw){
+   checking=true;
+   const ids=batch.map(t=>t.tmdbId);
+   const {features}=await api('actor-features',{id:person.id,ids}).catch(()=>({}));
+   batch.forEach((t,i)=>{t.feature=features?.[i]??null;});
+   // Stop after a failed batch. Reopening the actor retries unavailable details.
+   if(batch.every(t=>t.feature===null)){
+    for(const t of titles)if(t.feature===undefined)t.feature=null;
+   }
+   checking=false;
+   if(root.isConnected)redraw();
+   else root.addEventListener('librarychange',redraw,{once:true});
+  }
+  function select(list,i,options,redraw){
+   const {titles,checks,unverified}=actorSelection(list,options,resolve,watched);
+   if(checks.length&&!checking)checkFeatures(checks,redraw);
+   const notice=checks.length?'Checking feature films…':unverified?'Some films could not be verified.':null;
+   return {titles,notice};
+  }
+  shelf(root,()=>titles,['Highlights','All'],select,actorControls);
  }
  function refreshShelf(change){
   const page=$('#insights');
