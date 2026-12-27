@@ -1,58 +1,15 @@
-import {diaryReport} from './diary.js';
+import {viewingStatistics} from './statistics.js';
 const $=s=>document.querySelector(s);
 const size=n=>n>1e12?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB';
-const time=s=>s<60?s+'s':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
-const labels={titles:'Most time watching',directors:'Directors',actors:'Actors',decades:'Decades',genres:'Genres'};
-export function reports({api,esc,detail,open,button,library,load}){
+export function reports(context){
+ const {api,esc,detail,open,button,library,load}=context;
  function metric(value,label){return '<article><strong>'+esc(value)+'</strong><span>'+esc(label)+'</span></article>';}
  function bars(title,entries,format){
   const max=Math.max(...entries.map(([,n])=>n),1);
   const list=entries.map(([key,n])=>'<div class="stat-row"><span>'+esc(key)+'</span><strong>'+esc(format(n))+'</strong><progress value="'+n+'" max="'+max+'"></progress></div>').join('');
   return '<section class="report-chart"><h3>'+title+'</h3>'+list+'</section>';
  }
- $('#navStats').onclick=$('#openStats').onclick=()=>{
-  const root=open('Viewing statistics');
-  const now=new Date();
-  root.innerHTML='<div class="report-filters"><select aria-label="Year"></select><select aria-label="Month"><option value="0">Year in review</option></select></div><section class="stats-content"></section>';
-  const [year,month]=root.querySelectorAll('select'),body=root.lastChild;
-  year.add(new Option(now.getFullYear(),now.getFullYear()));
-  for(let n=0;n<12;n++)month.add(new Option(new Date(2020,n,1).toLocaleString([],{month:'long'}),n+1));
-  let rev=0;
-  async function show(){
-   const stamp=++rev;
-   try{
-    const stats=await api('statistics',{year:+year.value,month:+month.value});
-    if(!root.isConnected||rev!==stamp)return;
-    for(const y of stats.years.sort().reverse())if(![...year.options].some(o=>o.value===y))year.add(new Option(y,y));
-    const {types,calendar,rankings,diary}=stats;
-    const count=Object.keys(calendar).length;
-    body.innerHTML='<h3 class="recap-title">'+esc(+month.value?month.selectedOptions[0].text+' '+year.value:'Lunaflix Wrapped · '+year.value)+'</h3>'+
-     '<div class="scoreboard">'+metric(time(types.movie+types.series),diary.estimated?'Estimated time':'Time watching')+metric(stats.count,'Distinct titles')+metric(count,'Days active')+metric(stats.watched,'Marked watched · all time')+'</div>'+
-     '<p class="report-note">Movies '+time(types.movie)+' &nbsp; · &nbsp; TV '+time(types.series)+' &nbsp; · &nbsp; '+
-     (diary.estimated?'Includes historical runtimes.':'Pauses and large jumps are excluded.')+'</p>';
-
-    const months=+month.value?[+month.value]:Array.from({length:12},(_,i)=>i+1);
-    let grid='';
-    for(const m of months){
-     let days='';
-     for(let d=1;d<=new Date(+year.value,m,0).getDate();d++){
-      const key=year.value+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'),s=calendar[key]||0;
-      const logs=diary.days[key]||0;
-      days+='<i data-intensity="'+(s>7200?3:s>1800?2:s>0||logs?1:0)+'" title="'+key+' · '+(s||!logs?time(s):'Runtime unknown')+(logs?' · '+logs+' logged':'')+'"></i>';
-     }
-     grid+='<div><span>'+new Date(2020,m-1,1).toLocaleString([],{month:'short'})+'</span>'+days+'</div>';
-    }
-    body.insertAdjacentHTML('beforeend','<h3>Viewing calendar</h3><div class="view-calendar" aria-label="Brighter days have more viewing time">'+grid+'</div>');
-    if(!count)body.insertAdjacentHTML('beforeend','<p class="empty-report">No viewing history for this period.</p>');
-    const charts=Object.entries(rankings).filter(([,entries])=>entries.length).map(([key,entries])=>bars(labels[key],entries,time)).join('');
-    body.insertAdjacentHTML('beforeend','<div class="report-charts">'+charts+'</div>');
-    diaryReport(body,diary,esc,time);
-    if(stats.filmographies.length)body.insertAdjacentHTML('beforeend',bars('All released films watched · saved TMDB director credits',stats.filmographies,n=>n+' films'));
-    if(stats.complete.length)body.insertAdjacentHTML('beforeend',bars('Completed director shelves · all owned films',stats.complete,n=>n+' films'));
-   }catch(e){body.textContent=e.message;}
-  }
-  year.onchange=month.onchange=show;void show();
- };
+ $('#navStats').onclick=$('#openStats').onclick=()=>viewingStatistics(context);
  $('#openHealth').onclick=()=>{
   const root=open('Library health','READ-ONLY REVIEW');
   root.innerHTML='<div class="scoreboard"></div><div class="report-filters"><label>Audio <input maxlength="3" placeholder="en" aria-label="Audio language code"></label><label>Subtitles <input maxlength="3" placeholder="de" aria-label="Subtitle language code"></label></div><p class="report-note">Enter a language code or leave blank to check each saved preference. Only embedded, tagged tracks are checked. Equal sizes and multiple editions are clues for review.</p><p class="health-progress" role="status"></p><section class="storage-summary"></section><div class="report-filters health-tabs"></div><section class="health-results"></section>';

@@ -742,7 +742,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
-  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js','diary.js','title-info.js','library-pages.js'])assets['/'+name]=name;
+  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js','statistics.js','statistics.css','diary.js','title-info.js','library-pages.js'])assets['/'+name]=name;
   assets['/director-links.js']='director-links.js';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';

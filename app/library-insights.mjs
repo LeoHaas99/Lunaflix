@@ -118,6 +118,11 @@ export function watchTitles(p,get,logos){
  }),logos);
 }
 
+// Home caches TMDB movie genre IDs even for films whose details were never opened.
+const movieGenres={12:'Adventure',14:'Fantasy',16:'Animation',18:'Drama',27:'Horror',28:'Action',
+ 35:'Comedy',36:'History',37:'Western',53:'Thriller',80:'Crime',99:'Documentary',878:'Science Fiction',
+ 9648:'Mystery',10402:'Music',10749:'Romance',10751:'Family',10752:'War',10770:'TV Movie'};
+
 export function insights({art,provider,info,get,logos,profiles,groups,items,guide,collections,homeMovies=()=>[]}){
  const present=()=>new Map(groups().map(g=>[g.id,g]));
  async function updateList(p,arg){
@@ -153,7 +158,14 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
    const metadata=art.metadata,library=groups();
    const entries=get(diaryKey(p.id))?.entries||[];
    const diary=resolveDiary(entries,library,metadata,homeMovies,p);
-   const result=statistics(p,library,metadata,g=>info.cached(metadata[g.id]),Number(arg.year),Number(arg.month),diary);
+   function cachedFacts(g){
+    const meta=metadata[g.id],facts=info.cached(meta);
+    if(facts?.genres?.length||g.kind!=='movie'||!meta?.tmdbId)return facts;
+    const home=get('home.'+meta.tmdbId);
+    if(home?.title?.tmdbId!==meta.tmdbId||!Array.isArray(home.genres))return facts;
+    return {...facts,genres:home.genres.map(id=>movieGenres[id]).filter(Boolean)};
+   }
+   const result=statistics(p,library,metadata,cachedFacts,Number(arg.year),Number(arg.month),diary);
    result.filmographies=completedFilmographies(p,library,metadata,get);
    return result;
   }
