@@ -1,53 +1,57 @@
-const longDate=value=>new Date(value+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const monthLabel=date=>new Date(date+'T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+const duration=e=>e.seconds??e.duration;
+export const rating=e=>Number(e.rating)||0;
+export const searchKey=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
-export function diaryReport(body,diary,esc,time,thumbnail,owned){
- const entries=diary.entries.concat(diary.playback||[]).sort((a,b)=>b.date.localeCompare(a.date));
- if(!entries.length)return;
- const card=document.createElement('details');
- card.className='diary-report';
- const filters=[
-  ['All entries',()=>true],['Rewatches',e=>e.rewatch],['Liked',e=>e.liked],
-  ['Reviews',e=>e.reviewed],['Missing runtime',e=>!e.duration&&!e.seconds]
- ].filter(([,match])=>entries.some(match));
- card.innerHTML=`<summary>Viewing log · ${entries.length} ${entries.length===1?'entry':'entries'}</summary>
-  <div class="report-filters"><input type="search" placeholder="Search this period" aria-label="Search viewing log">
-   <select aria-label="Filter viewing log" ${filters.length===1?'hidden':''}>${filters.map(([name])=>`<option>${name}</option>`).join('')}</select>
-  </div><div class="diary-list"></div>`;
- const list=card.lastChild,q=card.querySelector('input'),filter=card.querySelector('select');
+export function logEntries({entries,playback}){
+ return entries.concat(playback).sort((a,b)=>b.date.localeCompare(a.date));
+}
+
+export function filterLog(entries,term,filter,sort){
+ const key=searchKey(term);
+ const rows=entries.filter(e=>(!key||searchKey(e.title+' '+(e.year||'')).includes(key))&&
+  (filter==='all'||(filter==='missing'?!duration(e):e[filter])));
+ if(sort==='oldest')rows.sort((a,b)=>a.date.localeCompare(b.date));
+ if(sort==='rating')rows.sort((a,b)=>rating(b)-rating(a));
+ if(sort==='time')rows.sort((a,b)=>duration(b)-duration(a));
+ return rows;
+}
+
+export function diaryReport(body,entries,card,time){
+ const filters=[['all','All entries'],['rewatch','Rewatches'],['liked','Liked'],['reviewed','Reviewed'],['rating','Rated'],['missing','Missing runtime']]
+  .filter(([key])=>key==='all'||entries.some(e=>key==='missing'?!duration(e):e[key]));
+ body.innerHTML=`<div class="recap-tools">
+  <h2>Viewing log <span role="status"></span></h2>
+  <label class="recap-search"><svg class="icon" aria-hidden="true"><use href="/icons.svg#search"/></svg>
+   <input type="search" placeholder="Search titles or years" aria-label="Search viewing log"></label>
+  <label class="select-control" ${filters.length===1?'hidden':''}><select aria-label="Filter viewing log">
+   ${filters.map(([key,name])=>`<option value="${key}">${name}</option>`).join('')}</select></label>
+  <label class="select-control"><select aria-label="Sort viewing log">
+   <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+   ${entries.some(rating)?'<option value="rating">Highest rated</option>':''}<option value="time">Longest first</option>
+  </select></label>
+ </div><div class="diary-list"></div>`;
+ const list=body.lastChild,q=body.querySelector('input'),[filter,sort]=body.querySelectorAll('select');
+ const count=body.querySelector('[role=status]');
  function draw(){
-  const match=filters[filter.selectedIndex][1],term=q.value.trim().toLowerCase();
-  const rows=entries.filter(e=>match(e)&&e.title.toLowerCase().includes(term));
-  list.replaceChildren();
-  if(!rows.length)list.textContent='No entries match.';
-  let offset=0;
-  function more(){
-   const previous=list.querySelector('.secondary');
-   const refocus=previous&&previous===document.activeElement;
-   previous?.remove();
-   let first;
-   for(const entry of rows.slice(offset,offset+30)){
-    const local=owned.has(entry.id);
-    const row=document.createElement('article');
-    const label=esc(entry.title)+(entry.year?' ('+esc(entry.year)+')':'');
-    const name=local?`<button type="button" data-recap-id="${esc(entry.id)}">${label}</button>`:label;
-    const link=entry.uri?`<a href="${esc(entry.uri)}" aria-label="Open log for ${esc(entry.title)}" target="_blank" rel="noopener noreferrer">↗</a>`:'';
-    const duration=entry.seconds!=null?time(entry.seconds):entry.duration?'≈ '+time(entry.duration):'Runtime unknown';
-    const facts=[duration,entry.rewatch&&'Rewatch',entry.liked&&'Liked',entry.reviewed&&'Reviewed'].filter(Boolean);
-    row.innerHTML=`${thumbnail(entry)}<div>
-     <strong>${name}</strong> ${link}
-     <small><time datetime="${esc(entry.date)}">${longDate(entry.date)}</time> · ${esc(facts.join(' · '))}</small></div>`;
-    list.append(row);
-    first??=row.querySelector('button,a');
-   }
-   offset+=30;
-   if(offset<rows.length){
-    const next=document.createElement('button');next.className='secondary';next.textContent='Show more';next.onclick=more;list.append(next);
-   }
-   if(refocus)first?.focus();
+  const rows=filterLog(entries,q.value,filter.value,sort.value);
+  count.textContent=rows.length===entries.length?rows.length:rows.length+' of '+entries.length;
+  body.scrollTop=0;
+  if(!rows.length){list.innerHTML='<p class="empty-report">No entries match.</p>';return;}
+  const grid=group=>`<div class="recap-grid">${group.map(e=>card(e)).join('')}</div>`;
+  if(sort.value==='time'||sort.value==='rating'){list.innerHTML=grid(rows);return;}
+  const months=new Map();
+  for(const row of rows){
+   const key=row.date.slice(0,7);
+   if(!months.has(key))months.set(key,[]);
+   months.get(key).push(row);
   }
-  more();
+  list.innerHTML=[...months.values()].map(group=>{
+   const total=group.reduce((s,e)=>s+duration(e),0);
+   return `<section><h3>${monthLabel(group[0].date)} <span>${group.length} ${group.length===1?'entry':'entries'}${total?' · '+time(total):''}</span></h3>
+    ${grid(group)}</section>`;
+  }).join('');
  }
- q.oninput=filter.onchange=draw;
- card.ontoggle=()=>{if(card.open&&!list.childNodes.length)draw();};
- body.append(card);
+ q.oninput=filter.onchange=sort.onchange=draw;
+ draw();
 }

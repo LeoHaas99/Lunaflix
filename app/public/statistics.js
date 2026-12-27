@@ -1,4 +1,4 @@
-import {diaryReport} from './diary.js';
+import {diaryReport,logEntries,rating,searchKey} from './diary.js';
 
 function time(seconds){
  if(seconds<60)return Math.floor(seconds)+'s';
@@ -10,6 +10,13 @@ const dayLabel=date=>new Date(date+'T00:00:00').toLocaleDateString('en-GB',{day:
 const plural=(n,label)=>n+' '+label+(n===1?'':'s');
 const pad=n=>String(n).padStart(2,'0');
 const categories={directors:'Top directors',actors:'Top actors',genres:'Top genres',decades:'Top decades'};
+const tabs={overview:'Overview',log:'Viewing log',directors:'Directors',actors:'Actors'};
+const icon=name=>`<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
+const dateText=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const average=rows=>{
+ const scores=rows.map(rating).filter(Boolean);
+ return scores.length?(scores.reduce((a,b)=>a+b)/scores.length).toFixed(1):'';
+};
 
 // Consecutive calendar dates, including days with a film of unknown length.
 // Compare UTC midnights so daylight saving never breaks a streak.
@@ -38,7 +45,7 @@ export function montage(titles,artwork){
  return [...pictures];
 }
 
-function yearChart(months){
+function yearChart(months,year){
  const peak=months.reduce((a,b)=>a.seconds>b.seconds||a.seconds===b.seconds&&a.days>=b.days?a:b);
  const caption=m=>monthName(m.number)+' · '+(m.seconds?time(m.seconds):'Runtime unknown')+' · '+plural(m.days,'active day');
  function shortTime(s){
@@ -47,12 +54,12 @@ function yearChart(months){
   return s?time(s):'–';
  }
  return `<section class="recap-activity">
-  <h2>Monthly activity</h2>
+  <h2>Monthly activity <span>${year}</span></h2>
   <div class="recap-histogram">${months.map(m=>{
    const label=monthName(m.number,'short');
    if(!m.days)return `<span><i></i>${label}</span>`;
    const height=Math.max(2,100*m.seconds/Math.max(1,peak.seconds));
-   return `<button type="button" data-month="${m.number}" aria-label="${caption(m)}" ${m===peak?'class="peak"':''}>
+   return `<button type="button" data-period="${year}-${pad(m.number)}" aria-label="${caption(m)}" ${m===peak?'class="peak"':''}>
     <span class="bar-space"><b style="height:${height}%"><em>${shortTime(m.seconds)}</em></b></span>${label}</button>`;
   }).join('')}</div>
   <p class="recap-peak">${peak.seconds?'Busiest month':'Most active days'} <strong>${caption(peak)}</strong></p>
@@ -72,78 +79,172 @@ function monthCalendar(year,month,calendar,titles,still,esc){
    ${still(rows[0])}<strong>${d}</strong></button>`;
  }
  return `<section class="recap-activity">
-  <div class="recap-heading"><h2>${monthName(month)} ${year}</h2><button type="button" data-month="0">Full year</button></div>
+  <div class="recap-heading"><h2>${monthName(month)} ${year}</h2><button type="button" data-period="${year}">Full year</button></div>
   <div class="recap-calendar">${grid}</div><div class="recap-day"></div>
  </section>`;
 }
 
+function yearlyActivity(calendar){
+ const years=new Map();
+ for(const [date,seconds] of Object.entries(calendar)){
+  const year=date.slice(0,4);
+  years.set(year,(years.get(year)||0)+seconds);
+ }
+ return `<section><h2>Yearly activity</h2>${[...years.keys()].sort().reverse().map(y=>
+  `<button class="recap-year" data-period="${y}">${y}<span>${time(years.get(y))}</span>${icon('arrow')}</button>`).join('')}</section>`;
+}
+
 export function viewingStatistics({open,api,library,groups,detail,esc}){
  const root=open('Viewing statistics');
- const now=new Date();
- root.innerHTML=`<div class="recap-period">
-   <select aria-label="Year"></select>
-   <select aria-label="Month"><option value="0">Year in review</option></select>
-  </div><div class="recap-content" aria-busy="true"></div>`;
- const [year,month]=root.querySelectorAll('select'),body=root.lastChild;
- year.add(new Option(now.getFullYear(),now.getFullYear()));
- for(let m=1;m<=12;m++)month.add(new Option(monthName(m),m));
- let revision=0;
+ root.innerHTML=`<div class="recap-toolbar">
+  <div class="recap-tabs" role="group" aria-label="Viewing statistics">
+   ${Object.entries(tabs).map(([key,name])=>`<button type="button" data-tab="${key}" aria-pressed="${key==='overview'}">${name}${key==='log'?'<span></span>':''}</button>`).join('')}
+  </div>
+  <label class="select-control recap-period">
+   <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
+   <select aria-label="Viewing period"><option value="0">All time</option></select>
+  </label>
+ </div><div class="recap-content shelf-results" aria-busy="true"></div>`;
+ const select=root.querySelector('select'),body=root.lastChild;
+ let tab='overview',revision=0,stats,progress='',creditError='',refreshPeople;
+ const current=stamp=>root.isConnected&&stamp===revision;
+ function changeTab(key,person){
+  tab=key;
+  for(const button of root.querySelectorAll('.recap-tabs button'))button.setAttribute('aria-pressed',String(button.dataset.tab===tab));
+  if(stats)paint(person);
+  body.scrollTop=0;
+ }
+ function updateProgress(message){
+  progress=message;
+  const note=body.querySelector('.recap-progress');
+  if(note)note.textContent=message;
+ }
+ async function loadCredits(){
+  const stamp=revision;
+  const [year,month=0]=select.value.split('-').map(Number);
+  const {missing}=stats;
+  if(!missing.length||progress||body.hasAttribute('aria-busy'))return;
+  progress='Loading cast…';
+  creditError='';
+  refreshPeople?.();
+  let loaded=0;
+  try{
+   for(let i=0;i<missing.length;i+=4){
+    updateProgress('Loading cast · '+i+' of '+missing.length);
+    const batch=await api('statistics-credits',{ids:missing.slice(i,i+4)});
+    if(!current(stamp))return;
+    loaded+=batch.loaded;
+    if(batch.paused||!batch.loaded)break;
+   }
+   if(loaded){
+    const fresh=await api('statistics',{year,month});
+    if(!current(stamp))return;
+    stats=fresh;
+   }
+   if(stats.missing.length)creditError='Some credits are unavailable. Try again later.';
+  }catch{
+   if(!current(stamp))return;
+   creditError='Could not load credits. Try again later.';
+  }
+  updateProgress('');
+  refreshPeople?.();
+ }
  async function show(){
   const stamp=++revision;
+  const [year,month=0]=select.value.split('-').map(Number);
+  const period={year,month};
   body.setAttribute('aria-busy','true');
   try{
-   const stats=await api('statistics',{year:+year.value,month:+month.value});
-   if(!root.isConnected||stamp!==revision)return;
-   for(const y of stats.years.sort().reverse())if(![...year.options].some(o=>o.value===y))year.add(new Option(y,y));
-   paint(stats);
+   const result=await api('statistics',period);
+   if(!current(stamp))return;
+   stats=result;
+   const value=select.value;
+   select.length=1;
+   for(const y of stats.years.sort().reverse()){
+    select.add(new Option(y,y));
+    for(const key of stats.periods.filter(p=>p.startsWith(y+'-'))){
+     select.add(new Option(monthName(+key.slice(5))+' '+y,key));
+    }
+   }
+   select.value=value;
+   progress=creditError='';
+   changeTab(tab);
   }catch(error){
-   if(stamp===revision)body.textContent=error.message;
+   if(current(stamp)){stats=null;body.textContent=error.message;}
   }finally{
-   if(stamp===revision)body.removeAttribute('aria-busy');
+   if(current(stamp))body.removeAttribute('aria-busy');
   }
  }
- function paint(stats){
-  const {titles,types,diary,calendar,credits,rankings}=stats;
+ function paint(person){
+  const {titles,types,diary,calendar}=stats;
+  const [year,month]=select.value.split('-').map(Number);
   const {longest,months}=viewingPeriod(calendar);
   const art={...library().artwork},owned=new Set(groups().map(g=>g.id));
-  for(const {id,backdrop} of diary.entries){
+  const byId=new Map(titles.map(t=>[t.id,t])),entries=logEntries(diary),history=new Map();
+  for(const entry of entries){
+   const {id,backdrop}=entry;
    if(backdrop&&!art[id]?.backdrop)art[id]={...art[id],backdrop};
+   if(!history.has(id))history.set(id,[]);
+   history.get(id).push(entry);
   }
   const total=types.movie+types.series,days=Object.keys(calendar).length;
+  const movies=titles.filter(t=>t.kind==='movie').length,shows=titles.length-movies;
   const image=(src,eager=false,backup)=>src?`<img alt="" decoding="async" ${eager?'':'loading="lazy"'} src="${esc(src)}"${backup?' data-backup="'+esc(backup)+'"':''}>`:'';
   function still(t,eager=false){
    const {backdrop,poster}=art[t.id]||{};
    return image(backdrop||poster,eager,backdrop&&poster);
   }
-  function thumbnail(content,face=false){
-   return `<span class="recap-thumb${face?' recap-face':''}"><svg class="icon" aria-hidden="true"><use href="/icons.svg#film"/></svg>${content}</span>`;
-  }
   function titleLink(t,content,style){
    return owned.has(t.id)?`<button type="button" class="${style}" data-recap-id="${esc(t.id)}">${content}</button>`
     :`<div class="${style}">${content}</div>`;
   }
-  function list(rows,day){
-   return rows.map(t=>{
-    const seconds=day?t.days[day]:t.seconds;
-    return titleLink(t,`${thumbnail(still(t))}<span>${esc(t.title)}</span>
-     <span>${seconds?time(seconds):'Runtime unknown'}</span>`,'recap-item');
-   }).join('');
+  // The diary keeps every viewing. A person's gallery has one tile per
+  // title, with the latest viewing date and time across all its entries.
+  function card(entry,summary,role){
+   const t=byId.get(entry.id),year=entry.year||t.year;
+   const seconds=summary?summary.seconds:entry.seconds??entry.duration;
+   const duration=seconds?(!summary&&entry.seconds==null?'≈ ':'')+time(seconds):'Runtime unknown';
+   const views=summary?history.get(t.id).length:1;
+   const label=views>1?views+' entries':entry.rewatch?'Rewatch':'';
+   const ratingText=rating(entry)?`<span class="recap-rating">${icon('star')}${rating(entry)}</span>`:'';
+   const link=/^https:\/\/(?:www\.)?(?:letterboxd\.com|boxd\.it)\//i.test(entry.uri)?
+    `<a href="${esc(entry.uri)}" aria-label="Open log for ${esc(t.title)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:'';
+   return `<article class="recap-card">${titleLink(t,`<span class="recap-still">${icon('film')}${still(t)}
+     <span class="recap-flags">${label?'<span>'+label+'</span>':''}${entry.liked?icon('heart'):''}${entry.reviewed?icon('edit'):''}${ratingText}</span>
+     <span class="recap-date"><time datetime="${esc(entry.date)}">${dateText.format(new Date(entry.date+'T00:00:00'))}</time>${duration}</span>
+    </span><strong>${esc(summary?t.title:entry.title)}${year?' <span>'+esc(year)+'</span>':''}</strong>
+    ${role?'<span class="recap-role">'+esc(role)+'</span>':''}`,'recap-title')}${link}</article>`;
+  }
+  const members=(key,name)=>stats.credits[key][name].ids.map(id=>byId.get(id));
+  function list(rows,day,roles){
+   return `<div class="recap-grid">${rows.map(t=>{
+    const views=history.get(t.id);
+    return day?views.filter(e=>e.date===day).map(e=>card(e)).join(''):card(views[0],t,roles?.[t.id]);
+   }).join('')}</div>`;
   }
   const frames=montage(titles,art);
   function overview(){
    const label=diary.estimated?'Estimated watch time':'Watch time';
-   const movies=titles.filter(t=>t.kind==='movie').length,shows=titles.length-movies;
    const item=(value,unit)=>`<div><dt>${unit}</dt><dd>${value}</dd></div>`;
    const split=movies&&shows?`<p class="recap-split">Movies ${time(types.movie)} &nbsp; · &nbsp; TV ${time(types.series)}</p>`:'';
    const duration=total?time(total).replace(/([hms])/g,'<span>$1</span>'):'Unknown';
+   const avg=average(entries),rewatches=entries.filter(e=>e.rewatch).length;
    return `<section class="recap-hero">
     <div class="recap-montage" aria-hidden="true">${frames.map(src=>`<div>${image(src,true)}</div>`).join('')}</div>
     <div class="recap-lead">
      <p>${label}</p><div class="recap-duration">${duration}</div>${split}
      <dl>${movies?item(movies,movies===1?'Movie':'Movies'):''}${shows?item(shows,shows===1?'TV show':'TV shows'):''}
-      ${item(days,days===1?'Active day':'Active days')}${item(plural(longest,'day'),'Longest streak')}</dl>
+      ${item(days,days===1?'Active day':'Active days')}${item(plural(longest,'day'),'Longest streak')}
+      ${rewatches?item(rewatches,rewatches===1?'Rewatch':'Rewatches'):''}${avg?item(avg+' / 5','Avg. rating'):''}</dl>
     </div>
    </section>`;
+  }
+  function heading(key,label,count){
+   return `<div class="recap-heading"><h2>${label}</h2><button type="button" data-view-all="${key}">View all ${count}${icon('arrow')}</button></div>`;
+  }
+  function recent(){
+   return `<section>${heading('log','Recent viewings',entries.length)}
+    <div class="recap-shelf">${entries.slice(0,5).map(e=>card(e)).join('')}</div></section>`;
   }
   function mostWatched(){
    const rows=titles.slice(0,5).filter(t=>t.seconds>0);
@@ -153,42 +254,101 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
      <b aria-hidden="true">${i+1}</b><span><strong>${esc(t.title)}</strong><span>${time(t.seconds)}</span></span></span>`,'recap-film')).join('')}
    </div></section>`;
   }
-  // Keep a new frame in each ranking wherever the period has enough artwork.
-  const shown=new Set([...frames,...titles.slice(0,5).map(t=>art[t.id]?.backdrop)]);
-  const members=(key,name)=>{
-   const ids=new Set(credits[key][name].ids);
-   return titles.filter(t=>ids.has(t.id));
-  };
-  function picture(rows){
-   const withArt=rows.filter(t=>art[t.id]?.backdrop);
-   const pick=withArt.find(t=>!shown.has(art[t.id].backdrop))||withArt[0]||rows[0];
-   shown.add(art[pick.id]?.backdrop);
-   return still(pick);
+
+  function personRow(key,name,index,selected){
+   const {ids,image:portrait}=stats.credits[key][name];
+   const actor=key==='actors',face=/^https:\/\/image\.tmdb\.org\/t\/p\/w185\/[\w-]+\.jpg$/i.test(portrait);
+   const initials=name.split(/\s+/).slice(0,2).map(n=>n[0]).join('');
+   const art=actor?esc(initials)+(face?image(portrait):''):still(byId.get(ids[0]));
+   return `<button type="button" class="recap-person" data-people="${key}" data-name="${esc(name)}" ${selected===undefined?'':'aria-pressed="'+(name===selected)+'"'}>
+    <span class="recap-rank">${index+1}</span><span class="recap-thumb${actor?' recap-face':''}">${art}</span>
+    <strong>${esc(name)}</strong><span>${plural(ids.length,actor?'title':'film')}</span></button>`;
   }
-  function people(key){
-   const rows=rankings[key];
-   if(!rows.length)return '';
-   return `<section class="recap-ranking"><h2>${categories[key]}</h2>${rows.map(([name,seconds])=>{
-    const {image:portrait}=credits[key][name],matches=members(key,name);
-    const face=key==='actors'&&/^https:\/\/image\.tmdb\.org\/t\/p\/w185\/[\w-]+\.jpg$/i.test(portrait);
-    return `<details><summary>
-     ${thumbnail(face?image(portrait):picture(matches),face)}
-     <span class="recap-meter"><span><strong>${esc(name)}</strong><span>${plural(matches.length,key==='directors'?'film':'title')} · ${time(seconds)}</span></span>
-      <i><i style="width:${100*seconds/rows[0][1]}%"></i></i></span>
-     <svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"/></svg></summary>
-     <div class="recap-list">${list(matches)}</div></details>`;
-   }).join('')}</section>`;
+  function coverage(key){
+   const actor=key==='actors',count=actor?titles.length:movies;
+   const known=stats.coverage[key],what=actor?'Cast':'Directors';
+   const note=actor&&progress?`<span class="recap-progress" role="status">${progress}</span>`:
+    what+' available for '+known+' of '+plural(count,actor?'title':'film');
+   const load=actor&&!progress&&stats.missing.length?`<button type="button" data-load-cast
+    title="Send matched title IDs to TMDB to look up cast and cache the results">Load cast for ${stats.missing.length} more from TMDB</button>`:'';
+   return `<p class="recap-coverage">${note} ${load}${actor&&creditError?'<br>'+creditError:''}</p>`;
   }
+  function emptyPeople(key){
+   if(key==='actors'&&progress)return '';
+   return `<p class="empty-report">${key==='actors'?'No actors found in two or more titles.':'No directing credits found.'}</p>`;
+  }
+  function preview(key){
+   const rows=stats.rankings[key];
+   if(!rows.length&&key==='directors'&&!movies)return '';
+   const head=rows.length?heading(key,categories[key],rows.length):`<h2>${categories[key]}</h2>`;
+   return head+(rows.length?rows.slice(0,5).map(([name],i)=>personRow(key,name,i)).join(''):emptyPeople(key))+coverage(key);
+  }
+  function peopleView(key){
+   const actors=key==='actors',label=actors?'actors':'directors';
+   body.innerHTML=`<div class="recap-tools">
+    <h2>${tabs[key]} <span role="status"></span></h2>
+    <label class="recap-search">${icon('search')}<input type="search" placeholder="Search ${label} or titles" aria-label="Search ${label} or titles"></label>
+    <label class="select-control"><select aria-label="Sort ${label}">
+     <option value="rank">Most ${actors?'titles':'films'}</option><option value="time">Watch time</option><option value="name">Name A–Z</option>
+    </select></label>
+   </div>
+   <div class="recap-explorer">
+    <div class="recap-directory"><div class="recap-names"></div><div class="recap-source"></div></div>
+    <section class="recap-gallery" aria-live="polite"></section>
+   </div>`;
+   const names=body.querySelector('.recap-names'),gallery=body.querySelector('.recap-gallery');
+   const q=body.querySelector('input'),sort=body.querySelector('select'),count=body.querySelector('[role=status]');
+   let manual=!!person;
+   function pick(name){
+    person=name;
+    for(const b of names.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.name===name));
+    if(!name){
+     gallery.innerHTML=stats.rankings[key].length?'<p class="empty-report">No matches.</p>':emptyPeople(key);
+     return;
+    }
+    const titles=members(key,name).sort((a,b)=>history.get(b.id)[0].date.localeCompare(history.get(a.id)[0].date));
+    const seconds=titles.reduce((s,t)=>s+t.seconds,0),avg=average(titles.flatMap(t=>history.get(t.id)));
+    const summary=[plural(titles.length,actors?'title':'film'),seconds&&time(seconds),avg&&avg+' / 5 avg. rating'].filter(Boolean);
+    gallery.innerHTML=`<div class="recap-heading"><h2>${esc(name)}</h2><span>${summary.join(' · ')}</span></div>${list(titles,null,stats.credits[key][name].roles)}`;
+    gallery.scrollTop=0;
+   }
+   function draw(){
+    const term=searchKey(q.value),all=stats.rankings[key];
+    const rows=all.filter(([name])=>!term||searchKey(name).includes(term)||members(key,name).some(t=>searchKey(t.title).includes(term)));
+    if(sort.value==='name')rows.sort(([a],[b])=>a.localeCompare(b));
+    if(sort.value==='time')rows.sort((a,b)=>b[1]-a[1]);
+    count.textContent=rows.length===all.length?rows.length:rows.length+' of '+all.length;
+    if(!rows.some(([name])=>name===person))person=rows[0]?.[0];
+    names.innerHTML=rows.map(([name],i)=>personRow(key,name,i,person)).join('');
+    body.querySelector('.recap-source').innerHTML=(actors?'<span>Actors in at least two titles</span>':'')+coverage(key);
+    pick(person);
+    names.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+   }
+   names.onclick=e=>{
+    const b=e.target.closest('button');
+    if(b){manual=true;pick(b.dataset.name);}
+   };
+   q.oninput=sort.onchange=()=>{person=null;manual=false;draw();};
+   refreshPeople=()=>{
+    const focused=names.contains(document.activeElement);
+    if(!manual&&!focused)person=null;
+    draw();
+    if(focused)names.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+   };
+   draw();
+  }
+  const shown=new Set([...frames,...entries.slice(0,5).map(t=>art[t.id]?.backdrop)]);
   function categoriesRow(key){
-   const rows=rankings[key];
+   const rows=stats.rankings[key];
    if(!rows.length)return '';
    return `<section class="recap-category"><h2>${categories[key]}</h2>
     <div class="recap-shelf">${rows.map(([name,seconds])=>{
      const matches=members(key,name);
+     const pick=matches.find(t=>art[t.id]?.backdrop&&!shown.has(art[t.id].backdrop))||matches[0];
+     shown.add(art[pick.id]?.backdrop);
      return `<button type="button" class="recap-film" aria-expanded="false" data-category="${key}" data-name="${esc(name)}">
-       ${picture(matches)}<span class="recap-caption"><span><strong>${esc(name)}</strong>
-       <span>${plural(matches.length,'title')} · ${time(seconds)}</span></span>
-       <svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"/></svg></span></button>`;
+       ${still(pick)}<span class="recap-caption"><span><strong>${esc(name)}</strong>
+       <span>${plural(matches.length,'title')} · ${time(seconds)}</span></span>${icon('chevron')}</span></button>`;
     }).join('')}</div><div class="recap-selection"></div>
    </section>`;
   }
@@ -199,32 +359,45 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    return `<section class="recap-library"><div class="recap-heading"><h2>All-time library</h2><span>${count}</span></div>
     <details><summary>Full filmographies watched · ${stats.filmographies.length}</summary><ul>${films}</ul></details></section>`;
   }
-  const activity=+month.value?monthCalendar(+year.value,+month.value,calendar,titles,still,esc):yearChart(months);
-  const period=+month.value?monthName(+month.value)+' '+year.value:year.value;
-  const content=days?`${overview()}${mostWatched()}
-   <div class="recap-columns">${people('directors')}${activity}${people('actors')}</div>
-   ${categoriesRow('genres')}${categoriesRow('decades')}`
-   :`<p class="empty-report">No viewing history for ${esc(period)}.</p>`;
-  body.innerHTML=content;
-  diaryReport(body,diary,esc,time,t=>thumbnail(still(t)),owned);
-  body.insertAdjacentHTML('beforeend',allTime());
+  refreshPeople=null;
+  root.querySelector('[data-tab=log] span').textContent=entries.length;
+  body.dataset.tab=tab;
+  if(!days){
+   body.innerHTML=`<p class="empty-report">No dated viewing history for this profile.</p>${allTime()}`;
+  }else if(tab==='log')diaryReport(body,entries,card,time);
+  else if(tab==='actors'||tab==='directors')peopleView(tab);
+  else{
+   const activity=month?monthCalendar(year,month,calendar,titles,still,esc):
+    !year&&stats.years.length>1?yearlyActivity(calendar):yearChart(months,year||stats.years[0]);
+   body.innerHTML=`${overview()}${recent()}
+    <div class="recap-columns">${activity}<section class="recap-directors"></section><section class="recap-actors"></section></div>
+    ${mostWatched()}${categoriesRow('genres')}${categoriesRow('decades')}${allTime()}`;
+   refreshPeople=()=>{
+    for(const key of ['directors','actors'])body.querySelector('.recap-'+key).innerHTML=preview(key);
+   };
+   refreshPeople();
+  }
   body.onclick=event=>{
    const b=event.target.closest('button');
    if(!b)return;
-   const {recapId,month:m,day}=b.dataset;
+   const {recapId,period,day,viewAll,people,name,category}=b.dataset;
    if(recapId){detail(recapId);return;}
-   if(m!==undefined){
-    month.value=m;
-    root.closest('#insights').scrollTop=0;
-    month.focus({preventScroll:true});
+   if(b.hasAttribute('data-load-cast')){void loadCredits();return;}
+   if(viewAll||people&&tab==='overview'){
+    changeTab(viewAll||people,name);
+    (body.querySelector('.recap-person[aria-pressed=true]')||root.querySelector('[data-tab="'+tab+'"]')).focus({preventScroll:true});
+    return;
+   }
+   if(period){
+    select.value=period;
+    select.focus({preventScroll:true});
     void show();
    }
-   if(b.dataset.category){
+   if(category){
     const section=b.closest('.recap-category'),target=section.querySelector('.recap-selection');
     const active=b.getAttribute('aria-expanded')==='true';
     for(const button of section.querySelectorAll('[data-category]'))button.setAttribute('aria-expanded',String(!active&&button===b));
-    target.innerHTML=active?'':list(members(b.dataset.category,b.dataset.name));
-    if(!active)target.scrollIntoView({block:'nearest'});
+    target.innerHTML=active?'':list(members(category,name));
    }
    if(day){
     const active=b.getAttribute('aria-pressed')==='true';
@@ -241,6 +414,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   if(img.dataset.backup){img.src=img.dataset.backup;delete img.dataset.backup;}
   else img.remove();
  },true);
- year.onchange=month.onchange=show;
+ for(const b of root.querySelectorAll('.recap-tabs button'))b.onclick=()=>changeTab(b.dataset.tab);
+ select.onchange=show;
  void show();
 }

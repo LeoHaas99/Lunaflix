@@ -44,7 +44,8 @@ test('viewing calendar counts playback only, with monthly rankings and separate 
  const s=summary(5);
  assert.deepEqual(s.calendar,{'2024-05-02':15});
  assert.equal(s.types.movie,15);
- assert.deepEqual(s.rankings.actors,[['Actor',15]]);
+ assert.equal(s.coverage.actors,1);
+ assert.deepEqual(s.rankings.actors,[]); // No repeat actors in a single title.
  assert.deepEqual(s.rankings.genres,[['Drama',15]]);
  assert.deepEqual(s.rankings.decades,[['2000s',15]]);
  assert.deepEqual(s.complete,[['Smith',2]]);

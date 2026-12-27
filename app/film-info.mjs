@@ -1,6 +1,7 @@
 import {creditMovies,creditSeries} from './director-filmography.mjs';
 import {movieLabel} from './movie-formats.mjs';
 import {languageCode} from './public/audio.js';
+import {creditedDirectors} from './director-review.mjs';
 
 const day=86400000;
 const realId=n=>Number.isSafeInteger(n)&&n>0;
@@ -10,6 +11,7 @@ export function titleFacts(m,tv){
  const credits=(tv?m.aggregate_credits:m.credits)?.cast||[];
  return {
   genres:(m.genres||[]).map(g=>g.name).filter(Boolean),
+  ...(!tv&&Array.isArray(m.credits?.crew)?{directors:creditedDirectors(m.credits)}:{}),
   cast:credits.filter(c=>realId(c.id)&&c.name).slice(0,40).map(c=>({
    id:c.id,name:c.name,role:c.character||c.roles?.[0]?.character,image:artwork(c.profile_path)
   }))};

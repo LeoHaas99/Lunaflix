@@ -154,18 +154,46 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
  }
  return async (route,arg,p)=>{
   if(route==='watchlist')return updateList(p,arg);
-  if(route==='statistics'){
+  if(route==='statistics'||route==='statistics-credits'){
    const metadata=art.metadata,library=groups();
    const entries=get(diaryKey(p.id))?.entries||[];
    const diary=resolveDiary(entries,library,metadata,homeMovies,p);
+   const history=new Map(diary.map(t=>[t.id,t]));
+   function match(id){
+    const meta=metadata[id],entry=history.get(id);
+    const tmdbId=meta?.tmdbId||entry?.tmdbId;
+    if(Number.isSafeInteger(tmdbId)&&tmdbId>0)return {tmdbId,media:meta?.media||'movie'};
+   }
+   // A report is immediately available offline. While the viewer stays on
+   // this period the client can fill gaps, using the normal title cache,
+   // provider budget and backoff. Only resolve IDs in this viewer's history.
+   if(route==='statistics-credits'){
+    const ids=arg.ids;
+    if(!Array.isArray(ids)||!ids.length||ids.length>4)throw Error('Choose up to four viewing history titles.');
+    const days=Object.values(p.viewingDays||{});
+    const matches=ids.map(id=>{
+     const meta=match(id);
+     if(!meta||!history.has(id)&&!days.some(records=>Object.hasOwn(records,id)))throw Error('Choose a title from your viewing history.');
+     return meta;
+    });
+    const results=await Promise.all(matches.map(meta=>info.cached(meta)??info.facts(meta.media,meta.tmdbId)));
+    return {loaded:results.filter(Boolean).length,paused:provider.blocked('tmdb')>Date.now()};
+   }
+   const people=get('directorPeople')||{},missing=[];
    function cachedFacts(g){
-    const meta=metadata[g.id],facts=info.cached(meta);
-    if(facts?.genres?.length||g.kind!=='movie'||!meta?.tmdbId)return facts;
+    const meta=match(g.id);
+    if(!meta)return;
+    const facts=info.cached(meta);
+    if(!facts)missing.push(g.id);
+    if(g.kind!=='movie')return facts;
+    const directors=people[meta.tmdbId]?.length?people[meta.tmdbId]:facts?.directors;
+    if(facts?.genres?.length)return {...facts,directors};
     const home=get('home.'+meta.tmdbId);
-    if(home?.title?.tmdbId!==meta.tmdbId||!Array.isArray(home.genres))return facts;
-    return {...facts,genres:home.genres.map(id=>movieGenres[id]).filter(Boolean)};
+    const genres=home?.title?.tmdbId===meta.tmdbId&&Array.isArray(home.genres)?home.genres.map(id=>movieGenres[id]).filter(Boolean):[];
+    return {...facts,directors,genres};
    }
    const result=statistics(p,library,metadata,cachedFacts,Number(arg.year),Number(arg.month),diary);
+   result.missing=art.status?.().configured?missing:[];
    result.filmographies=completedFilmographies(p,library,metadata,get);
    return result;
   }

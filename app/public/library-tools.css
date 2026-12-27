@@ -162,17 +162,6 @@ html:not([data-look=cinema]) .cast-head .page-arrows{
 .fact-row{grid-template-columns:minmax(7em,1fr) 3fr;border-bottom:1px solid var(--line);padding:.75em 0}
 .fact-row strong{text-align:right}
 .stat-row progress{grid-column:1/-1;width:100%;height:.4em;accent-color:var(--accent)}
-.diary-report{border-top:1px solid var(--line);padding-top:1em;margin:1.25em 0}
-.diary-report summary{font-size:1.15em}
-.diary-report .report-filters{margin:1em 0}
-.diary-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,27em),1fr));column-gap:2em}
-.diary-list article{display:flex;position:relative;gap:1em;align-items:center;padding:.75em 0;border-top:1px solid var(--recap-muted);min-width:0}
-.diary-list a{position:relative;color:var(--recap-ink);text-decoration:none;padding:.25em}
-.diary-list strong button{text-align:left;padding:0}
-.diary-list strong button::after{content:"";position:absolute;inset:0}
-.diary-list article:hover strong,.diary-list a:hover{color:var(--recap-accent)}
-.diary-list small{display:block;margin-top:.2em;font-variant-numeric:tabular-nums}
-.diary-list .secondary{grid-column:1/-1;justify-self:center;margin-top:.8em}
 .health-row{display:grid;grid-template-columns:8em 1fr;align-items:center;gap:.3em 1em;color:inherit;background:none;text-align:left;width:100%;border-bottom:1px solid var(--line);border-radius:.5em;padding:1em .7em}
 .health-row small{grid-column:2;overflow-wrap:anywhere}
 .health-tabs,.storage-summary{margin-block:1.3em}
