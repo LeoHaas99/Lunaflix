@@ -1,3 +1,5 @@
+import {applyDownloadHistory,writeJSON} from './phone-storage.js';
+
 // Only IDs, playback times and explicit watched choices go in the queue.
 // Both the installed window and the background worker can deliver it.
 export const historyTag='lunaflix-offline-history';
@@ -112,15 +114,67 @@ export async function flushHistory(){
  return deliverHistory(pending,changes=>records(changes,true));
 }
 
-export function phoneSync({profile,onViewer,onSynced}){
+export async function downloadHistory(viewer,ids,send=fetch){
+ const response=await send('/api/history/downloads',{
+  method:'POST',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(6000),
+  headers:{'Content-Type':'application/json','X-Lunaflix-Profile':viewer},
+  body:JSON.stringify({ids})
+ });
+ if(!response.ok)throw Object.assign(Error('History unavailable'),{status:response.status});
+ const result=await response.json();
+ if(result.viewer!==viewer||!result.history)throw Error('Unexpected profile history');
+ return result;
+}
+
+// Workers cannot access localStorage. Keep the requesting viewer's position
+// with a finished copy until the app first opens it, even without Wi-Fi.
+export async function saveInitialHistory(folder,viewer,id){
+ if(!viewer)return;
+ const {history}=await downloadHistory(viewer,[id]);
+ if(history[id])await writeJSON(folder,'progress.json',{viewer,point:history[id]});
+}
+
+// Look up only completed downloads. Re-check membership after every request
+// so a late response cannot recreate a deleted copy or interrupt playback.
+export async function refreshCopies(viewer,copies,canApply,receive=downloadHistory){
+ const changes=new Set(),points=new Map();
+ let playing=false;
+ for(let i=0;i<copies.length;i+=128){
+  const batch=copies.slice(i,i+128);
+  const result=await receive(viewer,batch.map(file=>file.id));
+  playing||=result.playing;
+  for(const file of batch)if(result.history[file.id])points.set(file,result.history[file.id]);
+ }
+ for(const [file,point] of points){
+  if(canApply(file)&&applyDownloadHistory(file,viewer,point))changes.add(file.id);
+ }
+ return {changes,playing};
+}
+
+export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChanges}){
  const picker=document.getElementById('saved-viewer'),status=document.getElementById('history-sync');
- let people=[],skew=0,last=0,timer,working=false,again=false;
+ const refresh=document.getElementById('sync-history');
+ let people=[],skew=0,last=0,timer,working=false,again=false,manual=false;
  function message(text){status.textContent=text;}
+ function checked(viewer,now=false){
+  let time=now?Date.now():0;
+  try{
+   const name='lunaflix-history-sync.'+viewer;
+   if(now)localStorage.setItem(name,String(time));
+   else time=Number(localStorage.getItem(name));
+  }catch{}
+  if(!time)return message('Sync progress');
+  const date=new Date(time),today=date.toDateString()===new Date().toDateString();
+  const stamp=today?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):
+   date.toLocaleDateString([],{month:'short',day:'numeric'});
+  message('Synced '+stamp);
+ }
  function display(){
   picker.replaceChildren(...people.map(person=>new Option(person.name,person.id)));
   picker.value=profile.value;
   picker.disabled=people.length<2;
   picker.hidden=!picker.value;
+  checked(profile.value);
  }
  try{
   profile.value=localStorage.getItem(playerKey)||'';
@@ -134,7 +188,9 @@ export function phoneSync({profile,onViewer,onSynced}){
   if(!person)return;
   profile.value=person.id;
   try{localStorage.setItem(playerKey,person.id);}catch{}
+  checked(person.id);
   onViewer(person.id);
+  schedule();
  };
  function select(person,profiles,serverTime){
   profile.value=person.id;
@@ -145,45 +201,76 @@ export function phoneSync({profile,onViewer,onSynced}){
    localStorage.setItem(rosterKey,JSON.stringify({people,skew}));
   }catch{}
   display();
+  schedule();
  }
  function background(){
   // Some mobile browsers can wake a closed app. Others retry on next open.
   navigator.serviceWorker?.ready.then(reg=>reg.sync?.register(historyTag)).catch(()=>{});
  }
  function schedule(delay=0){
+  if(working){again=true;return;}
   clearTimeout(timer);
   timer=setTimeout(sync,delay);
  }
  async function sync(){
-  if(working){again=true;return;}
   working=true;
-  let retry=false;
+  const viewer=profile.value,requested=manual;
+  const generation=last;
+  manual=false;
+  let retry=false,poll=15000;
   try{
    const backup=staged();
    let pending,acknowledge=changes=>records(changes,true);
    try{
     await persist(backup);
     pending=await records();
-   }catch(error){
+   }catch{
     // Storage pressure can block a write even with enough space to keep
     // the last pause in localStorage. Deliver that copy directly.
-    if(!backup.length)throw error;
     pending=backup;
     acknowledge=clearStaged;
    }
-   if(!pending.length)return;
-   if(navigator.onLine===false){retry=true;message('Waiting for home Wi-Fi');return;}
-   message('Syncing progress…');
-   const result=await deliverHistory(pending,acknowledge);
-   retry=result.retry;
-   received(result);
+   const copies=viewer&&!document.hidden?downloads.copies():[];
+   if(!pending.length&&!copies.length){
+    if(requested)message('No downloads to sync');
+    return;
+   }
+   retry=!!pending.length;
+   if(navigator.onLine===false&&!requested){
+    if(retry)message('Waiting for home Wi-Fi');
+    return;
+   }
+   if(requested||pending.length)message('Syncing progress…');
+   let pushed;
+   if(pending.length){
+    pushed=await deliverHistory(pending,acknowledge);
+    retry=pushed.retry;
+    received(pushed);
+   }
+   if(!copies.length||profile.value!==viewer)return;
+   // If a write couldn't be acknowledged, leave that copy untouched. Also
+   // protect checkpoints made during this request, even on a skewed clock.
+   const held=new Set(retry?pending.filter(c=>c.viewer===viewer).map(c=>c.id):[]);
+   const {changes,playing}=await refreshCopies(viewer,copies,file=>
+    generation===last&&profile.value===viewer&&downloads.contains(file)&&!held.has(file.id)&&playingId()!==file.id);
+   if(profile.value!==viewer)return;
+   if(changes.size)onChanges(changes);
+   if(playing)poll=4000;
+   if(!retry&&!pushed?.removed&&generation===last){
+    if(playing)message('Waiting for player to close');
+    else checked(viewer,true);
+   }
   }catch(error){
-   retry=true;
-   message(error.status===401?'Unlock the library to sync':'Waiting for home Wi-Fi');
+   poll=30000;
+   if(error.status===401)message('Unlock the library to sync');
+   else if(error.name==='QuotaExceededError')message('Free space to sync');
+   else if(retry||requested)message('Waiting for home Wi-Fi');
+   else checked(profile.value);
   }finally{
    working=false;
    if(again){again=false;schedule();}
    else if(retry){schedule(30000);background();}
+   else if(!document.hidden&&profile.value&&navigator.onLine!==false&&downloads.copies().length)schedule(poll);
   }
  }
  function record(viewer,entry){
@@ -199,18 +286,20 @@ export function phoneSync({profile,onViewer,onSynced}){
    if(buffered)schedule(120);
    else message('Couldn’t save progress');
   });
+  return last;
  }
  function received({updated,retry,removed,conflict}){
   message(retry?'Waiting for the PC':removed?'Profile removed':conflict?'Kept newer progress':'Progress synced');
   if(updated.has(profile.value))onSynced();
  }
  const wake=()=>schedule();
+ refresh.onclick=()=>{manual=true;wake();};
  window.addEventListener('online',wake);
  window.addEventListener('pageshow',wake);
  navigator.connection?.addEventListener('change',wake);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake();});
  navigator.serviceWorker?.addEventListener('message',({data})=>{
-  if(data?.type===historyTag)received(data);
+  if(data?.type===historyTag){received(data);wake();}
  });
  wake();
  return {select,record,wake};

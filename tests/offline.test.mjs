@@ -6,9 +6,9 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
  pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON,markDownload,
- fetchExtras,saveExtras,savedExtras,removeArtwork} from '../app/public/phone-storage.js';
+ fetchExtras,saveExtras,savedExtras,removeArtwork,applyDownloadHistory,loadInitialHistory} from '../app/public/phone-storage.js';
 import {offlineGroups,selectDownloads,offlineHistory} from '../app/public/phone-offline.js';
-import {deliverHistory} from '../app/public/phone-sync.js';
+import {deliverHistory,downloadHistory,refreshCopies} from '../app/public/phone-sync.js';
 import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
 import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
@@ -288,6 +288,78 @@ test('copies are shared but saved positions, completions and marks belong to the
  assert.ok(offlineHistory(files,'guest').positions[file.id].completed);
  assert.equal(savedPosition(file.id,'main'),304.5);
 });
+test('an incoming position can rewind, newer local checkpoints survive and watched changes have their own clock',t=>{
+ storage(t);
+ const viewer='guest';
+ const apply=point=>applyDownloadHistory(file,viewer,point);
+ const history=()=>offlineHistory([file],viewer);
+ const start={position:333,duration:1800,updated:100,rank:-100};
+ assert.equal(apply(start),true);
+ assert.equal(apply(start),false);
+ assert.equal(savedPosition(file.id,viewer),333);
+ assert.equal(savedPosition(file.id,'main'),0);
+ assert.equal(apply({...start,position:151,updated:200,rank:-200}),true);
+ assert.equal(history().positions[file.id].position,151);
+ markDownload(file.id,true,viewer,400);
+ savePosition(file.id,450,1800,false,viewer,300);
+ assert.equal(apply({...start,watched:false,watchedAt:350}),false);
+ assert.equal(savedPosition(file.id,viewer),450);
+ assert.equal(history().states[file.id].watched,true);
+ assert.ok(apply({watched:false,watchedAt:450}));
+ assert.equal(history().states[file.id].watched,false);
+ assert.equal(savedPosition(file.id,viewer),450);
+ assert.deepEqual(pendingDownloads(),[]);
+});
+test('synced endings move to the next available episode and an explicit PC reset hides older episodes',t=>{
+ storage(t);
+ const viewer='main',first={...file,id:'0'.repeat(24),episode:3,playable:true,size:10};
+ const files=[first,{...file,size:10,playable:true}];
+ const show=()=>offlineGroups(files,viewer)[0];
+ applyDownloadHistory(first,viewer,{position:1791,duration:1800,updated:500,rank:-500,watched:true,watchedAt:500});
+ assert.equal(savedPosition(first.id,viewer),0);
+ assert.equal(show().entry.nextUp,true);
+ assert.equal(show().entry.file.id,file.id);
+ applyDownloadHistory(file,viewer,{position:608,duration:1800,updated:600,rank:-600});
+ assert.equal(show().entry.position,608);
+ applyDownloadHistory(file,viewer,{position:0,duration:1800,updated:700,rank:-600});
+ assert.equal(savedPosition(file.id,viewer),0);
+ assert.equal(show().entry.inProgress,undefined);
+ assert.equal(show().entry.nextUp,undefined);
+ assert.equal(show().entry.file.id,file.id);
+});
+test('pulling selected copies batches IDs, ignores late responses and never accepts a different viewer',async t=>{
+ storage(t);
+ const copies=Array.from({length:130},(_,i)=>({...file,id:i.toString(16).padStart(24,'0')}));
+ const scope=new Set(copies),sizes=[];
+ const unrelated='f'.repeat(24),sample={position:245,duration:600,updated:400,rank:-400};
+ const {changes,playing}=await refreshCopies('main',copies,f=>scope.has(f),async(viewer,ids)=>{
+  assert.equal(viewer,'main');
+  sizes.push(ids.length);
+  scope.delete(copies[0]);
+  return {history:Object.fromEntries([...ids,unrelated].map(id=>[id,sample])),playing:ids.length===128};
+ });
+ assert.deepEqual(sizes,[128,2]);
+ assert.equal(changes.size,129);
+ assert.ok(playing);
+ assert.equal(savedPosition(copies[0].id,'main'),0);
+ assert.equal(savedPosition(unrelated,'main'),0);
+ assert.equal(savedPosition(copies[1].id,'main'),245);
+ await assert.rejects(downloadHistory('main',[file.id],async(url,options)=>{
+  assert.equal(url,'/api/history/downloads');
+  assert.equal(options.headers['X-Lunaflix-Profile'],'main');
+  assert.deepEqual(JSON.parse(options.body),{ids:[file.id]});
+  return Response.json({viewer:'guest',history:{}});
+ }),/Unexpected profile/);
+});
+test('a missing PC record never clears a local resume point, including old untimed positions',t=>{
+ storage(t);
+ localStorage.setItem('lunaflix-position-'+file.id,'187');
+ assert.equal(applyDownloadHistory(file,'main',undefined),false);
+ assert.equal(applyDownloadHistory(file,'main',{position:0,updated:0,rank:4}),false);
+ assert.equal(savedPosition(file.id,'main'),187);
+ assert.equal(applyDownloadHistory(file,'main',{position:0,updated:10,rank:4}),true);
+ assert.equal(savedPosition(file.id,'main'),0);
+});
 test('sync groups ordered batches by original viewer and only acknowledges confirmed updates',async()=>{
  const checks=[],ack=[];
  const entries=Array.from({length:19},(_,i)=>({viewer:'A',id:i.toString(16).padStart(24,'0'),at:i+1,watched:true}));
@@ -465,11 +537,21 @@ test('background completion preserves only consecutive matching parts and publis
  assert.equal((await partialDownload(folder,file.id)).offset,3);
  assert.equal((await readJSON(folder,name)).state,'retry');
  assert.equal((await savedTitles())[0].incomplete,true);
- await writeJSON(folder,name,{file,token,offset:3,parts:2,etag:'"v1"',state:'running'});
+ await writeJSON(folder,name,{file,viewer:'main',token,offset:3,parts:2,etag:'"v1"',state:'running'});
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(url!=='/api/history/downloads')return new Response(null,{status:404});
+  return Response.json({viewer:options.headers['X-Lunaflix-Profile'],history:{
+   [file.id]:{position:911,duration:1800,updated:120,rank:-120}
+  }});
+ });
  const captions={request:new Request('https://example.test/subtitles/'+file.id+'/offline'),
   responseReady:Promise.resolve(bundle('WEBVTT'))};
  await receive('backgroundfetchsuccess',[part('1-2-3',6,'ghi'),captions,part('0-2-3',3,'def')]);
  assert.equal((await localSubtitles(file.id)).tracks.length,1);
  assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdefghi');
+ await loadInitialHistory(file);
+ assert.equal(savedPosition(file.id,'main'),911);
+ assert.equal(savedPosition(file.id,'guest'),0);
+ assert.equal((await folder.getDirectoryHandle(file.id)).has('progress.json'),false);
  assert.equal(folder.has(name),false);
 });

@@ -38,7 +38,7 @@ function preparing({state,seconds,percent,minutes}){
  return {status:'Preparing',percent:percent??0,minutes};
 }
 
-function foreground(file,url,signal,report){
+function foreground({file,viewer},url,signal,report){
  return new Promise((resolve,reject)=>{
   const worker=new Worker('/phone-writer.js',{type:'module'});
   const cancel=()=>worker.postMessage({cancel:true});
@@ -51,7 +51,7 @@ function foreground(file,url,signal,report){
   };
   worker.onmessage=({data})=>data.status?report(data):finish(data);
   worker.onerror=()=>finish({error:'Could not start the download. Reopen the app at home.'});
-  worker.postMessage({file,url});
+  worker.postMessage({file,viewer,url});
  });
 }
 
@@ -73,7 +73,7 @@ async function schedule(manager,root,job,url,partial,size){
  // The subtitle bundle is part of the browser-owned transfer too. Its
  // size is unknown until extraction, so do not impose a video-only byte cap.
  requests.push(new Request(new URL(subtitleRequest(file.id),location.origin)));
- const record={file:offlineMetadata(file),poster:file.poster,backdrop:file.backdrop,token,parts,offset,etag:partial?.etag,size,state:'running'};
+ const record={file:offlineMetadata(file),viewer:job.viewer,poster:file.poster,backdrop:file.backdrop,token,parts,offset,etag:partial?.etag,size,state:'running'};
  try{
   await writeJSON(root,file.id+'.job',record);
   await manager.fetch(token,requests,{title:'Lunaflix · '+file.title});
@@ -166,7 +166,7 @@ async function transfer(job,conversion,signal,report,manager){
  }
  signal.throwIfAborted();
  report({status:'Downloading'});
- return foreground(job.file,url,signal,report);
+ return foreground(job,url,signal,report);
 }
 
 export async function runDownload(job,conversion,signal,report){

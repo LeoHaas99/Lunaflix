@@ -502,6 +502,16 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
     return await streamVideo(req,res,item.path,type,part);
    }
+   if(req.method==='POST'&&route==='/api/history/downloads'){
+    const {ids}=await readJSON(req);
+    if(!Array.isArray(ids)||!ids.length||ids.length>128||ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{24}$/.test(id)))
+     return json(res,400,{error:'Choose downloaded files.'});
+    await ready();
+    const viewer=req.headers['x-lunaflix-profile'];
+    if(!profiles.list().some(p=>p.id===viewer))return json(res,400,{error:'Choose a viewer profile.'});
+    const requested=new Set(ids),files=items().filter(f=>requested.has(f.id));
+    return json(res,200,{viewer,...profiles.downloadHistory(profiles.get(viewer),files,cache())});
+   }
    if(req.method==='POST'&&route==='/api/history/offline'){
     const {changes}=await readJSON(req);
     if(!Array.isArray(changes)||!changes.length||changes.length>16||!changes.every(validOfflineChange)||

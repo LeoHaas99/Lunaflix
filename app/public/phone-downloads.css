@@ -22,7 +22,9 @@
  background:var(--overlay-panel); color:var(--text); font-size:.83rem; min-height:38px;
 }
 #saved-viewer:disabled { appearance:none; padding-left:0; background:none; opacity:1; }
-#history-sync { font-size:.77rem; text-align:right; }
+#sync-history { padding:.25rem 0 .25rem .25rem; gap:.35rem; color:var(--highlight); }
+#sync-history .icon { width:1rem; }
+#history-sync { font-size:.78rem; text-align:right; color:inherit; }
 #download-search { width:100%; margin-bottom:.7rem; }
 #saved-feature {
  position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column;

@@ -34,7 +34,7 @@ $('reconnect').onclick=()=>location.reload();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
-const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversion,notify,onSubtitles(id){
+const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversion,notify,checkHistory:()=>sync?.wake(),onSubtitles(id){
  // An older download may already be playing when its first tracks arrive.
  if(active?.offline&&active.file.id===id&&!active.choices?.tracks.length){
   active.choices=null;
@@ -45,13 +45,21 @@ const browse=phoneBrowse({openGroup,openRelated,change,downloads,loadCategories:
  loadRecommendations:id=>api('/api/recommendations/'+id),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
 const episodes=episodeList({play,change:mark,api,handleError,downloads});
 const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,openRelated,downloads});
-const sync=downloads&&phoneSync({profile,onViewer(id){
+const sync=downloads&&phoneSync({profile,downloads,playingId:()=>active?.file.id,onViewer(id){
  const person=people.find(p=>p.id===id);
  if(person&&!$('library').hidden){selectViewer(person);void switchViewer();}
  else downloads.refresh();
 },onSynced(){
  if(!$('library').hidden)void loadHistory();
  else if($('downloads').open&&!$('login')&&!detail.open)void start();
+},onChanges(ids){
+ downloads.refreshHistory();
+ if(!active&&openedFiles?.[0].offline&&openedFiles.some(f=>ids.has(f.id))){
+  const latest=titleHistory();
+  episodes.update(latest);
+  movies.update(latest);
+  titleActions();
+ }
 }});
 
 function element(tag, text, className) {
@@ -223,8 +231,8 @@ function mark(button,body){
  if(!openedFiles[0].offline)return change(button,body);
  for(const file of openedFiles){
   if(body.action==='season'?(file.season??null)===body.season:body.id===file.groupId||body.id===file.id){
-   markDownload(file.id,body.watched,profile.value);
-   sync.record(profile.value,{id:file.id,watched:body.watched});
+   const at=sync.record(profile.value,{id:file.id,watched:body.watched});
+   markDownload(file.id,body.watched,profile.value,at);
   }
  }
  const latest=titleHistory();
@@ -314,8 +322,8 @@ function checkpoint(ended = false, stopped = false, leaving = false){
   active.saved=position;
   active.stopped=stopped||ended;
   active.ended=ended;
-  savePosition(file.id,ended?0:position,video.duration,ended,viewer);
-  sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped});
+  const at=sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped});
+  savePosition(file.id,ended?0:position,video.duration,ended,viewer,at);
   return;
  }
  const heartbeat=!ended&&!stopped&&!leaving;
@@ -904,6 +912,7 @@ detail.addEventListener('close',()=>{
  leavePlayer();
  openedFiles=undefined;
  downloads?.refresh();
+ sync?.wake();
  renderPrompts();
 });
 

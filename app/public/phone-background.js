@@ -1,6 +1,6 @@
 // The browser can wake just this module after a download, with no window open.
 import './phone-worker.js';
-import {historyTag,flushHistory} from './phone-sync.js';
+import {historyTag,flushHistory,saveInitialHistory} from './phone-sync.js';
 import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,fetchExtras,saveExtras} from './phone-storage.js';
 import {saveSubtitles,subtitleRequest} from './phone-subtitles.js';
 
@@ -62,7 +62,7 @@ async function collect(registration,root,job){
  await folder.removeEntry('partial.json').catch(()=>{});
  const subtitles=records.find(record=>new URL(record.request.url).pathname===subtitleRequest(file.id));
  const extras=fetchExtras({...file,poster:job.poster,backdrop:job.backdrop},file.quality!=='original');
- await Promise.all([extras.then(saveExtras).catch(()=>{}),
+ await Promise.all([extras.then(saveExtras).catch(()=>{}),saveInitialHistory(folder,job.viewer,file.id).catch(()=>{}),
   subtitles?.responseReady.then(response=>saveSubtitles(file.id,response)).catch(()=>{})]);
 }
 

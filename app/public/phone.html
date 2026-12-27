@@ -140,7 +140,9 @@
       </div>
       <div class="saved-history">
         <select id="saved-viewer" aria-label="Watching downloads as" hidden></select>
-        <small id="history-sync" role="status">Progress syncs on home Wi-Fi</small>
+        <button id="sync-history" class="secondary" data-glyph="refresh" aria-label="Sync progress now">
+          <small id="history-sync" role="status">Sync progress</small>
+        </button>
       </div>
       <input id="download-search" type="search" placeholder="Search titles, episodes or directors" aria-label="Search downloads" enterkeyhint="search" hidden>
       <div id="download-queue"></div>
@@ -172,7 +174,7 @@
       <div class="saved-footer">
         <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
         <small id="sync-status" role="status"></small>
-        <small>Downloads are shared on this phone. Progress syncs to the selected profile when your PC is reachable. Clearing app data removes downloads and unsynced progress.</small>
+        <small>Downloads are shared on this phone. Progress syncs both ways for the selected profile. Close the PC or TV player and open Lunaflix here before going offline. Clearing app data removes downloads and unsynced progress.</small>
       </div>
     </dialog>
     <section id="library" aria-label="Library" hidden>

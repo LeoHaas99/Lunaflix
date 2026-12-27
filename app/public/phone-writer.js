@@ -1,9 +1,10 @@
 import {downloadFolder,resumeDownload,partialDownload,saveDownload,fetchExtras,saveExtras,withDownloadLock} from './phone-storage.js';
 import {fetchSubtitles,saveSubtitles} from './phone-subtitles.js';
+import {saveInitialHistory} from './phone-sync.js';
 
 // A dedicated worker keeps synchronous, resumable writes off the UI thread.
 const controller=new AbortController();
-async function download({file,url}){
+async function download({file,viewer,url}){
  const root=await downloadFolder();
  const existing=await resumeDownload(root,file.id);
  if(existing)return existing;
@@ -32,7 +33,8 @@ async function download({file,url}){
   clearTimeout(timer);
   self.postMessage({status:'Saving artwork and subtitles…'});
   timer=setTimeout(()=>network.abort(),900000);
-  await Promise.all([extras.then(saveExtras).catch(()=>{}),subtitles.then(response=>saveSubtitles(file.id,response)).catch(()=>{})]);
+  await Promise.all([extras.then(saveExtras).catch(()=>{}),subtitles.then(response=>saveSubtitles(file.id,response)).catch(()=>{}),
+   root.getDirectoryHandle(file.id).then(folder=>saveInitialHistory(folder,viewer,file.id)).catch(()=>{})]);
   return saved;
  }finally{clearTimeout(timer);network.abort();}
 }

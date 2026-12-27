@@ -68,6 +68,27 @@ export class Profiles {
   }
   return {positions,message:'Saved for '+p.name+' · Updates when MPC-BE closes.',confirmations:p.prompts};
  }
+ // Return only the requested copies. A native launch changes lastPlayed
+ // immediately, but its resume point is only authoritative after settlement.
+ downloadHistory(p,files,cache){
+  const history={},active=new Set(this.data.sessions.filter(s=>s.profileId===p.id).map(s=>s.id));
+  let playing=false;
+  for(const {id,groupId} of files){
+   if(active.has(id)){playing=true;continue;}
+   const point=p.positions[id],state=p.states[id];
+   const watched=state?.watched??p.states[groupId]?.watched;
+   if(!point&&watched===undefined)continue;
+   const entry=history[id]={};
+   if(point){
+    const duration=cache[id]?.duration||point.duration||null;
+    Object.assign(entry,{position:point.position,duration,rank:point.rank,
+     updated:point.updated||Date.parse(state?.lastPlayed)||0,completed:!!point.completed||finished({...point,duration})});
+    if(point.exitedAtStart)entry.exitedAtStart=true;
+   }
+   if(watched!==undefined)Object.assign(entry,{watched,watchedAt:p.watchedAt?.[id]||0});
+  }
+  return {history,playing};
+ }
  setAutoMarkEpisodes(p,enabled){
   const previous=p.autoMarkEpisodes;
   p.autoMarkEpisodes=enabled;

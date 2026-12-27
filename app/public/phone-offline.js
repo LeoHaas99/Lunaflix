@@ -24,10 +24,11 @@ export function savedFileInfo(file){
 export function offlineHistory(files,viewer){
  const positions={},states={};
  for(const file of files){
-  const {updated,position,duration,completed,watched}=savedProgress(file.id,viewer);
+  const {updated,position,duration,completed,watched,rank,exitedAtStart}=savedProgress(file.id,viewer);
   states[file.id]={watched:watched??!!completed};
-  if(position||completed)positions[file.id]={position,duration:duration||file.duration,
-   completed,rank:-(updated||0),inProgress:position>0&&!completed};
+  // A zero from Start Over must still outrank an earlier episode.
+  if(position||completed||Number.isFinite(rank))positions[file.id]={position,duration:duration||file.duration,
+   completed,exitedAtStart,rank:rank??-(updated||0),inProgress:position>0&&!completed};
  }
  return {positions,states};
 }

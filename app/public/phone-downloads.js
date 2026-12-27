@@ -1,7 +1,7 @@
 import {glyph} from './avatar-presets.js';
 import {runDownload} from './phone-transfer.js';
 import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
-import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue} from './phone-storage.js';
+import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue,loadInitialHistory} from './phone-storage.js';
 import {offlineLibrary,offlineGroups,bytes,savedFileInfo} from './phone-offline.js';
 import {languageName} from './phone-settings.js';
 
@@ -171,7 +171,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  }};
 }
 
-export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSubtitles}){
+export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSubtitles,checkHistory}){
  if(!installedMobile(window))return null;
  const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
@@ -258,6 +258,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  }
  function show(){
   connection();
+  checkHistory();
   if(dialog.open)return;
   $('download-options').close();
   if($('detail').open)$('detail').close();
@@ -292,6 +293,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    if(file){
     await hydrate(file);
     saved.set(file.id,file);
+    checkHistory();
     if(!file.subtitles||file.subtitles.incomplete)syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
    }
    active=null;
@@ -408,7 +410,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  }
  async function hydrate(file){
   const [tracks,extras]=await Promise.all([
-   subtitleInfo(file.id).catch(()=>null),savedExtras(file).catch(()=>({}))
+   subtitleInfo(file.id).catch(()=>null),savedExtras(file).catch(()=>({})),loadInitialHistory(file).catch(()=>{})
   ]);
   Object.assign(file,extras,{subtitles:tracks});
  }
@@ -522,6 +524,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     saved.set(file.id,file);
    }
    loading=false;
+   checkHistory();
    if(dialog.open)render();
    // The browser may have completed an item after the window closed. Clear
    // it from the queue even on an offline launch, before it can be deleted.
@@ -581,7 +584,11 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    action('import',local.length?'Download more':'Download',()=>picker.open(candidates,series?target:null));
   else action('import','View downloads',show);
  }
- return {show,restore,connection,refresh:update,title,quickAction,episode(row,file){
+ return {show,restore,connection,refresh:update,title,quickAction,
+  copies:()=>[...saved.values()].filter(file=>!file.incomplete),
+  contains:file=>saved.get(file.id)===file,
+  refreshHistory(){if(dialog.open)render();},
+  episode(row,file){
   const button=node('button',null,'download-episode');
   row.querySelector('.mark-episode').after(button);
   if(file.offline){

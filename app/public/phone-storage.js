@@ -1,4 +1,5 @@
 import {deleteSubtitles} from './phone-subtitles.js';
+import {finished} from './continue.js';
 
 // The installed mobile app owns a small directory per edition or episode.
 // A file becomes playable only after the writer flushes it and records its size.
@@ -177,6 +178,13 @@ export async function savedTitles(){
  return titles;
 }
 
+export async function loadInitialHistory(file){
+ const folder=await (await downloadFolder()).getDirectoryHandle(file.id);
+ const {viewer,point}=await readJSON(folder,'progress.json');
+ applyDownloadHistory(file,viewer,point);
+ await folder.removeEntry('progress.json');
+}
+
 export function withDownloadLock(id,action){
  if(!idPattern.test(id))throw Error('Invalid download.');
  return navigator.locks.request('lunaflix-'+id,{ifAvailable:true},lock=>{
@@ -228,15 +236,39 @@ export function savedProgress(id,viewer){
 
 export const savedPosition=(id,viewer)=>savedProgress(id,viewer).position;
 
-export function savePosition(id,position,duration,completed=false,viewer){
- const entry={position,duration,completed,updated:Date.now(),watched:completed||savedProgress(id,viewer).watched};
+export function savePosition(id,position,duration,completed=false,viewer,updated=Date.now()){
+ const previous=savedProgress(id,viewer);
+ const entry={position,duration,completed,updated,watched:completed||previous.watched,watchedAt:previous.watchedAt};
  try{localStorage.setItem(progressKey(id,viewer),JSON.stringify(entry));}catch{}
 }
 
-export function markDownload(id,watched,viewer){
- const entry={...savedProgress(id,viewer),watched};
+export function markDownload(id,watched,viewer,watchedAt=Date.now()){
+ const entry={...savedProgress(id,viewer),watched,watchedAt};
  if(!watched)entry.completed=false;
  try{localStorage.setItem(progressKey(id,viewer),JSON.stringify(entry));}catch{}
+}
+
+// Playback and explicit watched choices have independent clocks. Import a
+// newer rewind or reset as-is, and never send an imported point back as a play.
+export function applyDownloadHistory(file,viewer,point){
+ if(!viewer||!point)return false;
+ const old=savedProgress(file.id,viewer),next={...old};
+ const {position,updated,watched,watchedAt}=point;
+ if(Number.isFinite(position)&&position>=0&&Number.isSafeInteger(updated)&&updated>=0&&
+    updated>=(old.updated??0)&&(updated||!old.position||old.updated===0)){
+  const duration=point.duration||file.duration||old.duration;
+  const completed=finished({...point,duration});
+  Object.assign(next,{position:completed?0:position,duration,completed,updated,
+   rank:point.rank,exitedAtStart:point.exitedAtStart});
+  if(!old.watchedAt&&watched===undefined)delete next.watched;
+ }
+ if(typeof watched==='boolean'&&Number.isSafeInteger(watchedAt)&&watchedAt>=(old.watchedAt??0)){
+  Object.assign(next,{watched,watchedAt});
+ }
+ const data=JSON.stringify(next);
+ if(data===JSON.stringify(old))return false;
+ localStorage.setItem(progressKey(file.id,viewer),data);
+ return true;
 }
 
 async function writeFile(folder,name,source,size,signal,progress,offset=0){

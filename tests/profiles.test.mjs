@@ -283,6 +283,29 @@ test('offline completion keeps normal confirmation rules, scoped marks and safe 
  assert.deepEqual(profiles.syncOffline(other,[replay],items),['saved']);
  assert.equal(profiles.startTime(other,'ep',{}),302);
 });
+test('the download snapshot waits for native playback and carries subsequent resets and season edits',async()=>{
+ const {profiles,other,first,service,reader,point,close}=fixture();
+ const snapshot=()=>profiles.downloadHistory(other,[items[1],items[2]],reader.cache);
+ await service.start(other,items[1]);
+ assert.deepEqual(snapshot(),{playing:true,history:{}});
+ point('ep',1528);
+ await close();
+ const {playing,history:{ep}}=snapshot();
+ assert.equal(playing,false);
+ assert.ok(ep.updated);
+ assert.equal(ep.position,1528);
+ assert.equal(ep.duration,1800);
+ assert.equal(ep.completed,false);
+ profiles.reset(other,'ep');
+ assert.equal(snapshot().history.ep.position,0);
+ assert.ok(snapshot().history.ep.updated>=ep.updated);
+ profiles.setSeasonWatched(other,'show',1,true,items);
+ const {history}=snapshot();
+ assert.equal(history.ep.watched,true);
+ assert.ok(history.next.watchedAt);
+ assert.equal(history.next.position,undefined);
+ assert.deepEqual(profiles.downloadHistory(first,items.slice(1,3),reader.cache).history,{});
+});
 test('a failed preference write leaves automatic marking off',()=>{
  const {profiles,other}=fixture();
  profiles.put=()=>{throw Error('Storage full');};
