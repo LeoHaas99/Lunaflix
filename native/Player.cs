@@ -24,7 +24,6 @@ internal sealed class Player : IDisposable {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Bounds bounds);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h,int flags);
-    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Cursor point,int flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Cursor cursor);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Cursor point);
@@ -93,7 +92,7 @@ internal sealed class Player : IDisposable {
     Startup startup;
     Window cover;
     EventWaitHandle ready;
-    readonly bool fadePlayback;
+    readonly bool coverBetweenEpisodes;
     EventWaitHandle episodeCover;
     volatile bool pipeClosed;
     long holdUntil;
@@ -114,24 +113,6 @@ internal sealed class Player : IDisposable {
         cover.Show();
         SetWindowPos(handle,new IntPtr(-1),area.left,area.top,width,height,0x50);
     }
-    void BeginStartup(string channel,string target){
-        if(target==null)return;
-        ready=new EventWaitHandle(false,EventResetMode.ManualReset,PlayerSignals.Ready(channel));
-        startup=new Startup();
-        if(target=="window")return;
-        // Dual TV provides a point on its assigned display. Normal launches
-        // start on the library's monitor, even before MPC creates a window.
-        var parts=target.Split(',');
-        IntPtr monitor;
-        if(parts.Length==2){
-            monitor=MonitorFromPoint(new Cursor{x=int.Parse(parts[0]),y=int.Parse(parts[1])},2);
-        }else{
-            var origin=new IntPtr(long.Parse(target));
-            monitor=MonitorFromWindow(origin==IntPtr.Zero?GetForegroundWindow():origin,2);
-        }
-        var info=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
-        if(GetMonitorInfo(monitor,ref info))PlaceCover(info.screen);
-    }
     void Uncover(){
         startup=null;
         if(ready!=null){if(signaledAt==0)ready.Set();ready.Dispose();ready=null;}
@@ -142,7 +123,7 @@ internal sealed class Player : IDisposable {
     bool Starting(long now){
         if(session.Target==IntPtr.Zero)return now<3000;
         if(!session.Alive)return false;
-        // Keep the fullscreen background until the launcher restores MPC.
+        // Don't activate playback controls until the launcher restores MPC.
         if(signaledAt>0)return now-signaledAt<1000&&(!IsWindowVisible(session.Target)||IsIconic(session.Target));
         bool sample=session.Loaded&&session.ReadPosition();
         if(startup.Ready(now,session.Loaded,session.FramePaused,sample?(double?)session.Seconds:null)){
@@ -151,15 +132,20 @@ internal sealed class Player : IDisposable {
         }
         return true;
     }
-    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string tracks,string fade) {
+    internal Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string tracks,bool waitForVideo) {
         moonlight=remoteTV;
-        fadePlayback=fade!=null;
+        coverBetweenEpisodes=waitForVideo;
         if(dual)progress=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         title=label;style=overlayStyle;
         previews=previewSource;
-        // The launcher waits for the session receiver before spawning MPC.
-        // Bring up the non-activating black surface before publishing it.
-        try{BeginStartup(channel,fade);}catch(Exception e){Debug.WriteLine(e);Uncover();}
+        // Publish readiness before the receiver. MPC loads minimized without
+        // placing another window over the library or the previous episode.
+        if(waitForVideo){
+            try{
+                ready=new EventWaitHandle(false,EventResetMode.ManualReset,PlayerSignals.Ready(channel));
+                startup=new Startup();
+            }catch(Exception e){Debug.WriteLine(e);Uncover();}
+        }
         session=new MpcSession(channel);
         var languages=tracks.Split('-');
         originalLanguage=languages[0];
@@ -241,7 +227,7 @@ internal sealed class Player : IDisposable {
         if(sent)return;
         // Cover the outgoing display before MPC can expose the library.
         // This window has no MPC owner, so survives the old process exiting.
-        if(fadePlayback&&!pipeClosed){
+        if(coverBetweenEpisodes&&!pipeClosed){
             try{
                 var info=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
                 if(GetMonitorInfo(MonitorFromWindow(session.Target,2),ref info)){
@@ -655,9 +641,9 @@ internal sealed class Player : IDisposable {
         bool remoteTV=args[1]=="--dual-remote",dual=remoteTV||args[1]=="--dual-local";
         bool lgStream=remoteTV||args[1]=="--lg-stream";
         int first=lgStream||dual?2:1;
-        string tracks="und",fade=null;
-        if(first<args.Length&&args[first].StartsWith("--fade=",StringComparison.Ordinal))
-            fade=args[first++].Substring("--fade=".Length);
+        string tracks="und";
+        bool waitForVideo=first<args.Length&&args[first]=="--wait-for-video";
+        if(waitForVideo)first++;
         if(first<args.Length&&args[first].StartsWith("--tracks=",StringComparison.Ordinal))
             tracks=args[first++].Substring("--tracks=".Length);
         int count=args.Length-first;
@@ -666,7 +652,7 @@ internal sealed class Player : IDisposable {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
             var previews=count==4?new PlayerPreview(args[first+2],args[first+3]):null;
             var label=count>0?Encoding.UTF8.GetString(Convert.FromBase64String(args[first])):null;
-            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV,tracks,fade)){
+            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV,tracks,waitForVideo)){
                 Dispatcher.Run();
             }
             return 0;

@@ -187,12 +187,12 @@ function seasonArrows(el,key){
  const active=single&&browser.querySelector('.season-block:not(.season-missing,[hidden])');
  const tools=single&&active.querySelector('.season-more');
  if(key==='ArrowDown'&&el.id==='titleMoreOptions'&&!el.parentElement.open){
-  return focus($('#details .cast-member'))||focus($('#episodeSeason')||$('.one-season .season-block:not([hidden]) .season-more'));
+  return focus($('#details .continue-page:not([inert]) .cast-member'))||focus($('#episodeSeason')||$('.one-season .season-block:not([hidden]) .season-more'));
  }
  if(el===picker){
   if(key==='ArrowDown')return focus(single?firstEpisode(active):browser.querySelector('.season-toggle,.season-search'));
   if(key==='ArrowRight'&&single)return focus(tools);
-  if(key==='ArrowUp')return focus($('#details .cast-member'))||focus($('#titleMoreOptions')||$('#details .actions .play'));
+  if(key==='ArrowUp')return focus($('#details .continue-page:not([inert]) .cast-member'))||focus($('#titleMoreOptions')||$('#details .actions .play'));
   return false;
  }
  const block=el.closest('.season-block');if(!block)return false;
@@ -239,11 +239,12 @@ function seasonArrows(el,key){
  return focus(target.querySelector(action)||target.querySelector('.play'));
 }
 function stepAlongRow(el,row,left,change){
+ const cast=el.matches('.cast-member');
  const next=left?el.previousElementSibling:el.nextElementSibling;
- if(next)return focus(tileOf(next));
+ if(next)return focus(cast?next:tileOf(next));
  if(!visible(change))return false;
  change.click();
- const list=cards(row);
+ const list=cast?[...row.querySelectorAll('.cast-member')].filter(visible):cards(row);
  return focus(left?list.at(-1):list[0],false);
 }
 function cinemaHome(el,key){
@@ -336,18 +337,7 @@ function arrows(key){
  if(menu&&!menu.hidden)return false; // The title menu already has keyboard handling.
  if(cinema()&&dialog?.id==='filterDialog'&&dialog.contains(el)){filterArrows(dialog,el,key);return true;}
  if(cinema()&&dialog?.id==='settingsDialog'&&dialog.contains(el)){settingsArrows(dialog,el,key);return true;}
- if(dialog?.id==='details'&&el.matches('.cast-member')&&(key==='ArrowLeft'||key==='ArrowRight')){
-  const left=key==='ArrowLeft';
-  if(!focus(left?el.previousElementSibling:el.nextElementSibling)){
-   const step=el.closest('.cast-section').querySelector(left?'.cast-head [aria-label^=Previous]':'.cast-head [aria-label^=Next]');
-   if(visible(step)){
-    step.click();
-    focus($('#details .cast-member:'+(left?'last':'first')+'-child'));
-   }
-  }
-  return true;
- }
- const related=dialog?.id==='details'&&el.matches('.card')&&el.closest('.related');
+ const related=dialog?.id==='details'&&el.matches('.card,.cast-member')&&el.closest('.related,.cast-section');
  if(related&&(key==='ArrowLeft'||key==='ArrowRight')){
   const left=key==='ArrowLeft',buttons=related.querySelector('.page-arrows');
   stepAlongRow(el,related,left,left?buttons.firstElementChild:buttons.lastElementChild);

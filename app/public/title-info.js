@@ -1,38 +1,30 @@
 import {movieVersions} from './movie-versions.js';
+import {buildPages,pageArrows,showPage} from './cinema.js';
 
 const $=s=>document.querySelector(s);
 
 export function titleInfo({api,esc,button,watch,actor,image}){
- let returning,resize;
+ let returning,cast;
+ function clearCast(){
+  cast?.resize.disconnect();
+  cast=null;
+ }
  function castRow(panel,people,g){
   const strip=document.createElement('section');
   strip.className='cast-section';
-  strip.innerHTML='<div class="cast-head"><h3>Cast</h3><div></div></div><div class="cast-grid"></div>';
+  strip.innerHTML=`<div class="cast-head"><h3>Cast</h3>
+   <button type="button" class="cast-count" aria-controls="castGrid">${people.length}<svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button>
+   ${pageArrows('cast members')}</div>
+   <div class="continue-viewport"><div id="castGrid" class="cast-grid grid continue-track" aria-live="polite"></div></div>`;
   panel.append(strip);
-  const grid=strip.lastChild,controls=strip.firstChild.lastChild;
-  let start=0,expanded=false,columns;
+  const grid=strip.querySelector('.cast-grid'),arrows=strip.querySelector('.page-arrows');
+  const more=strip.querySelector('.cast-count'),[prev,next]=arrows.children;
+  let current=0,expanded=false,columns;
   const size=()=>parseInt(getComputedStyle(grid).getPropertyValue('--people'))||7;
-  const more=button(controls,'Show all',()=>{expanded=!expanded;start=0;draw();});
-  const prev=button(controls,'‹',()=>page(-1)),next=button(controls,'›',()=>page(1));
-  prev.setAttribute('aria-label','Previous cast members');next.setAttribute('aria-label','Next cast members');
-  function page(step){
-   start=Math.max(0,Math.min(start+step*size(),Math.floor((people.length-1)/size())*size()));
-   draw();
-   if(document.activeElement===document.body)(step>0?grid.firstChild:grid.lastChild)?.focus();
-  }
-  function draw(){
-   const count=columns=size();
-   if(people.length<=count){start=0;expanded=false;}
-   more.hidden=people.length<=count;
-   more.textContent=expanded?'Show fewer':'Show all '+people.length;
-   prev.hidden=next.hidden=more.hidden||expanded;
-   prev.disabled=!start;next.disabled=start+count>=people.length;
-   grid.replaceChildren();
-   const members=expanded?people:people.slice(start,start+count);
-   for(const person of members){
+  const members=people.map(person=>{
     const b=button(grid,'',()=>{
      const scroll=$('#details').scrollTop;
-     return actor(person,{id:g.id,focus:()=>{returning={id:g.id,person:person.id,start,expanded,scroll};}});
+     return actor(person,{id:g.id,focus:()=>{returning={id:g.id,person:person.id,expanded,scroll};}});
     });
     b.className='cast-member';b.dataset.actor=person.id;
     b.title=[person.name,person.role].filter(Boolean).join(' · ');
@@ -43,24 +35,45 @@ export function titleInfo({api,esc,button,watch,actor,image}){
      const portrait=new Image();portrait.alt='';portrait.loading='lazy';portrait.onerror=()=>portrait.remove();
      portrait.src=person.image;b.firstChild.append(portrait);
     }
-   }
+    return b;
+  });
+  function page(index){
+   current=showPage(grid,index,prev,next);
   }
-  resize=new ResizeObserver(()=>{
+  prev.onclick=()=>page(current-1);
+  next.onclick=()=>page(current+1);
+  more.onclick=()=>{expanded=!expanded;layout();};
+  // Keep each portrait mounted while paging. Only regroup on resize or
+  // expansion, preserving the selected actor even if the page size changed.
+  function layout(selected){
+   const start=selected?members.indexOf(selected):current*(columns||0);
+   columns=size();
+   more.hidden=members.length<=columns;
+   if(more.hidden)expanded=false;
+   more.title=expanded?'Show fewer cast members':'Show all '+members.length+' cast members';
+   more.setAttribute('aria-label',more.title);
+   more.setAttribute('aria-expanded',String(expanded));
+   arrows.hidden=more.hidden||expanded;
+   grid.replaceChildren(...members);
+   buildPages(grid,expanded?members.length:columns);
+   if(expanded)showPage(grid,0,prev,next);
+   else page(Math.floor(start/columns));
+   for(const animation of grid.getAnimations())animation.finish();
+   selected?.focus({preventScroll:true});
+  }
+  const resize=new ResizeObserver(()=>{
    if(!grid.isConnected||!$('#details').open||columns===size())return;
-   const selected=grid.contains(document.activeElement)?document.activeElement.dataset.actor:null;
-   if(selected&&!expanded)start=Math.floor(people.findIndex(p=>String(p.id)===selected)/size())*size();
-   draw();
-   if(selected)grid.querySelector('[data-actor="'+selected+'"]')?.focus({preventScroll:true});
+   layout(grid.contains(document.activeElement)?document.activeElement:null);
   });
   resize.observe(grid);
+  cast={id:g.id,people,strip,resize};
   if(returning?.id===g.id){
    const context=returning;returning=null;
-   start=context.start;expanded=context.expanded;draw();
-   $('#details').scrollTop=context.scroll;
    const target=grid.querySelector('[data-actor="'+context.person+'"]');
-   target?.focus({preventScroll:true});
+   expanded=context.expanded;layout(target);
+   $('#details').scrollTop=context.scroll;
    target?.scrollIntoView({block:'nearest'});
-  }else draw();
+  }else layout();
  }
  const languages=new Intl.DisplayNames(['en'],{type:'language'});
  const language=code=>{
@@ -120,9 +133,9 @@ export function titleInfo({api,esc,button,watch,actor,image}){
   options.addEventListener('toggle',show);
   if(options.open)show();
  }
- $('#details').addEventListener('close',()=>{if(!$('#details').open)resize?.disconnect();});
+ $('#details').addEventListener('close',()=>{if(!$('#details').open)clearCast();});
  return function attach(content,g,progress){
-  resize?.disconnect();
+  if(cast?.id!==g.id||returning||!$('#details').open)clearCast();
   const actions=content.querySelector('.actions'),file=progress?.file||(g.kind==='movie'?movieVersions(g.files)[0]:g.files[0]);
   watch(actions,g);
   if(!file)return;
@@ -130,12 +143,17 @@ export function titleInfo({api,esc,button,watch,actor,image}){
   const panel=document.createElement('section');
   panel.className='extra-facts';
   content.querySelector('.detail-top').after(panel);
+  // Playback and focus updates rebuild details. Put the same row back
+  // immediately so its current page, portraits and focus survive the refresh.
+  if(cast)panel.append(cast.strip);
   async function fill(){
    const {facts}=await api('info',{id:file.id});
    if(!panel.isConnected||!$('#details').open)return;
+   if(cast&&JSON.stringify(cast.people)===JSON.stringify(facts?.cast))return;
+   clearCast();panel.replaceChildren();
    if(facts?.cast?.length)castRow(panel,facts.cast,g);
    else panel.remove();
   }
-  fill().catch(()=>{if(panel.isConnected)panel.remove();});
+  fill().catch(()=>{if(panel.isConnected&&!panel.childElementCount)panel.remove();});
  };
 }

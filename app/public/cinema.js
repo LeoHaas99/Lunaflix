@@ -134,7 +134,12 @@ export function homeTitles(groups, query = '') {
   return sortCatalogue(groups.filter(g => g.kind === 'movie'), {}, 'lastAdded').slice(0, recentLimit);
 }
 
-// Both Home rows slide the same track. Inactive pages stay out of tab and remote navigation.
+// Home, recommendations and cast use the same arrows and sliding track.
+export function pageArrows(label) {
+  return `<div class="page-arrows"><button type="button" aria-label="Previous ${label}">${icon('arrow')}</button><button type="button" aria-label="Next ${label}">${icon('arrow')}</button></div>`;
+}
+
+// Inactive pages stay out of tab and remote navigation.
 export function buildPages(track, size) {
   track.style.setProperty('--page-size',size);
   const cards = [...track.children], pages = [];
@@ -174,7 +179,7 @@ export function landscapePageSize() {
 
 export function renderMovieRow(section, titles, state, card, openMissing, size, onPage) {
   section.innerHTML = `<div class="section-head"><h2></h2>
-    <div class="page-arrows"><button aria-label="Previous recommendations">${icon('arrow')}</button><button aria-label="Next recommendations">${icon('arrow')}</button></div></div>
+    ${pageArrows('recommendations')}</div>
     <div class="continue-viewport"><div class="grid continue-track" aria-live="polite"></div></div>`;
   const heading = section.querySelector('h2');
   heading.id = section.getAttribute('aria-labelledby');

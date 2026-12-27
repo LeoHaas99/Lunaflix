@@ -491,9 +491,24 @@ internal static class PlayerChecks {
             }
         }
     }
+    static void CheckQuietStartup(){
+        string channel="Lunaflix.Player."+Guid.NewGuid().ToString("N");
+        using(var player=new Player(channel,null,null,null,false,false,false,"und",true))
+        using(var ready=EventWaitHandle.OpenExisting(PlayerSignals.Ready(channel))){
+            Check(!ready.WaitOne(0),"wait for video before restoring MPC");
+            Check(FindWindowEx(new IntPtr(-3),IntPtr.Zero,null,channel)!=IntPtr.Zero,"receiver available before playback");
+            uint pid=(uint)Process.GetCurrentProcess().Id;
+            IntPtr h=IntPtr.Zero;
+            while((h=FindWindowEx(IntPtr.Zero,h,null,"Lunaflix"))!=IntPtr.Zero){
+                uint owner;GetWindowThreadProcessId(h,out owner);
+                Check(owner!=pid,"manual startup must not cover the library");
+            }
+        }
+    }
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="--test-player")return TestPlayer();
+            CheckQuietStartup();
             if(args.Length==2)CheckPreviews(args[0],args[1]);
             var clicks=new PlayerMouse.Clicks();
             Check(!clicks.Down(true,100,50,50) && !clicks.Up(),"pass the first click to MPC");

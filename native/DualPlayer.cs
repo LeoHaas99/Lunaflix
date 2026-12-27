@@ -117,7 +117,7 @@ internal sealed class DualPlayer : IDisposable {
         string controls=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Lunaflix-Player.exe"));
         string channel="Lunaflix.Player."+Guid.NewGuid().ToString("N");
         string args=channel+" --dual-"+Room;
-        if(fade)args+=" --fade="+screen.Left+","+screen.Top;
+        if(fade)args+=" --wait-for-video";
         args+=" "+Quoted("--tracks="+tracks)+" "+Quoted(label)+" "+Quoted(style);
         if(!String.IsNullOrEmpty(ffmpeg)&&File.Exists(ffmpeg))args+=" "+Quoted(ffmpeg)+" "+Quoted(file);
         overlay=new Process{StartInfo=new ProcessStartInfo(controls,args){

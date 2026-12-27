@@ -877,14 +877,14 @@ function detail(id,wholeShow=false,previous=null){
    if(next){next.focus({preventScroll:true});return;}
   }
  }
- restore();
+ if(same&&active.isConnected&&active.closest('.cast-section'))active.focus({preventScroll:true});
+ else restore();
 }
-// A manual popover shares the browser's top layer with title dialogs and
-// expanded cards. It covers the rail too, without moving keyboard focus.
-function coverLibrary(continuing){
+// Bridge the gap between episodes above all dialogs, including the rail.
+// A normal launch stays on the current page until the player is ready.
+function coverEpisodeChange(){
  const cover=document.createElement('div');
  cover.id='playbackCover';cover.popover='manual';
- if(continuing)cover.classList.add('continuing');
  cover.setAttribute('aria-hidden','true');
  document.body.append(cover);
  cover.showPopover?.();
@@ -902,7 +902,7 @@ async function playFile(button,previousPlayKey){
  button.setAttribute('aria-busy','true');
  try{
   const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);
-  if(library.experience?.dim)uncover=coverLibrary(!!previousPlayKey);
+  if(previousPlayKey&&library.experience?.dim)uncover=coverEpisodeChange();
   playKey=crypto.randomUUID();
   const res=await post('play',{
    playKey,previousPlayKey,id,fullscreen:full,fromStart:button.id==='fromStart',
@@ -914,7 +914,7 @@ async function playFile(button,previousPlayKey){
   // any open title details, so direct plays also return to their original row.
   if(!res.playerWindow?.dual){
    if(res.playerWindow?.returnShortcut===false)toast('MPC-BE opened. Use Alt+F4 to return.');
-   else if(!uncover)toast(library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
+   else if(!library.experience?.dim)toast(library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
   }
   await load();
  }finally{

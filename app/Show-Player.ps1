@@ -103,10 +103,7 @@ if (Test-Path -LiteralPath $overlay -PathType Leaf) {
   }catch{}
   $playerArgs=$channel
   if ($lgStream) { $playerArgs+=' --lg-stream' }
-  if ($Fade) {
-   if ($Fullscreen) { $playerArgs+=" --fade=$($origin.ToInt64())" }
-   else { $playerArgs+=' --fade=window' }
-  }
+  if ($Fade) { $playerArgs+=' --wait-for-video' }
   $playerArgs+=" --tracks=$Tracks"
   if ($OverlayTitle) { $playerArgs+=" $OverlayTitle $OverlayStyle$previewArgs" }
   $hostId=[ReelroomWindow]::Start($overlay,$playerArgs,$true)
