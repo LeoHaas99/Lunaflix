@@ -130,11 +130,13 @@ test('existing movies and shows get dates from their saved IDs without searching
  const prev={film:matched(12,{manual:true,backdrop:'/custom.jpg'}),show:matched(15,{media:'tv'}),missing:matched(16)};
  const {art,calls,sync}=await fixture(t,[item('film'),item('show','series'),item('missing'),item('film')],prev,route=>{
   const id=Number(route.split('/').at(-1));
-  return Response.json({id,release_date:id===12?'2021-12-03':'',first_air_date:'2020-01-27',poster_path:'/remote.jpg'});
+  return Response.json({id,release_date:id===12?'2021-12-03':'',first_air_date:'2020-01-27',poster_path:'/remote.jpg',
+   original_language:id===12?'ko':id===15?'en':null});
  });
  await sync();assert.deepEqual(calls,['/3/movie/12','/3/tv/15','/3/movie/16']);
- assert.deepEqual(art.metadata.film,{...prev.film,releaseDate:'2021-12-03'});assert.deepEqual(art.metadata.show,{...prev.show,releaseDate:'2020-01-27'});
- assert.deepEqual(art.metadata.missing,{...prev.missing,releaseDate:null});
+ assert.deepEqual(art.metadata.film,{...prev.film,releaseDate:'2021-12-03',originalLanguage:'ko'});
+ assert.deepEqual(art.metadata.show,{...prev.show,releaseDate:'2020-01-27',originalLanguage:'en'});
+ assert.deepEqual(art.metadata.missing,{...prev.missing,releaseDate:null,originalLanguage:null});
  await sync();assert.equal(calls.length,3);await sync(true);assert.deepEqual(calls.slice(3),['/3/movie/16']);
 });
 test('a failed date lookup retains the original match and retries on the next sync',async t=>{
@@ -142,7 +144,7 @@ test('a failed date lookup retains the original match and retries on the next sy
  const prior=matched(4,{manual:true});
  const {art,calls,sync}=await fixture(t,[item('f')],{f:prior},()=>online?Response.json({id:4,release_date:'1999-05-21'}):new Response('',{status:503}));
  await sync();assert.ok(art.job.error);assert.deepEqual(art.metadata.f,prior);
- online=true;await sync();assert.equal(art.job.error,'');assert.deepEqual(art.metadata.f,{...prior,releaseDate:'1999-05-21'});assert.equal(calls.length,2);
+ online=true;await sync();assert.equal(art.job.error,'');assert.deepEqual(art.metadata.f,{...prior,releaseDate:'1999-05-21',originalLanguage:null});assert.equal(calls.length,2);
 });
 test('a newer manual match wins against an in-flight lookup for the former match',async t=>{
  let release,started;const inFlight=new Promise(r=>started=r),resume=new Promise(r=>release=r);

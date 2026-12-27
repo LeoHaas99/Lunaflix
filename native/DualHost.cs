@@ -51,6 +51,7 @@ internal sealed class DualHost : Form {
         public string label{get;set;}
         public string style{get;set;}
         public string ffmpeg{get;set;}
+        public string audio{get;set;}
     }
     static void Send(object packet){
         try{output.WriteLine(json.Serialize(packet));}catch(IOException){}
@@ -205,7 +206,7 @@ internal sealed class DualHost : Form {
                 yieldFrom=player.PreferLocalRtx?there:null;
             }
             player.Open(request.player,request.path,remote?audio.Remote:audio.Local,
-                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg);
+                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg,request.audio);
         }catch(Exception error){
             if(active==null&&(remote?there:here)!=null)Finish(remote,false,error.Message);
             else Send(new {@event="error",room=request.room,ticket=request.ticket,error=error.Message});

@@ -23,7 +23,7 @@ function pause(ms,signal,reconnect=false){
 
 async function prepare(job,signal,retry){
  const request=AbortSignal.any?AbortSignal.any([signal,AbortSignal.timeout(30000)]):signal;
- const response=await fetch('/video/'+job.file.id,{method:'POST',signal:request,headers:{'Content-Type':'application/json'},
+ const response=await fetch('/video/'+job.file.id,{method:'POST',signal:request,headers:{'Content-Type':'application/json','X-Lunaflix-Profile':job.viewer||''},
   body:JSON.stringify({hevc:false,quality:job.quality,retry})});
  if(response.status>=500)throw new TypeError('PC unavailable.');
  if(!response.ok)throw Error('Could not prepare this title. Reconnect to your library and retry.');

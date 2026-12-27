@@ -655,12 +655,13 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/play') {
     const item=items.find(i=>i.id===arg.id);if(!item) return json(res,404,{error:'Movie or episode not found.'});
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
+    const video={...withLibraryTitle(item),originalLanguage:art.metadata[item.groupId]?.originalLanguage};
     if(dual.state!=='off'||roomKey||arg.launcher==='moonlight'){
-     try{return json(res,200,await dual.play(viewer(),withLibraryTitle(item),{...arg,roomKey}));}
+     try{return json(res,200,await dual.play(viewer(),video,{...arg,roomKey}));}
      catch(e){return json(res,409,{error:e.message});}
     }
     if(!fs.existsSync(settings.player)) return json(res,409,{error:'MPC-BE was not found. Check Settings.'});
-    const {playerWindow,playbackRank}=await sessions.start(viewer(),withLibraryTitle(item),{
+    const {playerWindow,playbackRank}=await sessions.start(viewer(),video,{
      fullscreen:arg.fullscreen===true,fromStart:arg.fromStart===true,launcher:arg.launcher,appearance:get('appearance',null),tvText:arg.tvText
     });
     return json(res,200,{ok:true,playerWindow,playbackRank});

@@ -13,7 +13,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import {episodePreviews,mediaProbe,videoOptions,downloadSizes,preparationProgress,rememberPrepared,matchesPrepared,preparedCopy,
+import {episodePreviews,mediaProbe,audioIndex,videoOptions,downloadSizes,preparationProgress,rememberPrepared,matchesPrepared,preparedCopy,
  overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 import {sendOfflineSubtitles} from './phone-subtitles.mjs';
@@ -41,6 +41,7 @@ const assets = {
  '/theme.js':['theme.js','text/javascript; charset=utf-8'],
  '/profile-transition.js':['profile-transition.js','text/javascript; charset=utf-8'],
  '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
+ '/audio.js':['audio.js','text/javascript; charset=utf-8'],
  '/phone-settings.js':['phone-settings.js','text/javascript; charset=utf-8'],
  '/phone-episodes.js':['phone-episodes.js','text/javascript; charset=utf-8'],
  '/phone-movies.js':['phone-movies.js','text/javascript; charset=utf-8'],
@@ -172,7 +173,7 @@ export function phoneBrowse(files,art,credits,links,collections){
  return {dates,names,shelves:[...directors.values(),...shelves]};
 }
 
-export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork,readHomeCategories,readCardLogos,movieDirectors=()=>({}),
+export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,movieDirectors=()=>({}),
  directorLinks=()=>({}),collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
@@ -185,11 +186,20 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
  const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
- const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality;
- async function prepare(item,retry,hevc,subtitle,quality){
+ async function playbackSource(item,viewer){
   const source=await probe(item.path);
+  const language=artwork()[item.groupId]?.originalLanguage;
+  const profile=viewer&&profiles?.list().some(p=>p.id===viewer)?profiles.get(viewer):null;
+  const preferred=item.kind==='series'?profile?.states[item.groupId]?.audioLanguage:null;
+  return {...source,audioIndex:audioIndex(source.streams,language,preferred)};
+ }
+ // Existing prepared copies used the first audio track. Reuse them only if it still wins.
+ const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality+
+  (source.audioIndex?'|audio='+source.audioIndex:'');
+ async function prepare(item,retry,hevc,subtitle,quality,viewer){
+  const source=await playbackSource(item,viewer);
   const overlay=overlayIndex(source,subtitle);
-  const {args,copyHEVC}=videoOptions(source.streams,hevc,overlay,quality);
+  const {args,copyHEVC}=videoOptions(source.streams,hevc,overlay,quality,source.audioIndex);
   const key=preparationKey(source,copyHEVC,subtitle,quality);
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
@@ -203,7 +213,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     await rm(preparedFile,{force:true});
     const encoder=spawn(ffmpeg,[
      '-nostdin','-nostats','-progress','pipe:1','-y','-protocol_whitelist','file','-i',item.path,
-     '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:0?',...args,'-movflags','+faststart',preparedFile,
+     '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+source.audioIndex+'?',...args,'-movflags','+faststart',preparedFile,
     ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
     // A long 4K source can take over an hour. Time out a stalled encoder
     // without cutting off a healthy conversion.
@@ -308,7 +318,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,formatLabel,duration,addedAt,size,path:file})=>({
      id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,formatLabel,poster:art[groupId]?.poster,
      backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,sourceBytes:size,
-     seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,
+     seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,originalLanguage:art[groupId]?.originalLanguage,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
@@ -318,7 +328,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(req.method==='GET'&&sizes&&ffmpeg){
     const item=items().find(f=>f.id===sizes[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const source=await probe(item.path);
+    const source=await playbackSource(item,req.headers['x-lunaflix-profile']);
     const estimates=downloadSizes(source);
     const copy=await preparedCopy(preparedFile);
     const ready=copy&&Object.keys(estimates).find(q=>copy.matches(preparationKey(source,false,null,q)));
@@ -404,8 +414,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const {resume,subtitle,quality,uhd,direct}=await readJSON(req);
     phoneQuality(quality);
-    const source=await probe(item.path);
-    if(direct===true&&subtitle==null){
+    const source=await playbackSource(item,req.headers['x-lunaflix-profile']);
+    if(direct===true&&subtitle==null&&!source.audioIndex){
      const video=source.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
      if(!video||fits(video,renditions(video,quality).at(-1)))return json(res,200,{direct:true});
     }
@@ -429,7 +439,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const {retry,hevc,subtitle,quality}=await readJSON(req);
-    const {state,copyHEVC,percent,seconds,minutes}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality));
+    const {state,copyHEVC,percent,seconds,minutes}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality),req.headers['x-lunaflix-profile']);
     return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
@@ -477,8 +487,12 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
      onPreferences(profile);
     }else if(req.method==='POST'){
      const library=items();
-     const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled}=await readJSON(req);
-     if(action==='watched'){
+     const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled,language}=await readJSON(req);
+     if(action==='audio'){
+      const item=library.find(f=>f.kind==='series'&&f.id===id);
+      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language))return json(res,400,{error:'Choose a language for an episode.'});
+      profiles.setAudioLanguage(profile,item,language);
+     }else if(action==='watched'){
       if(typeof id!=='string'||typeof watched!=='boolean'||!library.some(f=>f.id===id||f.groupId===id))return json(res,400,{error:'Choose a title and watched status.'});
       profiles.setWatched(profile,id,watched,library);
      }else if(action==='season'){

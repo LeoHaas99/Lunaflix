@@ -22,7 +22,7 @@ export function pendingDownloads(){
 }
 
 export function saveQueue(jobs){
- const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality})=>({id:file?.id??id,quality}));
+ const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality,viewer})=>({id:file?.id??id,quality,viewer}));
  try{
   if(entries.length)localStorage.setItem(queueKey,JSON.stringify(entries));
   else localStorage.removeItem(queueKey);

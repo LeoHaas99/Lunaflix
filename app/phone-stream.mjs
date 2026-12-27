@@ -82,12 +82,12 @@ export async function* fragments(input){
  if(used||first)throw Error('Incomplete stream.');
 }
 
-function encoder(ffmpeg,file,{rate,audio},index,overlay,size){
+function encoder(ffmpeg,file,{rate,audio},index,overlay,size,audioIndex){
  const start=index*seconds;
  const threads=String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2))));
  const child=spawn(ffmpeg,[
   '-v','error','-nostdin','-protocol_whitelist','file','-ss',String(start),'-i',file,
-  '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:0?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
+  '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+audioIndex+'?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
   ...videoFilter(`fps=${rate}:start_time=0,${scaleVideo(size)}`,overlay),
   '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads',threads,
   '-profile:v','baseline','-level:v',(size.level/10).toFixed(1),'-pix_fmt','yuv420p','-crf','22',
@@ -128,7 +128,7 @@ async function readPart(session,index,ffmpeg){
  }
  if(!job){
   const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/seconds)):index;
-  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size);
+  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size,session.audioIndex);
  }
  clearTimeout(job.timer);
  job.timer=setTimeout(()=>stop(session),60000).unref();
@@ -171,7 +171,7 @@ export function phoneStreams(ffmpeg){
     close(idle.token);
    }
    const token=randomBytes(16).toString('hex');
-   const variants=plan.variants.map(size=>({size,file:item.path,plan,overlay}));
+   const variants=plan.variants.map(size=>({size,file:item.path,plan,overlay,audioIndex:source.audioIndex??0}));
    sessions.set(token,{token,id:item.id,file:item.path,plan,variants});
    return {token,...plan};
   },

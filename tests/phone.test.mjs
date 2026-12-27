@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
-import {episodePreviews,overlayIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {audioIndex,episodePreviews,overlayIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
+import {selectAudio} from '../app/public/audio.js';
 import {seasonSummary} from '../app/public/phone-episodes.js';
 import {movieRuntime,versionName} from '../app/public/phone-movies.js';
 import {preferredSubtitle} from '../app/public/phone-settings.js';
@@ -72,6 +73,45 @@ test('episode previews skip cancelled work, reuse recent frames and refresh when
  await assert.rejects(read(item,AbortSignal.abort()),{name:'AbortError'});
  await writeFile(item.path,'changed');
  assert.equal((await read(item,signal)).duration,2);
+});
+
+test('phone streams and downloads use audio-relative indexes and the codec of the chosen language',()=>{
+ const audio=(language,disposition={})=>({codec_type:'audio',tags:{language},disposition});
+ const video={codec_type:'video',width:640,height:480,codec_name:'h264',pix_fmt:'yuv420p',level:41};
+ const streams=[video,{...audio('ita'),codec_name:'eac3',channels:6},{codec_type:'subtitle',tags:{language:'eng'}},
+  {...audio('eng'),codec_name:'aac',profile:'LC',channels:2},audio('ger'),audio('kor')];
+ assert.equal(audioIndex(streams,'en'),1);
+ assert.equal(audioIndex(streams,'ko'),3);
+ assert.equal(audioIndex(streams,'fr'),1);
+ assert.equal(audioIndex(streams,'de'),2);
+ assert.equal(audioIndex(streams,'ko','de'),2);
+ assert.equal(audioIndex(streams,'ko','es'),3);
+ assert.deepEqual(videoOptions(streams,false,null,'auto',audioIndex(streams,'en')).args,['-c:v','copy','-c:a','copy']);
+ assert.ok(videoOptions(streams,false,null,'auto',audioIndex(streams,'it')).args.includes('aac'));
+ assert.equal(audioIndex([audio('eng'),audio('deu',{default:1})]),1);
+ assert.equal(audioIndex([audio('de'),audio('en',{comment:1}),audio('en-US')],'en'),2);
+ assert.equal(audioIndex([audio('eng'),audio('kor',{original:1})]),1);
+ assert.equal(audioIndex([audio('fra'),audio('ita',{default:1}),audio('und')],'und'),1);
+ assert.equal(audioIndex([video],'de'),0);
+});
+
+test('direct playback keeps the current English or German track unless the original is available',()=>{
+ const tracks=[{language:'en',enabled:false},{language:'de-DE',enabled:true},{language:'kor',enabled:false}];
+ selectAudio(tracks,'es');
+ assert.deepEqual(tracks.map(t=>t.enabled),[false,true,false]);
+ selectAudio(tracks,'ko');
+ assert.deepEqual(tracks.map(t=>t.enabled),[false,false,true]);
+ const list=Object.assign(new EventTarget(),tracks,{length:tracks.length});
+ const choices=[];
+ const stop=selectAudio(list,'ko','de',value=>choices.push(value));
+ list.dispatchEvent(new Event('change'));
+ assert.deepEqual(choices,[]);
+ tracks[1].enabled=false;tracks[2].enabled=true;
+ list.dispatchEvent(new Event('change'));
+ stop();tracks[2].enabled=false;tracks[0].enabled=true;
+ list.dispatchEvent(new Event('change'));
+ assert.deepEqual(choices,['ko']);
+ selectAudio(undefined,'ko');
 });
 
 test('phone preparation copies compatible video and stereo audio with a fallback for HEVC',()=>{
@@ -174,7 +214,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const director={name:'Director',key:'person:1',shelf:'Private label'};
  const server=createPhoneServer({host:'127.0.0.1',password,data,items:()=>[file],profiles,pictures,viewers,
   catalogue:()=>Array(40).fill({...file,duration:9123,edition:'My cut',formatLabel:'4K · HDR10'}),
-  artwork:()=>({film:{backdrop:movieBackdrop,overview:'A story.',releaseDate:'1999-01-01'}}),
+  artwork:()=>({film:{backdrop:movieBackdrop,overview:'A story.',releaseDate:'1999-01-01',originalLanguage:'ko'}}),
   movieDirectors:()=>({film:[director],second:[director],third:[{...director,key:'person:2'}]}),
   publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
  server.listen(0,'127.0.0.1');
@@ -198,6 +238,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const catalog=await catalogue.json();
  assert.deepEqual(catalog.profiles,viewers());
  assert.equal(catalog.items[0].duration,9123);
+ assert.equal(catalog.items[0].originalLanguage,'ko');
  assert.equal(catalog.items[0].formatLabel,'4K · HDR10');
  assert.equal(catalog.items[0].edition,'My cut');
  assert.equal(catalog.items[0].backdrop,movieBackdrop);
@@ -312,6 +353,10 @@ test('phone access protects the library, supports video seeking and shares viewe
  const login=await post('/api/login',{password});
  assert.equal(login.status,200);
  const headers={Cookie:login.headers.get('set-cookie').split(';')[0],'X-Lunaflix-Profile':guest.id};
+ assert.equal((await post('/api/history',{action:'audio',id:episode.id,language:'ita'},headers)).status,200);
+ assert.equal(profiles.get(guest.id).states.show.audioLanguage,'it');
+ assert.equal(profiles.get().states.show,undefined);
+ assert.equal((await post('/api/history',{action:'audio',id:item.id,language:'fr'},headers)).status,400);
  const {items}=await (await fetch(base+'/api/catalogue',{headers})).json();
  assert.equal(items[0].path,undefined);
  assert.equal((await fetch(base+'/api/movie/'+episode.id,{headers})).status,404);

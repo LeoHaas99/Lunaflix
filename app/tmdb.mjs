@@ -4,6 +4,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {validReleaseDate} from './public/release-dates.js';
+import {languageCode} from './public/audio.js';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // All metadata callers (including retries) share one request-start queue. Image CDN traffic is separate.
 export function tmdbPacer(now=Date.now,wait=sleep){
@@ -80,7 +81,19 @@ export function chooseMatch(item,results){
 }
 export async function vault(action,value){return new Promise((resolve,reject)=>{const executable=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');const child=spawn(executable,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('./Token-Vault.ps1',import.meta.url))],{windowsHide:true,stdio:['pipe','pipe','pipe']});let output='';child.stdout.on('data',c=>output+=c);child.stderr.resume();child.on('error',()=>reject(Error('Could not access Windows credential protection.')));child.on('close',code=>code===0?resolve(output.trim()):reject(Error('Could not unlock the TMDB token. Enter it again in Settings.')));child.stdin.end(JSON.stringify({action,value}));});}
 export class Artwork {
- constructor(data,get,put,items,fetcher=fetch){this.data=data;this.get=get;this.put=put;this.items=items;this.fetch=fetcher;this.pacer=tmdbPacer();this.metadata=get('artwork',{});this.job={running:false,done:0,total:0,error:''};this.secret=null;this.ready=null;fs.mkdirSync(path.join(data,'artwork'),{recursive:true});}
+ constructor(data,get,put,items,fetcher=fetch){
+  this.data=data;this.get=get;this.put=put;this.items=items;this.fetch=fetcher;this.pacer=tmdbPacer();this.metadata=get('artwork',{});
+  this.job={running:false,done:0,total:0,error:''};this.secret=null;this.ready=null;fs.mkdirSync(path.join(data,'artwork'),{recursive:true});
+  // Home already indexed the original language for many older movie matches.
+  // TV IDs have their own namespace and can overlap with unrelated movies.
+  let changed=false;
+  for(const m of Object.values(this.metadata)){
+   if(!hasMatch(m)||m.media!=='movie'||m.originalLanguage!==undefined)continue;
+   const language=languageCode(get('home.'+m.tmdbId)?.language);
+   if(language){m.originalLanguage=language;changed=true;}
+  }
+  if(changed)put('artwork',this.metadata);
+ }
  status(){return {configured:!!this.get('tmdbCredential',null),...this.job,matched:Object.values(this.metadata).filter(m=>m.poster).length,unmatched:Object.values(this.metadata).filter(m=>m.status==='unmatched').length};}
  async credential(){if(!this.secret){const sealed=this.get('tmdbCredential',null);if(!sealed)throw Error('Add your TMDB Read Access Token in Settings.');this.secret=await vault('unprotect',sealed);}return this.secret;}
  async api(route,query={},credential){const key=credential||await this.credential();const url=new URL('https://api.themoviedb.org/3/'+route);for(const [k,v]of Object.entries(query))if(v)url.searchParams.set(k,v);for(let attempt=0;attempt<3;attempt++){await this.pacer.start();let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(20000)});}catch{throw Error('TMDB could not be reached. Check your connection and retry.');}if(response.status===429){this.pacer.backoff(response.headers.get('retry-after'));continue;}if(response.status===401||response.status===403)throw Error('TMDB rejected the token. Copy the API Read Access Token and try again.');if(!response.ok)throw Error('TMDB is temporarily unavailable. Please retry.');return response.json();}throw this.pacer.rateLimitError();}
@@ -96,7 +109,8 @@ export class Artwork {
  }
  async matchedRecord(r,media){
   const key=media+'-'+r.id,poster=await this.image(r.poster_path,'poster',key),backdrop=await this.image(r.backdrop_path,'backdrop',key);
-  return {status:'matched',tmdbId:r.id,media,releaseDate:releaseDate(r,media),poster,backdrop,overview:r.overview||'',title:tmdbTitle(r),url:`https://www.themoviedb.org/${media}/${r.id}`};
+  return {status:'matched',tmdbId:r.id,media,releaseDate:releaseDate(r,media),originalLanguage:languageCode(r.original_language),
+   poster,backdrop,overview:r.overview||'',title:tmdbTitle(r),url:`https://www.themoviedb.org/${media}/${r.id}`};
  }
  async image(imagePath,kind,id){if(!imagePath||!/^\/[a-zA-Z0-9_-]+\.(jpg|png)$/.test(imagePath))return null;const filename=`${id}-${kind}${path.extname(imagePath)}`,file=path.join(this.data,'artwork',filename);if(fs.existsSync(file))return '/artwork/'+filename;let response;try{response=await this.fetch('https://image.tmdb.org/t/p/'+(kind==='poster'?'w500':'w780')+imagePath,{signal:AbortSignal.timeout(25000)});}catch{throw Error('An artwork download failed. Retry missing covers.');}if(!response.ok||!response.headers.get('content-type')?.startsWith('image/'))throw Error('An artwork download failed. Retry missing covers.');const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>8000000)throw Error('Artwork image was too large.');await fsp.writeFile(file+'.tmp',bytes);await fsp.rename(file+'.tmp',file);return '/artwork/'+filename;}
  start(retry=false){if(this.job.running)return;this.job={running:true,done:0,total:0,error:''};this.ready=this.run(retry).catch(e=>{this.job.error=e.message;}).finally(()=>{this.job.running=false;});}
@@ -110,7 +124,8 @@ export class Artwork {
  async refreshMatch(item,prior,retry){
   const media=prior.media||(item.kind==='movie'?'movie':'tv'),r=await this.api(media+'/'+prior.tmdbId,{language:'en-US'});
   if(r.id!==prior.tmdbId)throw Error('TMDB returned a different title. Please retry.');
-  const next={...prior,releaseDate:releaseDate(r,media)||validReleaseDate(prior.releaseDate)};
+  const next={...prior,releaseDate:releaseDate(r,media)||validReleaseDate(prior.releaseDate),
+   originalLanguage:languageCode(r.original_language)||prior.originalLanguage||null};
   if(retry&&!prior.manual&&!prior.poster){
    const key=media+'-'+r.id;
    next.poster=await this.image(r.poster_path,'poster',key);
@@ -124,7 +139,7 @@ export class Artwork {
   for(const item of new Map(this.items().map(i=>[i.groupId,i])).values()){
    const prior=this.metadata[item.groupId];
    if(hasMatch(prior)){
-    if(needsDate(prior,retry)||(retry&&!prior.manual&&!prior.poster))cached.push({item,prior});
+    if(prior.originalLanguage===undefined||needsDate(prior,retry)||(retry&&!prior.manual&&!prior.poster))cached.push({item,prior});
    }else if(!prior?.manual&&(!prior||prior.status==='error'||(retry&&!prior.poster)))unseen.push({item,prior});
   }
   const queue=[...unseen,...cached];this.job.total=queue.length;

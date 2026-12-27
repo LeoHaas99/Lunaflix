@@ -54,7 +54,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   };
   display();
   const result=await estimateDownload(missing,async id=>{
-   const response=await fetch('/api/download-sizes/'+id,{signal:controller.signal});
+   const response=await fetch('/api/download-sizes/'+id,{signal:controller.signal,headers:{'X-Lunaflix-Profile':$('profile').value}});
    if(!response.ok)throw Error();
    return response.json();
   }).catch(()=>({sizes:{}}));
@@ -267,7 +267,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  function enqueue(files,quality){
   if(!files.length||!available)return show();
   navigator.storage.persist?.().catch(()=>{});
-  for(const file of files)jobs.set(file.id,{file,quality,status:'Queued'});
+  for(const file of files)jobs.set(file.id,{file,quality,viewer:$('profile').value,status:'Queued'});
   const persisted=saveQueue(jobs.values());
   if(active)update();else pump();
   notify(persisted?'Added to Downloads.':'Keep Lunaflix open. This phone couldn’t save the queue.');
@@ -444,11 +444,11 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   if(!available)return;
   catalogue=new Map(items.map(file=>[file.id,file]));
   void syncSubtitles();
-  for(const {id,quality} of pending.splice(0)){
+  for(const {id,quality,viewer} of pending.splice(0)){
    const file=catalogue.get(id);
    if(!file||(saved.has(id)&&!saved.get(id).incomplete))continue;
    saved.delete(id);
-   jobs.set(id,{file,quality,status:'Queued'});
+   jobs.set(id,{file,quality,viewer,status:'Queued'});
   }
   saveQueue(jobs.values());
   if(jobs.size)pump();else update();

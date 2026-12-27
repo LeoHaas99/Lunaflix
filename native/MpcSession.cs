@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Interop;
 
@@ -31,6 +33,38 @@ internal sealed class MpcSession : IDisposable {
     internal sealed class Tracks {
         public string[] Names=new string[0];
         public int Selected=-1;
+        // MPC-BE puts the language before the title and technical details.
+        // "Italian, English commentary" must not match an English soundtrack.
+        static Dictionary<string,string> LanguageNames(){
+            var names=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var culture in CultureInfo.GetCultures(CultureTypes.NeutralCultures)){
+                string code=culture.TwoLetterISOLanguageName;
+                if(code=="iv")continue;
+                foreach(var name in new[]{code,culture.ThreeLetterISOLanguageName,culture.EnglishName,culture.NativeName,culture.DisplayName})
+                    names[name]=code;
+            }
+            names["Englisch"]="en";names["ger"]="de";names["fre"]="fr";names["chi"]="zh";
+            return names;
+        }
+        static readonly Lazy<Dictionary<string,string>> Languages=new Lazy<Dictionary<string,string>>(LanguageNames);
+        internal string Language(int index){
+            if(index<0||index>=Names.Length)return null;
+            string name=Names[index].TrimStart(' ','[','('),code;
+            var prefix=Regex.Match(name,@"^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*").Value;
+            return Languages.Value.TryGetValue(prefix,out code)||Languages.Value.TryGetValue(prefix.Split(' ')[0],out code)?code:null;
+        }
+        internal int PreferredAudio(string original,string preferred=null){
+            if(Names.Length<2||Selected<0||Selected>=Names.Length)return -1;
+            int best=Selected,priority=0;
+            for(int i=0;i<Names.Length;i++){
+                if(Regex.IsMatch(Names[i],@"\b(commentary|kommentar|audiokommentar|audio description|audiodeskription)\b",RegexOptions.IgnoreCase))continue;
+                var code=Language(i);
+                if(code==null)continue;
+                int rank=code==preferred?3:code==original?2:code=="en"||code=="de"?1:0;
+                if(rank>priority||(rank==priority&&i==Selected)){best=i;priority=rank;}
+            }
+            return best==Selected?-1:best;
+        }
         public static Tracks Parse(string value) {
             var tracks=new Tracks();
             var parts=Fields(value);
@@ -53,10 +87,11 @@ internal sealed class MpcSession : IDisposable {
     readonly HwndSource receiver;
     uint pid;
     Process process;
-    bool disconnected,positionReceived;
+    bool disconnected,positionReceived,audioChosen;
     public IntPtr Target { get; private set; }
     public Action<int> Direction {get;set;}
     public Action YieldRequested {get;set;}
+    public Action<string> AudioChanged {get;set;}
     string playMode;
     long resumeAt;
     internal bool Yielding {get{return resumeAt!=0;}}
@@ -128,7 +163,7 @@ internal sealed class MpcSession : IDisposable {
                 if(value!="2"){
                     playMode=null;CancelYield();
                     Loaded=false; Duration=0; Seconds=0;
-                    Sound=new Tracks(); Captions=new Tracks();
+                    Sound=new Tracks(); Captions=new Tracks();audioChosen=false;
                 }
                 break;
             case PlayMode:
@@ -145,7 +180,15 @@ internal sealed class MpcSession : IDisposable {
                     Loaded=true;
                 }
                 break;
-            case Audio: Sound=Tracks.Parse(value);break;
+            case Audio:
+                var before=Sound;
+                Sound=Tracks.Parse(value);
+                if(audioChosen&&AudioChanged!=null&&before.Selected!=Sound.Selected&&
+                   before.Names.Length==Sound.Names.Length&&before.Language(before.Selected)!=Sound.Language(Sound.Selected)){
+                    var language=Sound.Language(Sound.Selected);
+                    if(language!=null)AudioChanged(language);
+                }
+                break;
             case Subtitles: Captions=Tracks.Parse(value);break;
             case Position:
             case Seeked:
@@ -202,8 +245,24 @@ internal sealed class MpcSession : IDisposable {
         Send(GetAudio);
         Send(GetSubtitles);
     }
+    // Consume the initial audio notification once, outside the synchronous
+    // WM_COPYDATA reply. Later menu refreshes must respect manual changes.
+    internal int InitialAudio(string original,string preferred=null){
+        if(!Loaded||audioChosen||Sound.Selected<0||Sound.Selected>=Sound.Names.Length)return -1;
+        int index=Sound.PreferredAudio(original,preferred);
+        if(index>=0){
+            Send(SetAudio,index.ToString(CultureInfo.InvariantCulture));
+            // Establish the actual baseline before observing manual switches.
+            Send(GetAudio);
+        }
+        audioChosen=true;
+        return index;
+    }
+    public void CheckAudio(){if(Loaded&&audioChosen&&Sound.Names.Length>1)Send(GetAudio);}
     public void SelectTrack(bool audio,int index) {
+        if(audio)audioChosen=true;
         Send(audio?SetAudio:SetSubtitle,index.ToString(CultureInfo.InvariantCulture));
+        if(audio&&AudioChanged!=null)CheckAudio();
     }
 
     // A fast pointer can reach the very bottom before the overlay appears.

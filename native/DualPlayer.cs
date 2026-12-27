@@ -108,13 +108,13 @@ internal sealed class DualPlayer : IDisposable {
             if(GetForegroundWindow()==window)focusUntil=0;
         }
     }
-    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg){
+    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg,string audio){
         if(!Path.IsPathRooted(file)||!File.Exists(file))throw new Exception("Video unavailable.");
         int monitor=MonitorNumber(screen);
         string exe=DualMpcProfile.Prepare(player,Room,display,device);
         string controls=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Lunaflix-Player.exe"));
         string channel="Lunaflix.Player."+Guid.NewGuid().ToString("N");
-        string args=channel+" --dual-"+Room+" "+Quoted(label)+" "+Quoted(style);
+        string args=channel+" --dual-"+Room+" "+Quoted("--audio="+audio)+" "+Quoted(label)+" "+Quoted(style);
         if(!String.IsNullOrEmpty(ffmpeg)&&File.Exists(ffmpeg))args+=" "+Quoted(ffmpeg)+" "+Quoted(file);
         overlay=new Process{StartInfo=new ProcessStartInfo(controls,args){
             WorkingDirectory=Path.GetDirectoryName(controls),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true}};

@@ -5,6 +5,7 @@ import {availableParallelism} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {isSubtitle} from './public/subtitles.js';
+import {preferredAudio} from './public/audio.js';
 
 const run=promisify(execFile);
 const limit=5*1024*1024;
@@ -66,7 +67,7 @@ export function mediaProbe(ffmpeg){
   if(current?.key!==key){
    const info=ffprobe?run(ffprobe,[
     '-v','error','-protocol_whitelist','file','-show_entries',
-    'format=duration:format_tags=title:stream=index,codec_type,codec_name,bit_rate,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default:stream_side_data=side_data_type',
+    'format=duration:format_tags=title:stream=index,codec_type,codec_name,bit_rate,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default,original,comment,visual_impaired:stream_side_data=side_data_type',
     '-of','json',file,
    ],{windowsHide:true,timeout:10000}).then(({stdout})=>JSON.parse(stdout)).catch(()=>({})):{};
    current={key,info};
@@ -128,9 +129,16 @@ export function scaleVideo({width,height}){
  return `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
 }
 
-export function videoOptions(streams,hevc,overlay,quality='auto'){
+export function audioIndex(streams,originalLanguage,preference){
+ const tracks=streams.filter(s=>s.codec_type==='audio').map(({tags,disposition:d})=>({
+  language:tags?.language,label:tags?.title,enabled:d?.default,original:d?.original,special:d?.comment||d?.visual_impaired
+ }));
+ return preferredAudio(tracks,originalLanguage,preference);
+}
+
+export function videoOptions(streams,hevc,overlay,quality='auto',audioIndex=0){
  const v=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
- const a=streams.find(s=>s.codec_type==='audio');
+ const a=streams.filter(s=>s.codec_type==='audio')[audioIndex];
  // A single fallback MP4 cannot adapt. Prefer Full HD unless Original was requested.
  const size=renditions(v,quality==='auto'?'1080':quality)[0];
  const copy=overlay==null&&fits(v,size);
@@ -151,10 +159,10 @@ export function videoOptions(streams,hevc,overlay,quality='auto'){
 
 // Budget for the selected tracks and a little MP4 overhead. A variable-rate
 // encode may finish smaller. Remuxes without a video bitrate use file size.
-export function downloadSizes({streams,duration,size}){
+export function downloadSizes({streams,duration,size,audioIndex}){
  const estimates={};
  for(const quality of ['480','720','1080']){
-  const {videoRate,audioRate}=videoOptions(streams,false,null,quality);
+  const {videoRate,audioRate}=videoOptions(streams,false,null,quality,audioIndex);
   estimates[quality]=!videoRate?size:duration>0?Math.ceil(duration*(videoRate+audioRate)/8*1.01):null;
  }
  return estimates;

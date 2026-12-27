@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Profiles} from '../app/profiles.mjs';
 import {ProfilePlayback} from '../app/profile-playback.mjs';
-import {playerCommand} from '../app/player.mjs';
+import {playerCommand,playbackAudio} from '../app/player.mjs';
+import {connect} from 'node:net';
+import {once} from 'node:events';
 import {continueFor} from '../app/public/continue.js';
 import {PlaybackProgress} from '../app/progress.mjs';
 import fs from 'node:fs/promises';
@@ -34,6 +36,30 @@ function fixture(){
  const service=new ProfilePlayback(profiles,reader,opts);
  return {profiles,first,other,service,point,trace,store,reader,get,put,opts,offline:()=>{readable=false;},close:async()=>{running=false;await service.closed();}};
 }
+test('a player switch follows only that series and viewer across episodes and restarts',{skip:process.platform!=='win32'},async()=>{
+ const x=fixture();
+ x.first.states.show={watched:false};
+ x.service.launch=async(...args)=>playerCommand(...args);
+ const {playerWindow:{args}}=await x.service.start(x.first,{...items[1],originalLanguage:'en'});
+ const audio=args[args.indexOf('-Audio')+1];
+ assert.match(audio,/^en-und-[a-f0-9]{32}$/);
+ const pipe=connect('\\\\.\\pipe\\Lunaflix.Audio.'+audio.split('-')[2]);
+ await once(pipe,'connect');
+ pipe.write('it\nd');
+ pipe.end('e\n');
+ await once(pipe,'close');
+ await x.close();
+ const saved=new Profiles(x.get,x.put,items);
+ assert.deepEqual(saved.get().states.show,{watched:false,audioLanguage:'de'});
+ const next={...items[2],originalLanguage:'en'};
+ assert.match(playbackAudio(saved,saved.get(),next),/^en-de-/);
+ assert.match(playbackAudio(saved,saved.get(x.other.id),next),/^en-und-/);
+ assert.match(playbackAudio(saved,saved.get(),{...next,groupId:'elsewhere'}),/^en-und-/);
+ saved.setAudioLanguage(saved.get(),next,'und');
+ saved.setAudioLanguage(saved.get(),items[0],'it');
+ assert.equal(saved.get().states.show.audioLanguage,'de');
+ assert.deepEqual(saved.get().states.film,{watched:true});
+});
 test('one-time migration retains first viewer history and legacy flags; new profiles and external plays stay independent',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();
  assert.equal(x.first.states.film.watched,true);assert.equal(x.first.states.old.watched,true);assert.equal(x.first.positions.f.position,2700);
@@ -72,8 +98,10 @@ test('opting out of the overlay keeps native fullscreen playback and resume',asy
  const x=fixture();x.point('f',370);await x.service.ready();
  x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay:false});
  x.service.launch=async(...args)=>args;
- const {playerWindow}=await x.service.start(x.first,items[0],{launcher:'tv'});
- assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null]);
+ const {playerWindow}=await x.service.start(x.first,{...items[0],originalLanguage:'ko'},{launcher:'tv'});
+ assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null,'ko']);
+ const {args}=playerCommand(...playerWindow);
+ assert.equal(args[args.indexOf('-Audio')+1],'ko');
 });
 test('TV episodes and movies share the same Moonlight launch path with either set of controls',async()=>{
  for(const playerOverlay of [true,false]){

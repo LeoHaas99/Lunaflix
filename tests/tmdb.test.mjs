@@ -5,6 +5,28 @@ import os from 'node:os';
 import path from 'node:path';
 import {chooseMatch,queryTitle,Artwork,vault,tmdbPacer,tmdbTitle,libraryTitle} from '../app/tmdb.mjs';
 
+test('older matches reuse Home movie languages offline and refresh TV matches by ID just once',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lunaflix-language-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const match={status:'matched',tmdbId:42,manual:true,releaseDate:'2021-01-01',poster:'/keep.jpg'};
+ const store={'home.42':{language:'ko'},artwork:{film:{...match,media:'movie'},show:{...match,media:'tv'}}};
+ const items=[{kind:'movie',groupId:'film'},{kind:'series',groupId:'show'},{kind:'series',groupId:'show'}];
+ const calls=[];
+ const art=new Artwork(dir,(k,d)=>store[k]??d,(k,v)=>store[k]=v,()=>items,async url=>{
+  calls.push(url.pathname);
+  return Response.json({id:42,original_language:'en'});
+ });
+ assert.equal(art.metadata.film.originalLanguage,'ko');
+ assert.equal(art.metadata.show.originalLanguage,undefined);
+ art.secret='synthetic';
+ await art.run(false);await art.run(false);
+ assert.deepEqual(calls,['/3/tv/42']);
+ assert.deepEqual(store.artwork.show,{...match,media:'tv',originalLanguage:'en'});
+ const selected=await art.select('film',42);
+ assert.equal(selected.originalLanguage,'en');
+ assert.equal((await art.matchedRecord({id:7,original_language:'de'},'tv')).originalLanguage,'de');
+});
+
 test('TMDB title cleanup keeps intentional casing and uses a same-spelling original when available',()=>{
  for(const title of ['WALL·E','CODA','F1','E.T.','M*A*S*H','Se7en','eXistenZ','mother!','東京物語'])
   assert.equal(tmdbTitle({title}),title);

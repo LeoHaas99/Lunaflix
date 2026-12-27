@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {inProgress} from './progress.mjs';
 import {finished} from './watch-confirmations.mjs';
+import {languageCode} from './public/audio.js';
 
 const key='viewerProfiles.v1', main='main';
 const blank=(id,name)=>({id,name,states:{},positions:{},prompts:[]});
@@ -69,6 +70,17 @@ export class Profiles {
   const previous=p.autoMarkEpisodes;
   p.autoMarkEpisodes=enabled;
   try{this.save();}catch(error){p.autoMarkEpisodes=previous;throw error;}
+ }
+ setAudioLanguage(p,item,value){
+  const language=languageCode(value);
+  if(!language||item.kind!=='series'||!item.groupId||!this.data.people.includes(p))return;
+  const previous=p.states[item.groupId];
+  if(previous?.audioLanguage===language)return;
+  p.states[item.groupId]={...previous,audioLanguage:language};
+  try{this.save();}catch(error){
+   if(previous)p.states[item.groupId]=previous;else delete p.states[item.groupId];
+   throw error;
+  }
  }
  #applyWatched(p,id,watched,items){
   if(typeof watched!=='boolean')throw Error('Choose watched or unwatched.');

@@ -348,6 +348,54 @@ internal static class PlayerChecks {
             Check(!s.FramePaused&&!s.ResumeDue(14000),"no refresh or resume after unloading");
         }
     }
+    static void CheckAudio(){
+        const ulong now=0x50000003,audio=0x50000005,loading=0x50000001;
+        const string episode="Italian (Audio 1) (Dolby Digital Plus, 48.0 kHz, 5.1 chn, 256 kbit/s)|English (Audio 2) (Dolby Digital Plus + Atmos, 48.0 kHz, 5.1 chn, 640 kbit/s)";
+        Func<string,string,int> pick=(list,language)=>MpcSession.Tracks.Parse(list).PreferredAudio(language);
+        Check(pick("English|Italian|German|0",null)==-1,"English selected");
+        Check(pick("German|English|Italian|0","und")==-1,"German selected");
+        Check(pick("Italian|English|German|0",null)==1,"first preferred track");
+        Check(pick("Italian|German|English|0","ko")==1,"missing original uses file order");
+        Check(pick("Italian|English|German|2","ko")==-1,"keep selected German over earlier English");
+        Check(pick("German|English|Italian|0","en")==1,"known original beats fallback");
+        Check(pick("English|Deutsch|Korean (Audio 3) (AAC, 48.0 kHz)|0","ko")==2,"Korean original");
+        Check(MpcSession.Tracks.Parse("English|Korean|Italian|0").PreferredAudio("ko","it")==2,"show choice beats original");
+        Check(MpcSession.Tracks.Parse("German|Italian|English|0").PreferredAudio("en","it")==1,"show choice moves with language");
+        Check(MpcSession.Tracks.Parse("German|Korean|English|0").PreferredAudio("ko","it")==1,"temporary fallback to original");
+        Check(pick("English|Korean|Korean|2","ko")==-1,"keep current original mix");
+        Check(pick("English|Korean, Commentary|Korean, Stereo|0","ko")==2,"avoid commentary");
+        Check(pick("Italian|English commentary|Deutsch|0",null)==2,"avoid commentary on fallback");
+        Check(pick("Italian|[GER]|eng-US|0","en")==2&&pick("Italian|[GER]|eng-US|0","de")==1,"ISO aliases");
+        Check(pick("Italian|deu|0",null)==1&&pick("German|KOR|0","ko")==1,"ISO track names");
+        Check(pick("Italian|French, English subs|Bengali|0",null)==-1,"no incidental language matches");
+        Check(pick("Track 1|Track 2|1",null)==-1&&pick("Italian|English|-1","en")==-1,"unknown audio stays untouched");
+        using(var session=new MpcSession("Lunaflix.Audio."+Guid.NewGuid())){
+            session.Apply(now,"|||episode1.mkv|3689");
+            session.Apply(audio,"-1");
+            Check(session.InitialAudio("en")==-1,"wait for audio list");
+            session.Apply(audio,episode+"|0");
+            Check(session.InitialAudio("en")==1,"switch episode to English");
+            session.Apply(audio,episode+"|1");
+            string saved=null;int changes=0;
+            session.AudioChanged=code=>{saved=code;changes++;};
+            session.Apply(audio,episode+"|1");
+            Check(changes==0,"no preference on a refresh");
+            session.Apply(now,"|||episode1.mkv|3689");
+            session.Apply(audio,episode+"|0");
+            Check(saved=="it"&&changes==1,"remember language after a manual change");
+            Check(session.InitialAudio("en")==-1,"duplicate metadata and manual changes never reapply");
+            session.Apply(loading,"3");session.Apply(loading,"1");session.Apply(loading,"2");
+            session.Apply(audio,episode+"|0");
+            Check(session.InitialAudio("en")==-1,"wait for the new file");
+            session.Apply(now,"|||episode2.mkv|3600");
+            Check(session.InitialAudio("en")==1,"select again on next episode");
+            Check(changes==1,"automatic selection is not a viewer preference");
+            session.Apply(loading,"1");session.Apply(now,"|||episode3.mkv|3600");
+            session.SelectTrack(true,0);
+            session.Apply(audio,episode+"|0");
+            Check(session.InitialAudio("en")==-1,"early user selection wins");
+        }
+    }
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="--test-player")return TestPlayer();
@@ -360,6 +408,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(false,10020,250,110) && !clicks.Up(),"leave other windows and buttons alone");
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
+            CheckAudio();
             CheckRtxPause();
             CheckMoonlight();
             CheckDualControls();

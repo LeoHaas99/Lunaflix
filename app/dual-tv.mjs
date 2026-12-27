@@ -1,4 +1,4 @@
-import {overlayArguments,playbackTitle} from './player.mjs';
+import {overlayArguments,playbackTitle,playbackAudio} from './player.mjs';
 import {nativeUhdHdr} from './movie-formats.mjs';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -128,7 +128,8 @@ export class DualTV {
    const launch=preferLocalRtx=>{
     // A slow probe can outlive its slot or the entire Dual TV session.
     if(this.slots.get(room)!==slot||this.state!=='on')return;
-    try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,start:Math.floor(start),preferLocalRtx});}
+    try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,
+     audio:playbackAudio(this.profiles,profile,item),start:Math.floor(start),preferLocalRtx});}
     catch(error){this.release(room,error.message);}
    };
    if(room==='local'&&this.localRtx?.pending())needsLocalRtx(this.probe,item.path).then(launch);

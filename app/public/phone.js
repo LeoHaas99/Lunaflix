@@ -1,6 +1,7 @@
 import {finished,nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
+import {selectAudio} from './audio.js';
 import {phoneSettings,preferredSubtitle} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
@@ -178,7 +179,7 @@ function notify(text){
 
 function change(button,body,route='/api/history'){
  const viewer=profile.value;
- button.disabled=true;
+ if(button)button.disabled=true;
  const send=async()=>{
   try{
    const result=await api(route,{viewer,body});
@@ -191,7 +192,7 @@ function change(button,body,route='/api/history'){
    if(error.status===401)handleError(error);
    else notify(error.message);
    $('auto-mark').checked=!!history.autoMarkEpisodes;
-  }finally{button.disabled=false;}
+  }finally{if(button)button.disabled=false;}
  };
  saveQueue=saveQueue.then(send);
 }
@@ -291,6 +292,7 @@ function checkpoint(ended = false, stopped = false, leaving = false){
 
 function stopVideo(){
  checkpoint(video.ended,true);
+ active?.stopAudio?.();
  clearTimeout(active?.waiting);
  if(active?.stream)closeStream(active);
  if(active?.localURL)URL.revokeObjectURL(active.localURL);
@@ -588,7 +590,7 @@ async function play(file,{
   $('preparing').hidden=false;
   $('player-status').textContent=managed?'Starting compatibility stream…':'Starting stream…';
   try{
-   const result=await api('/stream/'+file.id,{body:{resume:playback.resume,subtitle:overlay,quality,uhd,direct:direct&&fixed}});
+   const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,direct:direct&&fixed}});
    playback.stream=result.stream;
    if(active!==playback||!detail.open){closeStream(playback);return;}
    if(result.direct)playback.prepare=prepare=false;
@@ -615,7 +617,7 @@ async function play(file,{
   try{
    let retry = true;
    while(active===playback && detail.open){
-    const {state,copyHEVC} = await api('/video/'+file.id,{body:{retry,hevc,subtitle:overlay,quality}});
+    const {state,copyHEVC} = await api('/video/'+file.id,{viewer:playback.viewer,body:{retry,hevc,subtitle:overlay,quality}});
     retry = false;
     if(active!==playback || !detail.open)return;
     if(state==='ready'){playback.copyHEVC=copyHEVC;break;}
@@ -647,6 +649,12 @@ async function play(file,{
 }
 
 video.addEventListener('loadedmetadata',()=>{
+ if(active&&!active.prepare){
+  const {file}=active,series=file.kind==='series';
+  active.stopAudio?.();
+  active.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,series?history.states?.[file.groupId]?.audioLanguage:null,
+   series&&!active.offline?language=>change(null,{action:'audio',id:file.id,language}):null);
+ }
  showResolution();
  $('preparing').hidden=true;
  if(active?.resume && active.resume<video.duration)video.currentTime=active.resume;

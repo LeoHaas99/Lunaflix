@@ -166,9 +166,9 @@ const video=(size=6,status=200)=>new Response(new ReadableStream({start(controll
 test('reloads retain download order and quality without saving cancelled jobs or catalogue records',t=>{
  storage(t);
  const other={...file,id:'b'.repeat(24)};
- assert.equal(saveQueue([{file,quality:'1080'},{file:other,quality:'480'},
+ assert.equal(saveQueue([{file,quality:'1080',viewer:'main'},{file:other,quality:'480'},
   {file:{id:'c'.repeat(24)},quality:'720',cancelled:true}]),true);
- assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080'},{id:other.id,quality:'480'}]);
+ assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080',viewer:'main'},{id:other.id,quality:'480'}]);
  saveQueue([]);
  assert.deepEqual(pendingDownloads(),[]);
 });

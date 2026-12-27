@@ -1,4 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,
+      [ValidatePattern('^[a-z]{2,3}(-[a-z]{2,3}-[a-f0-9]{32})?$')][string]$Audio='und',
       [ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle,
       [ValidatePattern('^([0-9a-fA-F]{6}-){3}(desktop|large|extra)$')][string]$OverlayStyle)
 $ErrorActionPreference = 'Stop'
@@ -82,7 +83,8 @@ if ($Fullscreen) { $arguments += ' /fullscreen' }
 # MPC-BE needs the notification window at launch, even when reusing an instance.
 # A missing or slow overlay must never prevent native playback.
 $overlay=Join-Path $PSScriptRoot 'Lunaflix-Player.exe'
-if (($OverlayTitle -or $lgStream) -and (Test-Path -LiteralPath $overlay -PathType Leaf)) {
+# The receiver can select the soundtrack without displaying overlay controls.
+if (Test-Path -LiteralPath $overlay -PathType Leaf) {
  try {
   $channel='Lunaflix.Player.'+[guid]::NewGuid().ToString('N')
   # A preview decoder is optional. Pass only the resolved executable and
@@ -100,6 +102,7 @@ if (($OverlayTitle -or $lgStream) -and (Test-Path -LiteralPath $overlay -PathTyp
   }catch{}
   $playerArgs=$channel
   if ($lgStream) { $playerArgs+=' --lg-stream' }
+  $playerArgs+=" --audio=$Audio"
   if ($OverlayTitle) { $playerArgs+=" $OverlayTitle $OverlayStyle$previewArgs" }
   $hostId=[ReelroomWindow]::Start($overlay,$playerArgs,$true)
   for ($wait=0; $wait -lt 60; $wait++) {
