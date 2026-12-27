@@ -1,4 +1,4 @@
-import {playbackTitle,playbackAudio} from './player.mjs';
+import {playbackTitle,playbackTracks} from './player.mjs';
 
 // MPC-BE's history is shared by Windows user. Only a session explicitly opened by
 // Lunaflix can attribute a later native resume point to a viewer.
@@ -59,8 +59,8 @@ export class ProfilePlayback {
   try{
    const config=this.settings();
    const overlay=config.playerOverlay===false?null:{title:playbackTitle(item),appearance,tvText};
-   const audio=playbackAudio(this.profiles,p,item);
-   const playerWindow=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay,audio);
+   const tracks=playbackTracks(this.profiles,p,item);
+   const playerWindow=await this.launch(config.player,item.path,fullscreen||config.fullscreen,start,launcher,overlay,tracks);
    this.onStart();return {playerWindow,playbackRank};
   }catch(e){
    // Roll back only this launch. Other viewers may have changed their own state meanwhile.

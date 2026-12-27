@@ -1,8 +1,8 @@
 import {finished,nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
-import {selectAudio} from './audio.js';
-import {phoneSettings,preferredSubtitle} from './phone-settings.js';
+import {languageCode,selectAudio} from './audio.js';
+import {phoneSettings,preferredSubtitle,subtitlePreferences} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition} from './phone-storage.js';
@@ -22,6 +22,7 @@ const viewers = $('viewers');
 const subtitles = $('subtitles');
 const season = $('season');
 const settings = phoneSettings();
+const subtitlePrefs=subtitlePreferences();
 if('serviceWorker' in navigator&&window.isSecureContext){
  const background=window.ServiceWorkerRegistration&&'backgroundFetch' in ServiceWorkerRegistration.prototype;
  navigator.serviceWorker.register(background?'/phone-background.js':'/phone-worker.js',
@@ -441,7 +442,7 @@ function appendSubtitle(playback,{id,label,language},src){
  node.oncuechange=player.placeCaptions;
  node.onload=node.onerror=()=>{if(active===playback)syncSubtitles();};
  video.append(node);
- if(playback.subtitle?.id===id)node.track.mode='showing';
+ node.track.mode=playback.subtitle?.id===id?'showing':'disabled';
 }
 
 // Mount just the selected local track. Some mobile browsers auto-enable
@@ -464,6 +465,12 @@ function selectSavedSubtitle(playback,subtitle){
 subtitles.onchange=()=>{
  if(!active?.choices)return;
  const subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
+ const language=subtitle?languageCode(subtitle.language):'off';
+ if(language){
+  if(!active.offline)change(null,{action:'subtitle',id:active.file.id,language});
+  subtitlePrefs.choose(active.viewer,active.file,language,active.offline?null:saveQueue);
+ }
+ if(active.subtitle===subtitle)return;
  if(active.offline){
   selectSavedSubtitle(active,subtitle);
   syncSubtitles();
@@ -497,7 +504,7 @@ async function loadSubtitles(playback){
    subtitles.append(new Option(track.label,track.id));
    if(!playback.offline&&!track.overlay&&!playback.subtitle?.overlay)appendSubtitle(playback,track,base+'/'+track.id+'.vtt');
   }
-  if(playback.offline)selectSavedSubtitle(playback,preferredSubtitle(tracks,settings.language));
+  if(playback.offline)selectSavedSubtitle(playback,preferredSubtitle(tracks,playback.subtitleLanguage));
   $('subtitle-picker').hidden=false;
   syncSubtitles();
  }catch(error){
@@ -534,6 +541,7 @@ async function play(file,{
  $('toast').hidden=true;
  const entry = history.positions?.[file.id];
  const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused,managed};
+ playback.subtitleLanguage=subtitlePrefs.language(playback.viewer,file,history.states,settings.language);
  episodes.clear();
  $('files').hidden=true;
  season.hidden=true;
@@ -568,11 +576,11 @@ async function play(file,{
   }
   return;
  }
- if(subtitle===undefined&&settings.language){
+ if(subtitle===undefined&&playback.subtitleLanguage&&playback.subtitleLanguage!=='off'){
   $('player-status').textContent='Checking for subtitles…';
   try{
-   playback.choices=await api('/subtitles/'+file.id);
-   subtitle=preferredSubtitle(playback.choices.tracks,settings.language);
+   playback.choices??=await api('/subtitles/'+file.id);
+   subtitle=preferredSubtitle(playback.choices.tracks,playback.subtitleLanguage);
   }catch(error){
    if(error.status===401){handleError(error);return;}
   }

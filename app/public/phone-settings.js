@@ -37,10 +37,37 @@ export function setupInstall(win,button,help){
 }
 
 export function preferredSubtitle(tracks,language){
- if(!language)return null;
+ if(!language||language==='off')return null;
  const matches=tracks.filter(t=>t.language===language);
  const full=matches.filter(t=>!/\bforced\b/i.test(t.label));
  return full.find(t=>!t.overlay)||full[0]||matches[0]||null;
+}
+
+// Keep a phone-local choice for downloads. A connected player uses the
+// viewer's library history, including changes made on the TV or desktop.
+export function subtitlePreferences(){
+ const pending=new Map();
+ function key(viewer,groupId){
+  if(!viewer)try{viewer=localStorage.getItem('lunaflix-phone-profile');}catch{}
+  return 'lunaflix-subtitles.'+(viewer||'main')+'.'+groupId;
+ }
+ return {
+  choose(viewer,file,language,saving){
+   const id=key(viewer,file.groupId);
+   try{localStorage.setItem(id,language);}catch{}
+   if(!saving)return;
+   // Next episode can start before the server acknowledges this change.
+   const choice={language};
+   pending.set(id,choice);
+   saving.then(()=>{if(pending.get(id)===choice)pending.delete(id);});
+  },
+  language(viewer,file,states,fallback){
+   const id=key(viewer,file.groupId);
+   let choice=pending.get(id)?.language;
+   if(file.offline)try{choice??=localStorage.getItem(id);}catch{}
+   return choice??states?.[file.groupId]?.subtitleLanguage??fallback;
+  },
+ };
 }
 
 export function phoneSettings(){

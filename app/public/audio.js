@@ -3,7 +3,7 @@
 export function languageCode(value){
  if(typeof value!=='string')return null;
  const code=/^([a-z]{2,3})(?:[-_][a-z0-9]{2,8})*$/i.exec(value.trim())?.[1];
- if(!code||/^(und|mul|zxx|xx|mis)$/i.test(code))return null;
+ if(!code||/^(und|mul|zxx|xx|mis|off)$/i.test(code))return null;
  return Intl.getCanonicalLocales(code)[0].split('-')[0];
 }
 

@@ -10,7 +10,7 @@ import {audioIndex,episodePreviews,overlayIndex,subtitleTracks,videoOptions} fro
 import {selectAudio} from '../app/public/audio.js';
 import {seasonSummary} from '../app/public/phone-episodes.js';
 import {movieRuntime,versionName} from '../app/public/phone-movies.js';
-import {preferredSubtitle} from '../app/public/phone-settings.js';
+import {preferredSubtitle,subtitlePreferences} from '../app/public/phone-settings.js';
 import {playbackTime} from '../app/public/phone-player.js';
 import {ProfilePictures} from '../app/profile-pictures.mjs';
 import {continueFor,nextEpisode} from '../app/public/continue.js';
@@ -184,10 +184,35 @@ test('a preferred language selects full text before PGS, then forced tracks',()=
  const text={language:'en',label:'English'};
  const tracks=[forced,overlay,text];
  assert.equal(preferredSubtitle(tracks,''),null);
+ assert.equal(preferredSubtitle(tracks,'off'),null);
  assert.equal(preferredSubtitle(tracks,'de'),null);
  assert.equal(preferredSubtitle(tracks,'en'),text);
  assert.equal(preferredSubtitle([forced,overlay],'en'),overlay);
  assert.equal(preferredSubtitle([forced],'en'),forced);
+});
+
+test('phone subtitle choices override defaults immediately and downloads keep a local choice per viewer',async t=>{
+ const storage=new Map([['lunaflix-phone-profile','guest']]);
+ const old=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+  getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),
+ }});
+ t.after(()=>{if(old)Object.defineProperty(globalThis,'localStorage',old);else delete globalThis.localStorage;});
+ const prefs=subtitlePreferences(),first={id:'1',groupId:'show'},next={...first,id:'2'};
+ const state={show:{subtitleLanguage:'en'}};
+ assert.equal(prefs.language('guest',first,{},'de'),'de');
+ assert.equal(prefs.language('guest',first,state,'de'),'en');
+ const saving=Promise.resolve();
+ prefs.choose('guest',first,'off',saving);
+ assert.equal(prefs.language('guest',next,state,'de'),'off');
+ assert.equal(prefs.language('main',next,{},'de'),'de');
+ await saving;
+ const local={...next,offline:true};
+ assert.equal(subtitlePreferences().language('',local,{},'de'),'off');
+ prefs.choose('guest',local,'it');
+ assert.equal(subtitlePreferences().language('guest',local,{},'de'),'it');
+ assert.equal(prefs.language('guest',next,state,'de'),'en');
+ assert.equal(prefs.language('main',local,{},'de'),'de');
 });
 
 test('mobile artwork, profile photos and subtitles require login and stay scoped to the library',async t=>{
@@ -359,6 +384,13 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal((await post('/api/history',{action:'audio',id:item.id,language:'deu'},headers)).status,200);
  assert.equal((await post('/api/history',{action:'audio',id:'missing',language:'fr'},headers)).status,400);
  assert.equal((await post('/api/history',{action:'audio',id:item.id,language:'invalid'},headers)).status,400);
+ assert.equal((await post('/api/history',{action:'subtitle',id:episode.id,language:'eng'},headers)).status,200);
+ assert.equal((await post('/api/history',{action:'subtitle',id:item.id,language:'off'},headers)).status,200);
+ assert.equal((await post('/api/history',{action:'subtitle',id:item.id,language:'und'},headers)).status,400);
+ assert.equal((await post('/api/history',{action:'subtitle',id:'missing',language:'off'},headers)).status,400);
+ assert.equal(profiles.get(guest.id).states.show.subtitleLanguage,'en');
+ assert.equal(profiles.get(guest.id).states.film.subtitleLanguage,'off');
+ assert.equal(profiles.get().states.show,undefined);
  assert.equal(profiles.get(guest.id).states.film.audioLanguage,'de');
  assert.equal(profiles.get(guest.id).states.show.audioLanguage,'it');
  const {items}=await (await fetch(base+'/api/catalogue',{headers})).json();
@@ -402,6 +434,7 @@ test('phone access protects the library, supports video seeking and shares viewe
  const {states}=await (await post('/api/history',{key:confirmations[0].key,watched:true},headers)).json();
  assert.equal(states.film.watched,true);
  assert.equal(states.film.audioLanguage,'de');
+ assert.equal(states.film.subtitleLanguage,'off');
  assert.equal(profiles.get().states.film,undefined);
  const watchedEpisode=await post('/api/history',{id:episode.id,position:90,duration:90,ended:true},headers);
  const {positions}=await watchedEpisode.json();

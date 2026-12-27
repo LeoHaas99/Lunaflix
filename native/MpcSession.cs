@@ -47,11 +47,33 @@ internal sealed class MpcSession : IDisposable {
             return names;
         }
         static readonly Lazy<Dictionary<string,string>> Languages=new Lazy<Dictionary<string,string>>(LanguageNames);
-        internal string Language(int index){
-            if(index<0||index>=Names.Length)return null;
-            string name=Names[index].TrimStart(' ','[','('),code;
+        static string LanguageName(string label){
+            string name=label.TrimStart(' ','[','('),code;
             var prefix=Regex.Match(name,@"^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*").Value;
             return Languages.Value.TryGetValue(prefix,out code)||Languages.Value.TryGetValue(prefix.Split(' ')[0],out code)?code:null;
+        }
+        internal string Language(int index){
+            return index>=0&&index<Names.Length?LanguageName(Names[index]):null;
+        }
+        internal string SubtitleLanguage(int index){
+            if(index==-1)return "off";
+            if(index<0||index>=Names.Length)return null;
+            // Sidecars appear as "Movie.en.srt [English]". A word in the
+            // movie title must never be mistaken for the track language.
+            var sidecar=Regex.Match(Names[index],@"\.(?:srt|vtt|ssa|ass|sub|idx|sup|smi)(?:\s+\[([^\]]+)\]|$)",RegexOptions.IgnoreCase);
+            return sidecar.Success?LanguageName(sidecar.Groups[1].Value):Language(index);
+        }
+        internal int? PreferredSubtitle(string preferred){
+            if(string.IsNullOrEmpty(preferred)||preferred=="und")return null;
+            if(preferred=="off")return -1;
+            // If this file lacks the requested language, leave captions off.
+            int best=-1,priority=0;
+            for(int i=0;i<Names.Length;i++){
+                if(SubtitleLanguage(i)!=preferred)continue;
+                int rank=Regex.IsMatch(Names[i],@"\b(forced|erzwungen)\b",RegexOptions.IgnoreCase)?1:2;
+                if(rank>priority||(rank==priority&&i==Selected)){best=i;priority=rank;}
+            }
+            return best;
         }
         internal int PreferredAudio(string original,string preferred=null){
             if(Names.Length<2||Selected<0||Selected>=Names.Length)return -1;
@@ -87,11 +109,12 @@ internal sealed class MpcSession : IDisposable {
     readonly HwndSource receiver;
     uint pid;
     Process process;
-    bool disconnected,positionReceived,audioChosen;
+    bool disconnected,positionReceived,audioChosen,subtitleChosen;
     public IntPtr Target { get; private set; }
     public Action<int> Direction {get;set;}
     public Action YieldRequested {get;set;}
     public Action<string> AudioChanged {get;set;}
+    public Action<string> SubtitleChanged {get;set;}
     string playMode;
     long resumeAt;
     internal bool Yielding {get{return resumeAt!=0;}}
@@ -163,7 +186,7 @@ internal sealed class MpcSession : IDisposable {
                 if(value!="2"){
                     playMode=null;CancelYield();
                     Loaded=false; Duration=0; Seconds=0;
-                    Sound=new Tracks(); Captions=new Tracks();audioChosen=false;
+                    Sound=new Tracks(); Captions=new Tracks();audioChosen=subtitleChosen=false;
                 }
                 break;
             case PlayMode:
@@ -189,7 +212,12 @@ internal sealed class MpcSession : IDisposable {
                     if(language!=null)AudioChanged(language);
                 }
                 break;
-            case Subtitles: Captions=Tracks.Parse(value);break;
+            case Subtitles:
+                var previous=Captions;
+                Captions=Tracks.Parse(value);
+                if(subtitleChosen&&previous.Selected!=Captions.Selected&&Captions.Names.Length>0&&
+                   previous.Names.Length==Captions.Names.Length)ReportSubtitle();
+                break;
             case Position:
             case Seeked:
                 double position;
@@ -258,11 +286,40 @@ internal sealed class MpcSession : IDisposable {
         audioChosen=true;
         return index;
     }
-    public void CheckAudio(){if(Loaded&&audioChosen&&Sound.Names.Length>1)Send(GetAudio);}
+    internal void InitialSubtitle(string preferred){
+        if(!Loaded||subtitleChosen||Captions.Names.Length==0)return;
+        int? index=Captions.PreferredSubtitle(preferred);
+        if(index.HasValue&&index.Value!=Captions.Selected){
+            Send(SetSubtitle,index.Value.ToString(CultureInfo.InvariantCulture));
+            Send(GetSubtitles);
+        }
+        // Ignore automatic selection, including a missing-language fallback.
+        subtitleChosen=true;
+    }
+    void ReportSubtitle(){
+        var language=Captions.SubtitleLanguage(Captions.Selected);
+        if(language!=null&&SubtitleChanged!=null)SubtitleChanged(language);
+    }
+    public void CheckTracks(){
+        if(!Loaded)return;
+        if(audioChosen&&Sound.Names.Length>1)Send(GetAudio);
+        // A single subtitle track can still be toggled on or off.
+        if(Captions.Names.Length>0)Send(GetSubtitles);
+    }
     public void SelectTrack(bool audio,int index) {
-        if(audio)audioChosen=true;
-        Send(audio?SetAudio:SetSubtitle,index.ToString(CultureInfo.InvariantCulture));
-        if(audio&&AudioChanged!=null)CheckAudio();
+        if(audio){
+            audioChosen=true;
+            Send(SetAudio,index.ToString(CultureInfo.InvariantCulture));
+            if(AudioChanged!=null)Send(GetAudio);
+            return;
+        }
+        // An explicit choice counts even when the player already had it
+        // selected. Suppress duplicate notifications during the round trip.
+        subtitleChosen=false;
+        Send(SetSubtitle,index.ToString(CultureInfo.InvariantCulture));
+        Send(GetSubtitles);
+        subtitleChosen=true;
+        if(Captions.Selected==index)ReportSubtitle();
     }
 
     // A fast pointer can reach the very bottom before the overlay appears.

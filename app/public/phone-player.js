@@ -183,7 +183,7 @@ export function phonePlayer(play){
    choice.textContent=option.text;
    choice.onclick=()=>{
     closeSheet();
-    if(!option.selected){
+    if(!option.selected||select===$('subtitles')){
      select.value=option.value;
      select.dispatchEvent(new Event('change'));
     }

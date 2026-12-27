@@ -50,9 +50,9 @@ internal sealed class Player : IDisposable {
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly string title,style,originalLanguage;
-    string preferredLanguage;
-    NamedPipeClientStream audioPipe;
-    long nextAudioCheck;
+    string preferredLanguage,preferredSubtitle;
+    NamedPipeClientStream trackPipe;
+    long nextTrackCheck;
     readonly bool moonlight;
     readonly StreamWriter progress;
     long lastDirection,directionStarted,selectionUntil,focusLostAt;
@@ -73,17 +73,18 @@ internal sealed class Player : IDisposable {
     long lastActivity,nextPoll,hideAt,retryAt,firstMiss;
     int failures;
 
-    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string audio) {
+    Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string tracks) {
         moonlight=remoteTV;
         if(dual)progress=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         title=label;style=overlayStyle;
         previews=previewSource;
         session=new MpcSession(channel);
-        var languages=audio.Split('-');
+        var languages=tracks.Split('-');
         originalLanguage=languages[0];
-        if(languages.Length==3){
+        if(languages.Length==4){
             preferredLanguage=languages[1];
-            ConnectAudio(languages[2]);
+            preferredSubtitle=languages[2];
+            ConnectTracks(languages[3]);
         }
         if(moonlight){
             session.Direction=StreamDirection;
@@ -96,20 +97,29 @@ internal sealed class Player : IDisposable {
         timer.Tick+=Tick;
         timer.Start();
     }
-    void ConnectAudio(string channel){
+    void ConnectTracks(string channel){
         Guid id;
         if(!Guid.TryParseExact(channel,"N",out id))return;
         try{
-            audioPipe=new NamedPipeClientStream(".","Lunaflix.Audio."+channel,PipeDirection.Out);
-            audioPipe.Connect(200);
+            trackPipe=new NamedPipeClientStream(".","Lunaflix.Tracks."+channel,PipeDirection.Out);
+            trackPipe.Connect(200);
             session.AudioChanged=delegate(string language){
                 preferredLanguage=language;
-                try{
-                    var bytes=Encoding.ASCII.GetBytes(language+"\n");
-                    audioPipe.Write(bytes,0,bytes.Length);
-                }catch(IOException){session.AudioChanged=null;}catch(InvalidOperationException){session.AudioChanged=null;}
+                SaveTrack("audio",language);
+            };
+            session.SubtitleChanged=delegate(string language){
+                preferredSubtitle=language;
+                SaveTrack("subtitle",language);
             };
         }catch(IOException){}catch(TimeoutException){}catch(UnauthorizedAccessException){}
+    }
+    void SaveTrack(string kind,string language){
+        try{
+            var bytes=Encoding.ASCII.GetBytes(kind+":"+language+"\n");
+            trackPipe.Write(bytes,0,bytes.Length);
+            return;
+        }catch(IOException){}catch(InvalidOperationException){}
+        session.AudioChanged=session.SubtitleChanged=null;
     }
     // Only the paired dual host sends Moonlight directions to this receiver.
     // No global hooks or gamepad polling are installed for a streamed movie.
@@ -317,10 +327,11 @@ internal sealed class Player : IDisposable {
         if(session.Target==IntPtr.Zero && now<15000)return;
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
         session.InitialAudio(originalLanguage,preferredLanguage);
+        session.InitialSubtitle(preferredSubtitle);
         // MPC-BE does not push changes made with its own menu or shortcuts.
-        if(session.AudioChanged!=null&&now>=nextAudioCheck){
-            nextAudioCheck=now+1500;
-            session.CheckAudio();
+        if(session.AudioChanged!=null&&now>=nextTrackCheck){
+            nextTrackCheck=now+1500;
+            session.CheckTracks();
         }
         if(moonlight&&session.ResumeDue(now)){session.Post(MpcSession.Play);return;}
         // Tell the dual host about a pause promptly even if the overlay is
@@ -425,7 +436,7 @@ internal sealed class Player : IDisposable {
     }
     public void Dispose() {
         timer.Stop();
-        if(audioPipe!=null)audioPipe.Dispose();
+        if(trackPipe!=null)trackPipe.Dispose();
         if(refresh!=null)refresh.Dispose();
         if(blackRequest!=null)blackRequest.Dispose();
         if(black!=null)black.Dispose();
@@ -441,16 +452,16 @@ internal sealed class Player : IDisposable {
         bool remoteTV=args[1]=="--dual-remote",dual=remoteTV||args[1]=="--dual-local";
         bool lgStream=remoteTV||args[1]=="--lg-stream";
         int first=lgStream||dual?2:1;
-        string audio="und";
-        if(first<args.Length&&args[first].StartsWith("--audio=",StringComparison.Ordinal))
-            audio=args[first++].Substring("--audio=".Length);
+        string tracks="und";
+        if(first<args.Length&&args[first].StartsWith("--tracks=",StringComparison.Ordinal))
+            tracks=args[first++].Substring("--tracks=".Length);
         int count=args.Length-first;
         if(count!=1 && count!=2 && count!=4 && !(count==0&&!dual))return 2;
         try {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
             var previews=count==4?new PlayerPreview(args[first+2],args[first+3]):null;
             var label=count>0?Encoding.UTF8.GetString(Convert.FromBase64String(args[first])):null;
-            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV,audio)){
+            using(var player=new Player(args[0],label,count>=2?args[first+1]:null,previews,lgStream,dual,remoteTV,tracks)){
                 Dispatcher.Run();
             }
             return 0;

@@ -488,10 +488,10 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     }else if(req.method==='POST'){
      const library=items();
      const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled,language}=await readJSON(req);
-     if(action==='audio'){
+     if(action==='audio'||action==='subtitle'){
       const item=library.find(f=>f.id===id);
-      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language))return json(res,400,{error:'Choose a language for a movie or episode.'});
-      profiles.setAudioLanguage(profile,item,language);
+      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language)||!profiles.setTrackLanguage(profile,item,action,language))
+       return json(res,400,{error:'Choose a valid track for a movie or episode.'});
      }else if(action==='watched'){
       if(typeof id!=='string'||typeof watched!=='boolean'||!library.some(f=>f.id===id||f.groupId===id))return json(res,400,{error:'Choose a title and watched status.'});
       profiles.setWatched(profile,id,watched,library);

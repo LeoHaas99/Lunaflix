@@ -71,16 +71,19 @@ export class Profiles {
   p.autoMarkEpisodes=enabled;
   try{this.save();}catch(error){p.autoMarkEpisodes=previous;throw error;}
  }
- setAudioLanguage(p,item,value){
-  const language=languageCode(value);
-  if(!language||!item.groupId||!this.data.people.includes(p))return;
+ setTrackLanguage(p,item,kind,value){
+  if(kind!=='audio'&&kind!=='subtitle')return false;
+  const language=kind==='subtitle'&&value==='off'?'off':languageCode(value);
+  if(!language||!item.groupId||!this.data.people.includes(p))return false;
+  const field=kind+'Language';
   const previous=p.states[item.groupId];
-  if(previous?.audioLanguage===language)return;
-  p.states[item.groupId]={...previous,audioLanguage:language};
+  if(previous?.[field]===language)return true;
+  p.states[item.groupId]={...previous,[field]:language};
   try{this.save();}catch(error){
    if(previous)p.states[item.groupId]=previous;else delete p.states[item.groupId];
    throw error;
   }
+  return true;
  }
  #applyWatched(p,id,watched,items){
   if(typeof watched!=='boolean')throw Error('Choose watched or unwatched.');

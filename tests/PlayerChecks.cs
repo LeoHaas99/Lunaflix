@@ -396,6 +396,43 @@ internal static class PlayerChecks {
             Check(session.InitialAudio("en")==-1,"early user selection wins");
         }
     }
+    static void CheckSubtitles(){
+        const ulong now=0x50000003,subtitles=0x50000004,loading=0x50000001;
+        const string list="Italian [Default]|English, Forced [Forced]|English";
+        var tracks=MpcSession.Tracks.Parse(list+"|1");
+        Check(tracks.PreferredSubtitle("und")==null,"keep the existing default until a choice is saved");
+        Check(tracks.PreferredSubtitle("off")==-1,"explicit Off wins over a forced default");
+        Check(tracks.PreferredSubtitle("en")==2,"full English before forced English");
+        Check(tracks.PreferredSubtitle("de")==-1,"missing preference disables subtitles for this file");
+        Check(MpcSession.Tracks.Parse("English|German|-1").PreferredSubtitle("en")==0,"new order while off");
+        Check(MpcSession.Tracks.Parse("German|English [Forced]").PreferredSubtitle("en")==1,"forced only, no selected index");
+        Check(MpcSession.Tracks.Parse("English film.de.srt [German]|Movie.en.srt [English]|0").PreferredSubtitle("en")==1,"sidecar label");
+        Check(MpcSession.Tracks.Parse("Subtitle 1|0").SubtitleLanguage(0)==null,"unlabelled is distinct from Off");
+        using(var session=new MpcSession("Lunaflix.Tracks."+Guid.NewGuid())){
+            int changes=0;string saved=null;
+            session.SubtitleChanged=code=>{saved=code;changes++;};
+            session.Apply(now,"|||episode1.mkv|3689");
+            session.InitialSubtitle("en");
+            session.Apply(subtitles,list+"|2");
+            session.InitialSubtitle("en");
+            session.Apply(subtitles,list+"|2");
+            Check(changes==0,"first list and refresh preserve the preference");
+            session.Apply(subtitles,list);
+            Check(changes==1&&saved=="off","MPC-BE shortcut to disable subtitles");
+            session.Apply(subtitles,list+"|2");
+            Check(changes==2&&saved=="en","MPC-BE shortcut to enable English");
+            session.Apply(loading,"1");session.Apply(now,"|||episode2.mkv|3600");
+            session.Apply(subtitles,"Italian|-1");
+            session.InitialSubtitle("en");
+            Check(changes==2&&saved=="en","missing English leaves the preference intact");
+            session.SelectTrack(false,-1);
+            Check(changes==3&&saved=="off","explicit Off even when already off");
+            session.Apply(subtitles,"Italian|0");
+            Check(changes==4&&saved=="it","single track can be enabled");
+            session.Apply(subtitles,"-2");
+            Check(changes==4,"empty list on close is not a choice");
+        }
+    }
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="--test-player")return TestPlayer();
@@ -409,6 +446,7 @@ internal static class PlayerChecks {
             Check(!clicks.Down(true,10030,250,110) && !clicks.Up(),"do not count clicks from other windows");
             CheckRepeat();
             CheckAudio();
+            CheckSubtitles();
             CheckRtxPause();
             CheckMoonlight();
             CheckDualControls();

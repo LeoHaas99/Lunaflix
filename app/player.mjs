@@ -7,11 +7,13 @@ import {languageCode} from './public/audio.js';
 import {playbackColors} from './public/theme.js';
 const helper=fileURLToPath(new URL('./Show-Player.ps1',import.meta.url));
 // The hidden receiver can outlive the PowerShell launcher. Bind a single
-// local pipe to this viewer and title. Only a language travels back.
-export function playbackAudio(profiles,viewer,item){
+// local pipe to this viewer and title. Replies carry only a track kind and choice.
+export function playbackTracks(profiles,viewer,item){
  const original=languageCode(item.originalLanguage)||'und';
  if(!item.groupId||process.platform!=='win32')return original;
- const preferred=languageCode(viewer.states[item.groupId]?.audioLanguage)||'und';
+ const state=viewer.states[item.groupId];
+ const audio=languageCode(state?.audioLanguage)||'und';
+ const subtitle=state?.subtitleLanguage==='off'?'off':languageCode(state?.subtitleLanguage)||'und';
  const channel=randomBytes(16).toString('hex');
  const listener=createServer(socket=>{
   clearTimeout(timeout);
@@ -22,18 +24,19 @@ export function playbackAudio(profiles,viewer,item){
   socket.on('data',chunk=>{
    const parts=(buffer+chunk).split('\n');
    buffer=parts.pop();
-   if(buffer.length>3)return socket.destroy();
-   for(const code of parts){
-    if(!/^[a-z]{2,3}$/.test(code))return socket.destroy();
-    try{profiles.setAudioLanguage(viewer,item,code);}catch{socket.destroy();return;}
+   if(buffer.length>12)return socket.destroy(); // "subtitle:off"
+   for(const line of parts){
+    const match=/^(audio|subtitle):([a-z]{2,3})$/.exec(line);
+    if(!match)return socket.destroy();
+    try{profiles.setTrackLanguage(viewer,item,match[1],match[2]);}catch{socket.destroy();return;}
    }
   });
  });
  // An unavailable helper must never block playback or leave a listener behind.
  const timeout=setTimeout(()=>listener.close(),30000).unref();
  listener.on('error',()=>clearTimeout(timeout));
- listener.listen('\\\\.\\pipe\\Lunaflix.Audio.'+channel).unref();
- return [original,preferred,channel].join('-');
+ listener.listen('\\\\.\\pipe\\Lunaflix.Tracks.'+channel).unref();
+ return [original,audio,subtitle,channel].join('-');
 }
 export function playbackTitle(item) {
  const title=item.title||path.win32.parse(item.path).name;
@@ -47,10 +50,10 @@ export function overlayArguments({title,appearance,tvText}){
  return {label:Buffer.from(title.slice(0,512)).toString('base64'),
   style:[bg.slice(1),panel.slice(1),accent.slice(1),size].join('-')};
 }
-export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null,audio=null) {
+export function playerCommand(player,media,fullscreen,startSeconds=null,launcher=null,overlay=null,tracks=null) {
  const args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',helper,'-Player',player,'-Media',media];
  if(['desktop','tv'].includes(launcher))args.push('-OriginRole',launcher);
- if(audio)args.push('-Audio',audio);
+ if(tracks)args.push('-Tracks',tracks);
  if(fullscreen)args.push('-Fullscreen');
  if(Number.isFinite(startSeconds)&&startSeconds>=0)args.push('-StartMilliseconds',String(Math.round(startSeconds*1000)));
  // Keep punctuation and Unicode literal across both Windows command lines.
