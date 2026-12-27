@@ -716,7 +716,6 @@ html[data-look=cinema] {
   &[data-remote=on] #filterDialog .watch-switch button:focus {color:var(--panel)}
   main:not([data-section=home]) #catalogueScroll {
     padding:3px var(--gut) 1.25em var(--left);margin-inline:calc(-1 * var(--left)) calc(-1 * var(--gut));
-    scrollbar-gutter:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
   }
   #grid:not(.continue-track),.favorite-grid,#insights .discovery-grid {
     display:grid;grid-template-columns:repeat(max(2, var(--shelf-page) - 1),minmax(0,1fr));
@@ -895,7 +894,7 @@ html[data-look=cinema] {
   #filterDialog h2 {font:680 1.98em/1.14 "Segoe UI",sans-serif;margin:0;letter-spacing:-.04em}
   #filterDialog .filter-body {
     min-height:0;flex:auto;padding:0 var(--pad) 1em;overflow:auto;overscroll-behavior:contain;
-    scrollbar-width:thin;scrollbar-color:var(--line) transparent;scroll-padding-block:1.2em;
+    scroll-padding-block:1.2em;
   }
   #filterStatus {margin:.5em 0 1.65em;border-bottom:1px solid var(--line)}
   #filterStatus .watch-switch {width:max-content}
@@ -982,7 +981,7 @@ html[data-look=cinema][data-screen=tv] {
       appearance:base-select;margin-block:.35em;max-height:48dvh;width:anchor-size(width);min-width:fit-content;
       background:var(--panel);color:var(--panel-text);font:400 var(--ui)/1.3 "Segoe UI",sans-serif;
       border:1px solid var(--line);border-radius:var(--action-corner);
-      padding:.36em;box-shadow:0 .9em 2.6em #0006;scrollbar-width:thin;
+      padding:.36em;box-shadow:0 .9em 2.6em #0006;
     }
     option {
       display:flex;justify-content:space-between;align-items:center;gap:1.1em;

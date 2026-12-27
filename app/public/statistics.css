@@ -9,7 +9,7 @@
  display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;
  align-content:start;align-items:center;column-gap:1.7em;
  margin-right:calc(-1 * var(--recap-edge));padding:.85em var(--recap-edge) 3em .35em;
- scrollbar-width:thin;scrollbar-color:var(--line) transparent;overflow-x:hidden;
+ overflow-x:hidden;
  #insightBody,#insightBody>div{display:contents}
  .insight-head{position:relative;z-index:1;gap:.62em;margin:0}
  #insightBack{width:2.1em;height:2.3em;background:none;border-radius:var(--action-corner,4px);padding:0;outline-offset:0}
@@ -81,7 +81,7 @@
  .recap-meter span span,.recap-item span:last-child{color:var(--recap-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
  .recap-meter i{display:block;height:max(3px,.24em);border-radius:.5em;background:var(--recap-muted)}
  .recap-meter i i{background:var(--recap-accent)}
- .recap-list,.recap-day:not(:empty){max-height:22em;overflow-y:auto;scrollbar-width:thin;padding:.35em .6em .55em;background:color-mix(in srgb,var(--text) 4%,transparent)}
+ .recap-list,.recap-day:not(:empty){max-height:22em;overflow-y:auto;padding:.35em .6em .55em;background:color-mix(in srgb,var(--text) 4%,transparent)}
  .recap-item{display:flex;align-items:center;gap:.9em;padding:.45em;width:100%;text-align:left}
  .recap-item .recap-thumb{width:4.5em}
  .recap-item span:last-child{margin-left:auto}
@@ -123,7 +123,7 @@
  .recap-category [aria-expanded=true] .icon{transform:rotate(180deg)}
  .recap-category [aria-expanded=true]{outline:2px solid var(--recap-accent);outline-offset:2px}
  .recap-selection:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24em),1fr));
-  align-content:start;gap:0 1em;max-height:min(21em,47vh);overflow:auto;scrollbar-width:thin;
+  align-content:start;gap:0 1em;max-height:min(21em,47vh);overflow:auto;
   background:color-mix(in srgb,var(--text) 3%,transparent);margin-top:1em;padding:.4em}
  .recap-selection .recap-item:focus-visible,.recap-list .recap-item:focus-visible{outline-offset:-3px}
  .recap-library,.recap-footer{color:var(--recap-ink);margin:1.2em 0}

@@ -13,7 +13,7 @@ const validPair=(p,key)=>p&&['','unwatched','watched'].includes(p.status)&&
 export const watchlistFilters=['all','available','missing','upcoming'];
 export const defaultFilmography=Object.freeze({
  tab:'highlights',media:'',status:'',highlightsSort:'prominence',allSort:'newest',
- owned:false,released:false,roles:false
+ owned:false,released:false,features:false,roles:false
 });
 export const actorSortView=media=>media==='movie'||media==='features'?'titles':'collections';
 export function validActorSort(sort,media){
@@ -22,11 +22,20 @@ export function validActorSort(sort,media){
 function validFilmography(p){
  return ['highlights','all'].includes(p?.tab)&&['','movie','features','tv'].includes(p.media)&&
   ['','watched','unwatched'].includes(p.status)&&validActorSort(p.highlightsSort,p.media)&&validActorSort(p.allSort,p.media)&&
-  [p.owned,p.released,p.roles].every(v=>typeof v==='boolean');
+  [p.owned,p.released,p.roles].every(v=>typeof v==='boolean')&&
+  (p.features===undefined||typeof p.features==='boolean');
 }
 function filmographyDefaults(p){
  if(!validFilmography(p))return {...defaultFilmography};
- return Object.fromEntries(Object.keys(defaultFilmography).map(k=>[k,p[k]]));
+ // Earlier profiles stored the feature filter as a title type. Restore TV
+ // alongside the movies, keeping any sort that works for mixed credits.
+ if(p.media==='features'){
+  p={...p,media:'',features:true};
+  for(const key of ['highlightsSort','allSort']){
+   if(!validActorSort(p[key],p.media))p[key]=defaultFilmography[key];
+  }
+ }
+ return Object.fromEntries(Object.keys(defaultFilmography).map(k=>[k,p[k]??defaultFilmography[k]]));
 }
 const pair=({status,sort})=>({status,sort});
 const tvScopes=['scripted','noTalk','all'];

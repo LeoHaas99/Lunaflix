@@ -3,6 +3,8 @@
 .provider-row small{display:block;opacity:.76;font-size:.83em}
 .provider-row progress{display:block;width:100%;height:.38em;accent-color:var(--accent);margin-top:.37em}
 #providerRows{margin:1.2em 0}
+/* Cover the reserved scrollbar space during the handoff between episodes. */
+html:has(#playbackCover,#nextPrompt.continuing[open]){overflow:hidden;background:#000}
 #playbackCover{
  position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;
  margin:0;border:0;padding:0;background:#000;cursor:none;z-index:2147483647;
@@ -57,7 +59,7 @@ html[data-screen=tv][data-look=cinema] .rail #libraryNav button{min-height:max(3
  #insightKicker{order:1;font:400 1em/1.2 "Segoe UI",sans-serif;color:var(--muted);letter-spacing:normal;text-transform:none;white-space:nowrap}
  #insightBack{background:none;border-radius:var(--action-corner,4px);width:2em;height:2.35em;padding:0;outline-offset:-1px}
  #insightBody,#insightBody>div{display:contents}
- .shelf-results{grid-column:1/-1;grid-row:2;align-self:stretch;overflow-y:auto;min-height:0;padding:4px 5px 1.25em;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+ .shelf-results{grid-column:1/-1;grid-row:2;align-self:stretch;overflow-y:auto;min-height:0;padding:4px 5px 1.25em}
  .shelf-switch{display:flex;align-items:center;justify-content:end;gap:1.4em;margin-right:.35em}
  .shelf-switch::after,.shelf-switch::before{display:none}
  .shelf-switch button{position:relative;outline-offset:0;background:none;box-shadow:none;white-space:nowrap;min-height:2.35em;padding:0}
@@ -75,7 +77,7 @@ html[data-screen=tv][data-look=cinema] .rail #libraryNav button{min-height:max(3
  .header-button{min-height:2.35em;padding:.38em 1.08em;font-weight:550;border:0;border-radius:var(--action-corner,6px);background:color-mix(in srgb,var(--text) 10%,transparent)}
  .header-button[aria-expanded=true],.header-button:has(b:not([hidden])){box-shadow:inset 0 -2px var(--focus-color,var(--accent))}
  .header-button b,#actorFilters button{color:var(--focus-color,var(--accent))}
- #actorFilters{grid-column:1/-1;grid-row:2;justify-content:flex-end;flex-wrap:wrap;gap:.65em 1em;padding:.15em 0 .85em}
+ #actorFilters{grid-column:1/-1;grid-row:2;justify-content:flex-end;flex-wrap:wrap;gap:.65em .9em;padding:.15em 0 .85em}
  #actorFilters label{display:inline-flex;gap:.42em;align-items:center;white-space:nowrap}
  #actorFilters input{width:1.05em;height:1.05em;accent-color:var(--accent);margin:0}
  #actorFilters button{min-height:2.35em;font-weight:600;border-radius:var(--action-corner,6px)}

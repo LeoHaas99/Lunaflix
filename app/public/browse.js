@@ -57,6 +57,7 @@ export function connectBrowse(redraw,post,resetPosition){
  for(const select of Object.values(actorOrders))select.innerHTML='<option value="prominence">Top roles</option>'+fields.sort.innerHTML;
  function actorSortOptions(){
   const media=fields.actorMedia.value;
+  $('#defaultActorFeatures').hidden=media==='tv';
   for(const [key,select] of Object.entries(actorOrders)){
    titleSortOptions(select,actorSortView(media));
    if(!validActorSort(select.value,media))select.value=defaultFilmography[key];
@@ -85,7 +86,7 @@ export function connectBrowse(redraw,post,resetPosition){
   titles:'Choose how the movie title grid opens.',
   directors:'Choose how to sort directors and the movies on each shelf. Movie counts include all titles in your library.',
   series:'Each show has one cover. Open it to see your episodes and any aired seasons missing from your library.',
-  actor:'Filters apply to both tabs. Feature films exclude shorts, TV movies and short-film collections.',
+  actor:'“Feature films only” hides shorts, TV movies and short-film collections. TV shows are unaffected.',
   watchlist:'Choose which titles to show when you open your watchlist.',
   collections:'Choose how to sort collections and the titles inside them. Each movie or TV show in your library counts as one title.'
  };
@@ -118,7 +119,8 @@ export function connectBrowse(redraw,post,resetPosition){
    const p=draft.filmography;
    fields.actorTab.value=p.tab;fields.actorMedia.value=p.media;fields.actorStatus.value=p.status;
    fields.actorHighlightsSort.value=p.highlightsSort;fields.actorAllSort.value=p.allSort;
-   fields.actorOwned.checked=p.owned;fields.actorReleased.checked=p.released;fields.actorRoles.checked=p.roles;
+   fields.actorOwned.checked=p.owned;fields.actorReleased.checked=p.released;
+   fields.actorFeatures.checked=p.features;fields.actorRoles.checked=p.roles;
    actorSortOptions();
   }else if(key==='watchlist'){
    fields.watchlistFilter.value=draft.watchlistFilter;
@@ -154,7 +156,8 @@ export function connectBrowse(redraw,post,resetPosition){
   else if(editing==='actor')draft.filmography={
    tab:fields.actorTab.value,media:fields.actorMedia.value,status:fields.actorStatus.value,
    highlightsSort:fields.actorHighlightsSort.value,allSort:fields.actorAllSort.value,
-   owned:fields.actorOwned.checked,released:fields.actorReleased.checked,roles:fields.actorRoles.checked
+   owned:fields.actorOwned.checked,released:fields.actorReleased.checked,
+   features:fields.actorFeatures.checked,roles:fields.actorRoles.checked
   };
   else if(editing==='watchlist')draft.watchlistFilter=fields.watchlistFilter.value;
   else draft.views[editing]={status:fields.status.value,sort:fields.sort.value};

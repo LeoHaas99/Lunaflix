@@ -43,21 +43,34 @@ test('actor filters match catalogue watched status, local availability and relea
  assert.deepEqual(view({sort:'newest'}).slice(1,3).map(t=>t.id),['tmdb-missing:tv:1','film']);
 });
 
-test('Feature films only filters owned and missing movies independently of self and archive appearances',()=>{
- const films=credits.map(t=>({...t,feature:[1,2,3].includes(t.tmdbId)}));
+test('Feature films only filters movies while retaining both owned and missing TV credits',()=>{
+ const films=credits.map(t=>({...t,feature:t.media!=='tv'&&[1,2,3].includes(t.tmdbId)}));
  films[3].appearance=true;
- const features={media:'features',sort:'title'};
- assert.deepEqual(titles(features,films),['Adventure','Unannounced','Western']);
- assert.deepEqual(titles({...features,owned:true},films),['Western']);
- assert.deepEqual(titles({...features,roles:true},films),['Unannounced','Western']);
+ const features={features:true,sort:'title'};
+ assert.deepEqual(titles(features,films),['Adventure','Guest','Sitcom','Unannounced','Western']);
+ assert.deepEqual(titles({...features,media:'movie'},films),['Adventure','Unannounced','Western']);
+ assert.deepEqual(titles({...features,media:'tv'},films),['Guest','Sitcom']);
+ assert.deepEqual(titles({...features,owned:true},films),['Sitcom','Western']);
+ assert.deepEqual(titles({...features,roles:true},films),['Sitcom','Unannounced','Western']);
  assert.deepEqual(titles({...features,featured:true},films),['Western']);
  assert.equal(selection({media:'movie'}).checks.length,0);
  assert.deepEqual(selection({...features,owned:true,status:'watched'}).checks.map(t=>t.title),['Western']);
 });
 
+test('shows stay visible while movie checks are pending or unavailable and never trigger checks',()=>{
+ const options={features:true,sort:'title'};
+ assert.deepEqual(titles(options),['Guest','Sitcom']);
+ assert.deepEqual(selection(options).checks.map(t=>t.title),['Tomorrow','Western','Adventure','Early']);
+ assert.deepEqual(selection({...options,media:'tv'}).checks,[]);
+ const failed=credits.map(t=>({...t,feature:null}));
+ assert.deepEqual(titles({...options,featured:true},failed),['Sitcom']);
+ assert.equal(selection({...options,media:'tv'},failed).unverified,false);
+ assert.equal(selection(options,failed).unverified,true);
+});
+
 test('Highlights only checks contenders, backfills shorts and reuses verified features on All',()=>{
  const films=Array.from({length:30},(_,i)=>({tmdbId:i+1,title:'Movie '+i,releaseDate:today,prominence:i}));
- const options={media:'features',featured:true,sort:'oldest'};
+ const options={features:true,featured:true,sort:'oldest'};
  const checked=[];
  for(;;){
   const {checks}=selection(options,films);

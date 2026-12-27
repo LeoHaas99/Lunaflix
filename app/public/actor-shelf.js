@@ -3,12 +3,13 @@ import {sortCatalogue} from './release-dates.js';
 import {defaultFilmography,actorSortView,validActorSort} from './browse-defaults.js';
 
 const prominent=(a,b)=>(b.prominence||0)-(a.prominence||0);
+const isMovie=entry=>entry.media!=='tv';
 
 // Prefer released films. A TV filter or a performer with only TV credits
 // uses the same ranking for shows.
 export function highlights(titles,today=localAirDate()){
  const released=titles.filter(t=>t.releaseDate&&t.releaseDate<=today);
- const films=released.filter(t=>t.media!=='tv');
+ const films=released.filter(isMovie);
  const ranked=films.length?films:released.length?released:titles;
  return [...ranked].sort(prominent).slice(0,14);
 }
@@ -19,11 +20,11 @@ function topRoles(list,today){
 }
 
 export function actorSelection(credits,options,titleFor,watched,today=localAirDate()){
- const {featured,media,status,owned,released,roles,sort,ranks}=options;
- const features=media==='features';
+ const {featured,media,features:featuresOnly,status,owned,released,roles,sort,ranks}=options;
  const matches=new Map(),dates={};
  for(const entry of credits){
-  if(features?entry.media==='tv'||entry.feature===false:media&&(entry.media||'movie')!==media)continue;
+  if(media&&(entry.media||'movie')!==media)continue;
+  if(featuresOnly&&isMovie(entry)&&entry.feature===false)continue;
   if(roles&&entry.appearance)continue;
   const title=titleFor(entry);
   if(title.missing){
@@ -35,13 +36,13 @@ export function actorSelection(credits,options,titleFor,watched,today=localAirDa
   dates[title.id]=entry;
  }
  let list=[...matches.keys()],checks=[],unverified=false;
- if(features){
+ if(featuresOnly){
   // Only check credits that could still make this tab. As shorts drop out
   // of Highlights, the next highest ranked roles take their places.
-  unverified=list.some(t=>t.feature===null);
-  const candidates=list.filter(t=>t.feature!==null);
-  checks=(featured?topRoles(candidates,today):candidates).filter(t=>t.feature===undefined).slice(0,4);
-  list=list.filter(t=>t.feature===true);
+  unverified=list.some(t=>isMovie(t)&&t.feature===null);
+  const candidates=list.filter(t=>!isMovie(t)||t.feature!==null);
+  checks=(featured?topRoles(candidates,today):candidates).filter(t=>isMovie(t)&&t.feature===undefined).slice(0,4);
+  list=candidates.filter(t=>!isMovie(t)||t.feature===true);
  }
  // Choose the highlights before ordering them. Oldest first should reorder
  // the same fourteen roles, not turn them into the actor's earliest credits.
@@ -70,13 +71,15 @@ export function actorControls(tabs,draw){
   </select></label>
   <label><input type="checkbox" name="owned"> In library only</label>
   <label><input type="checkbox" name="released"> Hide unreleased</label>
+  <label title="Exclude shorts, TV movies and short-film collections. TV shows are unaffected."><input type="checkbox" name="features"> Feature films only</label>
   <label><input type="checkbox" name="roles"> Hide self &amp; archive footage</label>
-  <button type="button">Reset filters</button>`;
+  <button type="button" aria-label="Reset filters">Reset</button>`;
  filters.querySelector('[name=media]').innerHTML=document.querySelector('#browseDefaultsForm [name=actorMedia]').innerHTML;
  tabs.replaceWith(bar,filters);
  bar.prepend(tabs);
  const toggle=bar.querySelector('button.header-button'),count=toggle.querySelector('b');
  const order=bar.querySelector('select'),fields=filters.querySelectorAll('select,input');
+ const featureField=filters.querySelector('[name=features]').parentElement;
  const keys=['highlightsSort','allSort'];
  let saved,orders,current;
  function apply(defaults){
@@ -110,6 +113,8 @@ export function actorControls(tabs,draw){
  function read(index){
   current=orders[index];
   const values=Object.fromEntries([...fields].map(f=>[f.name,f.type==='checkbox'?f.checked:f.value]));
+  featureField.hidden=values.media==='tv';
+  if(featureField.hidden)values.features=false;
   for(const option of movieOnly)option.disabled=option.hidden=actorSortView(values.media)!=='titles';
   if(!validActorSort(current.sort,values.media))current.sort=defaultFilmography[keys[index]];
   if(current.sort==='random'){
