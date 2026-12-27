@@ -60,8 +60,10 @@ internal sealed class DualPlayer : IDisposable {
     long nextSave,nextRedraw;
     long focusUntil;
     bool attached,closeRequested,paused;
+    volatile bool reachedEnd;
     internal int Id{get{return movie==null?0:movie.Id;}}
     internal bool Ready{get{return attached&&!closeRequested;}}
+    internal int HoldingOverlay{get;private set;}
     internal DualPlayer(string room,string ticket,Rectangle screen,Action<object> output,bool preferLocalRtx){
         Room=room;Ticket=ticket;send=output;remote=room=="remote";this.screen=screen;
         PreferLocalRtx=room=="local"&&preferLocalRtx;
@@ -108,10 +110,10 @@ internal sealed class DualPlayer : IDisposable {
             if(GetForegroundWindow()==window)focusUntil=0;
         }
     }
-    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg,string tracks,bool fade){
+    internal void Open(string player,string file,string device,string display,int start,string label,string style,string ffmpeg,string tracks,bool fade,bool episode){
         if(!Path.IsPathRooted(file)||!File.Exists(file))throw new Exception("Video unavailable.");
         int monitor=MonitorNumber(screen);
-        string exe=DualMpcProfile.Prepare(player,Room,display,device);
+        string exe=DualMpcProfile.Prepare(player,Room,display,device,episode);
         string controls=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Lunaflix-Player.exe"));
         string channel="Lunaflix.Player."+Guid.NewGuid().ToString("N");
         string args=channel+" --dual-"+Room;
@@ -130,7 +132,7 @@ internal sealed class DualPlayer : IDisposable {
         if(receiver==IntPtr.Zero||Owner(receiver)!=overlay.Id)throw new Exception("Lunaflix controls could not start.");
         if(fade)EventWaitHandle.TryOpenExisting(PlayerSignals.Ready(channel),out ready);
         origin=GetForegroundWindow();
-        args=Quoted(file)+(remote?" /nofocus":"")+" /new /play /close /monitor "+monitor+" /fullscreen /start "+
+        args=Quoted(file)+(remote?" /nofocus":"")+" /new /play"+(episode?"":" /close")+" /monitor "+monitor+" /fullscreen /start "+
             Math.Max(1L,(long)start*1000)+" /slave "+receiver.ToInt64();
         if(ready!=null)args+=" /minimized";
         movie=Process.Start(new ProcessStartInfo(exe,args){
@@ -140,6 +142,7 @@ internal sealed class DualPlayer : IDisposable {
     }
     void Sample(string line){
         if(line==null)return;
+        if(line=="ended"){reachedEnd=true;return;}
         string[] values=line.Split('|');
         int pid;double seconds,total;
         if(values.Length!=4||!Int32.TryParse(values[0],out pid)||
@@ -185,6 +188,7 @@ internal sealed class DualPlayer : IDisposable {
     }
     internal bool Poll(out bool ended){
         ended=false;
+        if(reachedEnd){ended=true;return true;}
         if(movie.HasExited||close.WaitOne(0)){
             if(!attached)throw new Exception("MPC-BE closed before the movie started.");
             lock(sync)ended=movie.HasExited&&duration>0&&position>=duration-3;
@@ -260,7 +264,10 @@ internal sealed class DualPlayer : IDisposable {
             movie.Dispose();
         }
         if(overlay!=null){
-            if(!overlay.WaitForExit(900)&&!overlay.HasExited)overlay.Kill();
+            // An advancing player releases its own black window through the
+            // episode pipe. The room must be free to start the next video now.
+            if(!overlay.HasExited&&PlayerSignals.HoldingCover(overlay.Id))HoldingOverlay=overlay.Id;
+            else if(!overlay.WaitForExit(900)&&!overlay.HasExited)overlay.Kill();
             overlay.Dispose();
         }
         if(restore)Focus(origin);

@@ -146,6 +146,11 @@ internal static class PlayerChecks {
     }
     static void CheckDualControls(){
         uint pid=(uint)Process.GetCurrentProcess().Id;
+        using(var cover=new EventWaitHandle(false,EventResetMode.ManualReset,PlayerSignals.BetweenEpisodes((int)pid))){
+            Check(PlayerSignals.HoldingCover((int)pid),"retain the advancing overlay");
+            Check(!PlayerSignals.HoldingCover((int)pid+1),"a different room can close its overlay");
+        }
+        Check(!PlayerSignals.HoldingCover((int)pid),"release the overlay after a handoff");
         using(var local=new EventWaitHandle(false,EventResetMode.AutoReset,PlayerSignals.Close(pid,false))){
             Check(!PlayerSignals.Streamed(pid),"local player remains available to the AIR-300");
             using(var remote=new EventWaitHandle(false,EventResetMode.AutoReset,PlayerSignals.Close(pid,true))){

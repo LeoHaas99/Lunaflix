@@ -107,6 +107,8 @@ internal static class DualChecks {
         string endpoint=prefix+id,second=prefix+Guid.NewGuid().ToString("B");
         string local=DualMpcProfile.Settings("local",lg,endpoint);
         string remote=DualMpcProfile.Settings("remote",virtualScreen,second);
+        Check(DualMpcProfile.Settings("local",lg,endpoint,true).Contains("ExitAfterPlayBack=0\r\n"));
+        Check(DualMpcProfile.Settings("remote",virtualScreen,second,true).Contains("ExitAfterPlayBack=0\r\n"));
         Check(local.Contains("ControlState=0\r\n")&&local.Contains("FullScreenCtrls=0\r\n")&&local.Contains("UseFlybar=0\r\n"));
         var library=new IntPtr(10);var movie=new IntPtr(20);
         Check(DualPlayer.AwaitingFocus(library,library,movie,200,1800));
@@ -118,6 +120,7 @@ internal static class DualChecks {
         Check(remote.Contains("FullScreenMonitor="+virtualScreen+"\r\n")&&remote.Contains("SoundDeviceId="+second));
         Check(!remote.Contains(endpoint)&&!local.Contains(second));
         foreach(var ini in new[]{local,remote}){
+            Check(ini.Contains("ExitAfterPlayBack=1\r\n"));
             Check(ini.Contains(@"[Filters\MPC Audio Renderer]")&&ini.Contains("AudioRenderer=MPC Audio Renderer"));
             Check(ini.Contains("PreventMinimize=1")&&ini.Contains("KeepHistory=0")&&ini.Contains("DualAudioOtput=0"));
         }

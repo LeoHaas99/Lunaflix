@@ -880,9 +880,10 @@ function detail(id,wholeShow=false,previous=null){
 }
 // A manual popover shares the browser's top layer with title dialogs and
 // expanded cards. It covers the rail too, without moving keyboard focus.
-function coverLibrary(){
+function coverLibrary(continuing){
  const cover=document.createElement('div');
  cover.id='playbackCover';cover.popover='manual';
+ if(continuing)cover.classList.add('continuing');
  cover.setAttribute('aria-hidden','true');
  document.body.append(cover);
  cover.showPopover?.();
@@ -891,7 +892,7 @@ function coverLibrary(){
  return ()=>{clearTimeout(timeout);cover.remove();};
 }
 let openingPlayer=false,playKey;
-async function playFile(button){
+async function playFile(button,previousPlayKey){
  if(openingPlayer)return;
  const id=button.dataset.playFile??button.dataset.id;
  const choices=button.closest('#detailContent[data-kind="series"]')?seasonChoices:null;
@@ -900,10 +901,10 @@ async function playFile(button){
  button.setAttribute('aria-busy','true');
  try{
   const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);
-  if(library.experience?.dim)uncover=coverLibrary();
+  if(library.experience?.dim)uncover=coverLibrary(!!previousPlayKey);
   playKey=crypto.randomUUID();
   const res=await post('play',{
-   playKey,id,fullscreen:full,fromStart:button.id==='fromStart',
+   playKey,previousPlayKey,id,fullscreen:full,fromStart:button.id==='fromStart',
    tvText:document.documentElement.dataset.screen==='tv'?document.documentElement.dataset.tvText:null,
    launcher:new URL(location.href).searchParams.get('launcher')
   });
@@ -1403,24 +1404,41 @@ async function refreshPlayback(fresh=false){
 refreshPlayback();setInterval(()=>refreshPlayback(),15000);
 const playbackEvents=new EventSource('/api/playback-events');
 playbackEvents.addEventListener('next-episode',e=>{
- const {key,profile,id,countdown}=JSON.parse(e.data);
- if(key!==playKey||profile!==library?.profile.id||$('#profilesDialog').open)return;
+ const {key,profile,id,countdown,covered}=JSON.parse(e.data);
+ if(key!==playKey||profile!==library?.profile.id)return;
+ let holding=covered;
+ const release=()=>{
+  if(!holding)return;
+  holding=false;
+  post('episode-ready',{playKey:key}).catch(()=>{});
+ };
  const file=library.items.find(f=>f.id===id);
- if(!file)return;
+ if(!file||$('#profilesDialog').open||openingPlayer){release();return;}
  const dialog=$('#nextPrompt');
  const start=()=>{
   if(dialog.open)dialog.close();
   if(key!==playKey||profile!==library?.profile.id||$('#profilesDialog').open||openingPlayer)return;
   const button=document.getElementById('file-play-'+id)||$('#nextPlay');
   button.dataset.id=id;
-  playFile(button).catch(error=>toast(error.message));
+  playFile(button,key).catch(error=>toast(error.message));
  };
  if(countdown===0){start();return;}
  const caption=file.title+' · S'+file.season+' E'+file.episode;
  $('#nextLabel').textContent=caption;
  $('#nextPlay').onclick=start;
  dialog.querySelector('.close-next').onclick=()=>dialog.close();
+ dialog.classList.toggle('continuing',!!library.experience?.dim);
  dialog.showModal();
+ // The outgoing player owns the black screen until the opaque backdrop
+ // has painted. A fullscreen window can throttle the browser's frame loop.
+ if(covered){
+  const timeout=setTimeout(release,500);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   clearTimeout(timeout);
+   if(dialog.open&&key===playKey)release();
+  }));
+  dialog.addEventListener('close',()=>{clearTimeout(timeout);release();},{once:true});
+ }
  if(!countdown||!library.experience?.autoplay)return;
  let left=countdown*1000,last=performance.now();
  function label(){
@@ -1670,7 +1688,7 @@ connectDirectorReview({post,prepareDirectorMove,refresh:load,configured:()=>!!li
 
 let activeWatchedPrompt=null,watchedPromptBusy=false;
 function showWatchedPrompt(entries){
- if($('#nextPrompt').open||activeWatchedPrompt||watchedPromptBusy||importSubmitting||!library||$('#profilesDialog').open)return;
+ if(openingPlayer||$('#nextPrompt').open||activeWatchedPrompt||watchedPromptBusy||importSubmitting||!library||$('#profilesDialog').open)return;
  const entry=entries.find(e=>library.items.some(f=>f.id===e.id));if(!entry)return;
  const file=library.items.find(f=>f.id===entry.id);activeWatchedPrompt=entry;
  $('#watchedPromptTitle').textContent=file.title+(file.kind==='series'?` — S${String(file.season).padStart(2,'0')}E${String(file.episode).padStart(2,'0')}${file.episodeTitle?' · '+file.episodeTitle:''}`:'');$('#watchedPromptError').textContent='';$('#watchedPrompt').showModal();

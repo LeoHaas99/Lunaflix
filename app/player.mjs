@@ -6,6 +6,33 @@ import {fileURLToPath} from 'node:url';
 import {languageCode} from './public/audio.js';
 import {playbackColors} from './public/theme.js';
 const helper=fileURLToPath(new URL('./Show-Player.ps1',import.meta.url));
+// Pair each outgoing player with its own window, viewer and TV room.
+// Release automatically if the originating page was closed.
+export function episodeHandoffs(){
+ const pending=new Map();
+ return {
+  wait(key,profile,room,ms=2500){
+   return new Promise(resolve=>{
+    pending.get(key)?.finish();
+    const finish=()=>{clearTimeout(timer);if(pending.get(key)?.finish===finish)pending.delete(key);resolve();};
+    const timer=setTimeout(finish,ms);
+    pending.set(key,{profile,room,finish,timer});
+   });
+  },
+  release(key,profile,room,response){
+   const request=pending.get(key);
+   if(!request||request.profile!==profile||request.room!==room)return false;
+   if(response&&!response.destroyed){
+    // A direct advance owns the cover through the entire launch, including
+    // history settlement, a slow drive, or a failed player start.
+    clearTimeout(request.timer);
+    pending.delete(key);
+    response.once('close',request.finish);
+   }else request.finish();
+   return true;
+  }
+ };
+}
 // The hidden receiver can outlive the PowerShell launcher. Bind a single
 // duplex pipe to this viewer and file. Never accept a path or a target ID from the player.
 export function playbackTracks(profiles,viewer,item){
@@ -36,11 +63,15 @@ export function playbackTracks(profiles,viewer,item){
      try{if(position<=total&&total>0)item.sample?.(position,total);}catch{/* Keep transport controls available if saving fails. */}
      continue;
     }
-    if(/^next:(now|manual|[1-9]|1[0-5])$/.test(line)){
-     if(!advanced&&target){
+    const next=/^(next|covered):(now|manual|[1-9]|1[0-5])$/.exec(line);
+    if(next){
+     if(!advanced){
       advanced=true;
-      const delay=line==='next:now'?0:line==='next:manual'||!viewer.experience?.autoplay?null:Number(line.slice(5));
-      item.advance?.(target,delay).catch(()=>{});
+      const covered=next[1]==='covered',mode=next[2],episode=target;
+      const delay=mode==='now'?0:mode==='manual'||!viewer.experience?.autoplay?null:Number(mode);
+      Promise.resolve().then(()=>episode&&item.advance?.(episode,delay,covered)).catch(()=>{}).finally(()=>{
+       if(covered&&socket.writable)socket.write('release\n');
+      });
      }
      continue;
     }

@@ -128,7 +128,7 @@ export class DualTV {
    const launch=preferLocalRtx=>{
     // A slow probe can outlive its slot or the entire Dual TV session.
     if(this.slots.get(room)!==slot||this.state!=='on')return;
-    try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,
+    try{this.send({action:'play',room,ticket,path:item.path,player,ffmpeg,...overlay,episode:item.kind==='series',
      tracks:playbackTracks(this.profiles,profile,item),fade:profile.experience?.dim!==false,start:Math.floor(start),preferLocalRtx});}
     catch(error){this.release(room,error.message);}
    };

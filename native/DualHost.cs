@@ -33,6 +33,7 @@ internal sealed class DualHost : Form {
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=160};
     readonly Stopwatch elapsed=Stopwatch.StartNew();
     DualPlayer here,there,yieldFrom;
+    int holdingOverlay;
     long checkAt,missing;
     bool connected,ready,closing,starting,restored,localOnly;
     Task opening;
@@ -43,6 +44,7 @@ internal sealed class DualHost : Form {
         public bool atSignIn{get;set;}
         public bool preferLocalRtx{get;set;}
         public bool fade{get;set;}
+        public bool episode{get;set;}
         public string key{get;set;}
         public string room{get;set;}
         public string ticket{get;set;}
@@ -207,7 +209,7 @@ internal sealed class DualHost : Form {
                 yieldFrom=player.PreferLocalRtx?there:null;
             }
             player.Open(request.player,request.path,remote?audio.Remote:audio.Local,
-                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg,request.tracks,request.fade);
+                remote?screens.Virtual:screens.Primary,request.start,request.label,request.style,request.ffmpeg,request.tracks,request.fade,request.episode);
         }catch(Exception error){
             if(active==null&&(remote?there:here)!=null)Finish(remote,false,error.Message);
             else Send(new {@event="error",room=request.room,ticket=request.ticket,error=error.Message});
@@ -223,7 +225,10 @@ internal sealed class DualHost : Form {
             else player.Finish(ended);
         }finally{
             player.Dispose();
-            if(remote&&!closing&&!localOnly)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+            if(remote&&!closing&&!localOnly){
+                holdingOverlay=player.HoldingOverlay;
+                if(holdingOverlay==0)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+            }
         }
     }
     void Button(string button){
@@ -282,6 +287,11 @@ internal sealed class DualHost : Form {
                 }
             }
             UpdatePlayer(false);UpdatePlayer(true);
+            // Leave the remote library below the outgoing black screen.
+            if(holdingOverlay!=0&&(there!=null||!PlayerSignals.HoldingCover(holdingOverlay))){
+                holdingOverlay=0;
+                if(there==null&&!closing&&!localOnly)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+            }
             if(localOnly&&here==null)Close();
         }catch(Exception error){Failed(error);Close();}
     }

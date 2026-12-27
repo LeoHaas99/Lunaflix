@@ -8,7 +8,7 @@
  margin:0;border:0;padding:0;background:#000;cursor:none;z-index:2147483647;
 }
 @media(prefers-reduced-motion:no-preference){
- #playbackCover{animation:fade-to-black .28s ease-out}
+ #playbackCover:not(.continuing){animation:fade-to-black .28s ease-out}
 }
 @keyframes fade-to-black{from{opacity:0}to{opacity:1}}
 .episode-gap,.missing-episodes{color:var(--accent);font-size:.84em;margin:.5em}
@@ -23,6 +23,14 @@
 #libraryNews button:not(:first-child),.watch-toggle[aria-pressed=true],#insights .secondary[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--bg))}
 #nextPrompt{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:1.2em;box-shadow:0 2em 7em #0008}
 #nextPrompt::backdrop{background:#050605ba;backdrop-filter:blur(12px)}
+#nextPrompt.continuing[open]{
+ --key:#f8fafc;--surface:#000;
+ inset:0;margin:auto;height:fit-content;max-height:95dvh;width:min(94vw,38em);padding:2em;
+ text-align:center;background:#000;color:var(--key);border:0;box-shadow:none;animation:none;
+}
+#nextPrompt.continuing>.eyebrow{display:block;font:700 .8em "Segoe UI",sans-serif;letter-spacing:.14em;color:#adb6c5;margin:0 0 .8em}
+#nextPrompt.continuing[open] .actions{justify-content:center;margin:1.4em 0 0}
+#nextPrompt.continuing[open]::backdrop{background:#000;backdrop-filter:none;animation:none}
 
 /* These sections use the full library surface, with the usual navigation above or beside it. */
 main.reading-page{display:flex;flex-direction:column;height:100dvh;overflow:hidden;padding-bottom:0}

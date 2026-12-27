@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {once} from 'node:events';
+import {once,EventEmitter} from 'node:events';
 import {connect} from 'node:net';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chapterMarks,combineMarks,fingerprint,repeated,visualMarks,markerService} from '../app/episode-markers.mjs';
-import {playbackTracks} from '../app/player.mjs';
+import {playbackTracks,episodeHandoffs} from '../app/player.mjs';
 import {nextEpisode,nextAvailable,missingEpisodes,continueFor,remainingCountdown} from '../app/public/continue.js';
 import {numberRange} from '../app/library.mjs';
 
@@ -82,6 +82,53 @@ test('ffprobe chapters work offline and the online lookup is keyed to the actual
  await plan(file,p=>plans.push(p));
  assert.equal(calls[0].searchParams.get('duration_ms'),'240000');
  assert.equal(plans.at(-1).safe,true);
+});
+
+test('an episode cover follows only its own viewer, room and launch until the next player has opened',async()=>{
+ const covers=episodeHandoffs(),response=new EventEmitter();
+ let done=false;
+ const handoff=covers.wait('first','viewer','room').then(()=>{done=true;});
+ assert.equal(covers.release('first','other','room'),false);
+ assert.equal(covers.release('first','viewer',undefined),false);
+ assert.equal(covers.release('other','viewer','room'),false);
+ assert.equal(covers.release('first','viewer','room',response),true);
+ assert.equal(covers.release('first','viewer','room'),false);
+ await Promise.resolve();assert.equal(done,false);
+ const second=covers.wait('second','viewer',undefined);
+ assert.equal(covers.release('second','viewer',undefined),true,'prompt painted');
+ await second;assert.equal(done,false,'the other room is still opening');
+ response.emit('close');await handoff;
+ assert.equal(done,true);
+});
+
+test('a closed library cannot leave a permanent black screen',async()=>{
+ const covers=episodeHandoffs();
+ const closed=covers.wait('closed','viewer',undefined);
+ assert.equal(covers.release('closed','viewer',undefined,{destroyed:true}),true);
+ await closed;
+ await covers.wait('orphan','viewer',undefined,10);
+ assert.equal(covers.release('orphan','viewer',undefined),false);
+});
+
+test('the outgoing player keeps its cover until the next request resolves or fails',{skip:process.platform!=='win32',timeout:5000},async t=>{
+ for(const mode of ['now','manual','7']){
+  const viewer={states:{},experience:{autoplay:true}},events=[],gate=Promise.withResolvers(),received=Promise.withResolvers();
+  const params=playbackTracks({},viewer,{...episode(1),
+   markers:async(_i,send)=>send({next:episode(2)}),
+   advance:(file,countdown,covered)=>{events.push([file.id,countdown,covered]);received.resolve();return gate.promise;}});
+  const socket=connect('\\\\.\\pipe\\Lunaflix.Tracks.'+params.split('-').at(-1));
+  t.after(()=>socket.destroy());
+  await once(socket,'data');
+  const messages=[];socket.on('data',chunk=>messages.push(String(chunk)));
+  socket.write('covered:'+mode+'\nnext:now\n');
+  await received.promise;
+  assert.deepEqual(events,[['2',mode==='now'?0:mode==='manual'?null:7,true]]);
+  assert.deepEqual(messages,[]);
+  const released=once(socket,'data');
+  if(mode==='manual')gate.reject(Error('Missing episode'));else gate.resolve();
+  await released;assert.deepEqual(messages,['release\n']);
+  socket.end();
+ }
 });
 
 test('desktop player pipe handles track changes, progress and a single next request', {skip:process.platform!=='win32',timeout:5000},async t=>{

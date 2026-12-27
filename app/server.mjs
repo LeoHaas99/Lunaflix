@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {launchPlayer} from './player.mjs';
+import {launchPlayer,episodeHandoffs} from './player.mjs';
 import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition,movieLabel} from './movie-formats.mjs';
@@ -145,6 +145,7 @@ art.syncDirectors=async(...args)=>{
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
 const playbackClients=new Set();
+const handoffs=episodeHandoffs();
 const notifyDownloads=files=>phoneService?.current?.notifyDownloads?.(files);
 const dual=new DualTV({
  signIn:signInFlag(base),localRtx:localRtxFlag(base),probe:formats.probe,
@@ -169,7 +170,7 @@ function playbackEvents(profile,file,request,roomKey){
  if(typeof key!=='string'||!/^[a-f0-9-]{36}$/.test(key))return {};
  const room=roomKey?'remote':'local',started=Date.now();
  return {markers,sample:(pos,total)=>profiles.sample(profile,file,pos,total,key),
-  async advance(target,countdown){
+  async advance(target,countdown,covered){
    for(let n=0;n<60;n++){
     await new Promise(resolve=>setTimeout(resolve,200));
     if(dual.state!=='off'){
@@ -186,9 +187,11 @@ function playbackEvents(profile,file,request,roomKey){
      const duration=prior?.duration||playback.durationFor(file)||0;
      profiles.recordBrowserPlayback(profile,{...file,sample:true},duration,duration,true,true);
     }
-    const event=JSON.stringify({key,profile:profile.id,id:target.id,countdown});
+    if(!playbackClients.size)return;
+    const event=JSON.stringify({key,profile:profile.id,id:target.id,countdown,covered});
+    const shown=covered&&handoffs.wait(key,profile.id,roomKey);
     for(const client of playbackClients)client.write('event: next-episode\ndata: '+event+'\n\n');
-    return;
+    return shown;
    }
   }};
 }
@@ -722,7 +725,11 @@ const server=http.createServer(async(req,res)=>{
     if(!/mpc-be(?:64)?\.exe$/i.test(path.basename(arg.player))) return json(res,400,{error:'Select mpc-be.exe or mpc-be64.exe.'});
     settings={movies:arg.movies,series:arg.series,player:arg.player,fullscreen:!!arg.fullscreen};put('settings',settings);return json(res,200,{ok:true});
    }
+   if(url.pathname==='/api/episode-ready'){
+    return json(res,200,{released:handoffs.release(arg.playKey,viewer().id,roomKey)});
+   }
    if(url.pathname==='/api/play') {
+    if(arg.previousPlayKey)handoffs.release(arg.previousPlayKey,viewer().id,roomKey,res);
     const item=items.find(i=>i.id===arg.id);if(!item) return json(res,404,{error:'Movie or episode not found.'});
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
     const matched=art.metadata[item.groupId];

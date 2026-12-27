@@ -93,6 +93,10 @@ internal sealed class Player : IDisposable {
     Startup startup;
     Window cover;
     EventWaitHandle ready;
+    readonly bool fadePlayback;
+    EventWaitHandle episodeCover;
+    volatile bool pipeClosed;
+    long holdUntil;
     long signaledAt;
     void PlaceCover(Bounds area){
         int width=area.right-area.left,height=area.bottom-area.top;
@@ -132,6 +136,8 @@ internal sealed class Player : IDisposable {
         startup=null;
         if(ready!=null){if(signaledAt==0)ready.Set();ready.Dispose();ready=null;}
         if(cover!=null){cover.Close();cover=null;}
+        if(episodeCover!=null){episodeCover.Dispose();episodeCover=null;}
+        holdUntil=0;
     }
     bool Starting(long now){
         if(session.Target==IntPtr.Zero)return now<3000;
@@ -147,6 +153,7 @@ internal sealed class Player : IDisposable {
     }
     Player(string channel,string label,string overlayStyle,PlayerPreview previewSource,bool lgStream,bool dual,bool remoteTV,string tracks,string fade) {
         moonlight=remoteTV;
+        fadePlayback=fade!=null;
         if(dual)progress=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         title=label;style=overlayStyle;
         previews=previewSource;
@@ -161,6 +168,16 @@ internal sealed class Player : IDisposable {
             preferredSubtitle=languages[2];
             ConnectTracks(languages[3]);
         }
+        session.EndReached+=delegate{
+            if(sent)return;
+            if(!dismissed&&plan[4]>0&&(active||Foreground())&&(black==null||!black.Active))
+                Advance(plan[6]==1?(15-countdown/1000).ToString():"manual");
+            // Dual TV lets the receiver handle EOF so it can cover the room
+            // first. Still close normally for a finale or a dismissed offer.
+            if(!sent&&progress!=null){
+                try{progress.WriteLine("ended");}catch(IOException){session.Back();}
+            }
+        };
         if(moonlight){
             session.Direction=StreamDirection;
             session.YieldRequested=delegate{
@@ -184,7 +201,7 @@ internal sealed class Player : IDisposable {
                     var input=new StreamReader(trackPipe,Encoding.ASCII);
                     for(;;){
                         string line=input.ReadLine();
-                        if(line==null)return;
+                        if(line==null||line=="release")return;
                         var fields=line.Split('|');
                         if(fields.Length!=7)continue;
                         var values=new int[7];
@@ -192,13 +209,10 @@ internal sealed class Player : IDisposable {
                         dispatcher.BeginInvoke(new Action(delegate{plan=values;}));
                     }
                 }catch(IOException){}catch(InvalidOperationException){}
+                finally{pipeClosed=true;}
             });
             reader.IsBackground=true;
             reader.Start();
-            session.EndReached+=delegate{
-                if(!sent&&!dismissed&&plan[4]>0&&(active||Foreground())&&(black==null||!black.Active))
-                    Advance(plan[6]==1?(15-countdown/1000).ToString():"manual");
-            };
             session.AudioChanged=delegate(string language){
                 preferredLanguage=language;
                 SaveTrack("audio",language);
@@ -224,9 +238,28 @@ internal sealed class Player : IDisposable {
     bool sent,dismissed,skipDismissed;
     int card;
     void Advance(string mode){
-        if(sent||!SaveTrack("next",mode))return;
+        if(sent)return;
+        // Cover the outgoing display before MPC can expose the library.
+        // This window has no MPC owner, so survives the old process exiting.
+        if(fadePlayback&&!pipeClosed){
+            try{
+                var info=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
+                if(GetMonitorInfo(MonitorFromWindow(session.Target,2),ref info)){
+                    PlaceCover(info.screen);
+                    if(progress!=null)using(var process=Process.GetCurrentProcess())
+                        episodeCover=new EventWaitHandle(false,EventResetMode.ManualReset,PlayerSignals.BetweenEpisodes(process.Id));
+                }
+            }catch(Exception e){Debug.WriteLine(e);Uncover();}
+        }
+        if(!SaveTrack(cover==null?"next":"covered",mode)){Uncover();return;}
         sent=true;
-        session.Back();
+        if(cover==null){session.Back();return;}
+        holdUntil=clock.ElapsedMilliseconds+46000;
+        // Let WPF paint black before closing the old player and saving history.
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate{
+            if(active)Deactivate();
+            session.Back();
+        }));
     }
     void DismissCard(){
         if(card==1)skipDismissed=true;
@@ -481,6 +514,10 @@ internal sealed class Player : IDisposable {
     }
     void Tick(object sender,EventArgs args) {
         long now=clock.ElapsedMilliseconds;
+        if(holdUntil>0){
+            if(!pipeClosed&&now<holdUntil)return;
+            Uncover();
+        }
         if(session.Loaded){
             session.InitialAudio(originalLanguage,preferredLanguage);
             session.UpdateSubtitles(preferredSubtitle);

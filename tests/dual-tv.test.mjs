@@ -120,6 +120,16 @@ const local={launcher:'desktop'};
 const movie={id:'a',path:'movie.mkv'};
 const other={id:'b',path:'other.mkv'};
 const viewer=(id,resume=0)=>({id,resume,positions:{},states:{}});
+test('Dual TV lets the overlay handle episode endings while movies still exit automatically',async()=>{
+ const {tv,start,sent,event,connection}=setup();
+ await start();connection(true);
+ const episode=tv.play(viewer('1'),{...movie,kind:'series',season:1,episode:3},local);
+ const film=tv.play(viewer('2'),{...other,kind:'movie'},{launcher:'moonlight',roomKey:sent[0].key});
+ assert.deepEqual(sent.slice(1).map(s=>s.episode),[true,false]);
+ event(1,'progress');event(2,'progress');await Promise.all([episode,film]);
+ event(1,'closed',{ended:true});event(2,'closed',{ended:true});
+ connection(false);tv.disable();
+});
 test('Dual TV starts off, refuses a missing host or an active MPC-BE player and never silently falls back',async()=>{
  const {tv,send,exit}=setup();
  assert.equal(tv.status().state,'off');

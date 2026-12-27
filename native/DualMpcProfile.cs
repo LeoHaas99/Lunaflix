@@ -26,7 +26,7 @@ internal static class DualMpcProfile {
         }
         return values;
     }
-    internal static string Settings(string room,string display,string endpoint){
+    internal static string Settings(string room,string display,string endpoint,bool episode=false){
         if(room!="local"&&room!="remote")throw new ArgumentException("Invalid TV.");
         if(!Regex.IsMatch(display??"",@"^\\\\\.\\DISPLAY\d+$",RegexOptions.IgnoreCase))
             throw new Exception("Choose a specific Windows display.");
@@ -56,7 +56,8 @@ internal static class DualMpcProfile {
                     values["KeepHistory"]="0";
                     values["RememberFilePos"]="0";
                     values["UseGlobalMedia"]="0";
-                    values["ExitAfterPlayBack"]="1";
+                    // Automatic exit suppresses the player's end-of-file event.
+                    values["ExitAfterPlayBack"]=episode?"0":"1";
                     values["ExitFullscreenAtTheEnd"]="0";
                     values["SearchInDirAfterPlayBack"]="0";
                     values["SearchInDirAfterPlayBackLooped"]="0";
@@ -84,7 +85,7 @@ internal static class DualMpcProfile {
         }
         return ini.ToString();
     }
-    internal static string Prepare(string source,string room,string display,string device){
+    internal static string Prepare(string source,string room,string display,string device,bool episode){
         if(room!="local"&&room!="remote")throw new ArgumentException("Invalid TV.");
         if(String.IsNullOrEmpty(source)||!Path.IsPathRooted(source)||!File.Exists(source)||
            !String.Equals(Path.GetFileName(source),"mpc-be64.exe",StringComparison.OrdinalIgnoreCase))
@@ -95,7 +96,7 @@ internal static class DualMpcProfile {
         if(Path.GetFullPath(parent).Equals(folder,StringComparison.OrdinalIgnoreCase))
             throw new Exception("Choose the original MPC-BE installation.");
         Directory.CreateDirectory(folder);
-        var profile=Settings(room,display,device);
+        var profile=Settings(room,display,device,episode);
         foreach(string name in new[]{"mpc-be64.exe","libmfxsw64.dll","MpcVideoRenderer64.ax",
             @"Filters\MpcVideoRenderer64.ax",@"Filters\MpcImageSource64.ax",@"Filters\MpcScriptSource64.ax"}){
             string from=Path.Combine(parent,name),to=Path.Combine(folder,name);
