@@ -221,7 +221,7 @@ export function connectBrowse(redraw,post,resetPosition){
    if(key==='collections'){applyCollectionDiscovery();applyCollectionOrder();collectionSource.select('all');}
   },
   sortTitles(list,artwork){return sortCatalogue(list,artwork,titleOrder.value,titleOrder.ranks);},
-  sortDirectors(entries,counts){return sortDirectors(entries,counts,directorOrder.value,directorOrder.ranks);},
+  sortDirectors(entries,counts,families){return sortDirectors(entries,counts,directorOrder.value,directorOrder.ranks,families);},
   sortCollections(entries){return sortCollections(entries,collectionOrder.value,collectionOrder.ranks);},
   restoreFilters({status,order}){setStatus(status);titleOrder.value=order;showOrder();},
   open(){if(saving)return;draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';},

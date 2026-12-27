@@ -178,7 +178,7 @@ export function phoneBrowse(files,art,credits,links,collections){
 }
 
 export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,movieDirectors=()=>({}),
- directorLinks=()=>({}),collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
+ directorLinks=()=>({}),readDirectorFamilies,collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
  if(direct&&!tls)throw Error('Direct home access requires HTTPS.');
@@ -318,9 +318,12 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     if(!Array.isArray(ids)||ids.length>8)return json(res,400,{error:'Choose up to eight titles.'});
     return json(res,200,await readCardLogos(ids));
    }
+   if(req.method==='GET'&&route==='/api/director-families'&&readDirectorFamilies)
+    return json(res,200,readDirectorFamilies(movieDirectors()));
    if(req.method==='GET'&&route==='/api/catalogue'){
-    const art=artwork(),files=catalogue();
-    const browse=phoneBrowse(files,art,movieDirectors(),directorLinks(),collections());
+    const art=artwork(),files=catalogue(),credits=movieDirectors();
+    const browse=phoneBrowse(files,art,credits,directorLinks(),collections());
+    if(readDirectorFamilies)Object.assign(browse,readDirectorFamilies(credits));
     const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,formatLabel,duration,addedAt,size,path:file})=>({
      id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,formatLabel,poster:art[groupId]?.poster,
      backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,sourceBytes:size,

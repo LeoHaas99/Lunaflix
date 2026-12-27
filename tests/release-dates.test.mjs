@@ -11,16 +11,19 @@ import {directorNameParts} from '../app/public/director-names.js';
 test('A–Z and Z–A follow the family name on the card, with full credits breaking ties',()=>{
  const expected=['Wes Anderson','Bong Joon Ho','Guillermo del Toro','Ang Lee','Christopher Nolan','Jonathan Nolan','Park Chan-wook','Wong Kar-wai'];
  const entries=expected.toReversed().map(name=>[name,[]]);
- const sort=order=>sortDirectors(entries,new Map(),order).map(([name])=>name);
+ const families={'Bong Joon Ho':'Bong','Park Chan-wook':'Park','Wong Kar-wai':'Wong'};
+ const sort=order=>sortDirectors(entries,new Map(),order,undefined,families).map(([name])=>name);
  assert.deepEqual(sort('name'),expected);
  assert.deepEqual(sort('nameDesc'),expected.toReversed());
  assert.deepEqual(sort('mostMovies'),expected);
- for(const [name,family] of [
-  ['Bong Joon-ho','Bong'],['Park Chan Wook','Park'],['Lee Isaac Chung','Chung'],['Lee Chang-dong','Lee'],
-  ['Hayao Miyazaki','Miyazaki'],['Miyazaki Hayao','Miyazaki'],['Cher','Cher'],['Gus Van Sant','Van Sant'],
-  ['Brian De Palma','De Palma'],['Ford Beebe Jr.','Beebe'],['Paul Thomas Anderson','Anderson']
+ for(const [name,family,known] of [
+  ['Bong Joon-ho','Bong','Bong'],['Park Chan Wook','Park','Park'],['Lee Isaac Chung','Chung'],['Lee Chang-dong','Lee','Lee'],
+  ['Hayao Miyazaki','Miyazaki'],['Miyazaki Hayao','Miyazaki','Miyazaki'],['Cher','Cher'],['Gus Van Sant','Van Sant'],
+  ['Brian De Palma','De Palma'],['Ford Beebe Jr.','Beebe'],['Paul Thomas Anderson','Anderson'],
+  ['Kleber Mendonça Filho','Mendonça'],['Kaouther Ben Hania','Ben Hania'],['Alex Lee (TMDB 20)','Lee'],
+  ['Hana Moon (TMDB 21)','Hana','Hana'],['Paul Anderson','Anderson','Ander']
  ]){
-  const parts=directorNameParts(name);
+  const parts=directorNameParts(name,known?{[name]:known}:undefined);
   assert.equal(parts.family,family);
   assert.equal([parts.prefix,parts.family,parts.suffix].filter(Boolean).join(' '),name);
  }

@@ -175,7 +175,7 @@ function applyLibrary(next,lookAtStart){
 }
 function collections(preferred){
  const field=$('#collection'), saved=preferred??field.value;
- const names=view==='movie'?[...shelfCounts.keys()].filter(name=>visibleDirector(name)||(movieLayout==='folders'&&name===saved)).sort(directorNameOrder()):
+ const names=view==='movie'?[...shelfCounts.keys()].filter(name=>visibleDirector(name)||(movieLayout==='folders'&&name===saved)).sort(directorNameOrder(library?.directorFamilies)):
   [...new Set(groups.filter(g=>g.kind===view).flatMap(g=>g.collections))].sort((a,b)=>a.localeCompare(b));
  $('#folderFilterLabel').textContent=view==='movie'?'Director':'Folder';
  field.innerHTML=(view==='movie'?'<option value="">All directors</option>':'<option value="">All folders</option>')+names.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');field.value=names.includes(saved)?saved:'';
@@ -508,7 +508,7 @@ function render(){
   };
   $('#grid').innerHTML=saved?sections.map(({name,kind,items})=>{
    const shelf=kind!=='movie'&&kind!=='series';
-   const cards=items.map(shelf?s=>savedCard(s,library.artwork,esc):titleCard).join('');
+   const cards=items.map(shelf?s=>savedCard(s,library.artwork,esc,library.directorFamilies):titleCard).join('');
    return `<section class="favorite-group" aria-labelledby="saved-${kind}"><h2 id="saved-${kind}">${name} <span>${items.length}</span></h2><div class="favorite-grid${shelf?' saved-shelves':''}">${cards}</div></section>`;
   }).join(''):list.map(titleCard).join('');
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
@@ -982,7 +982,7 @@ function navigateTo(section,shortcut=null){
 function renderFolders(list){
  const buckets=new Map();
  for(const g of list)for(const name of g.collections){if(!buckets.has(name))buckets.set(name,[]);buckets.get(name).push(g);}
- const entries=browse.sortDirectors([...buckets].filter(([name])=>visibleDirector(name)),shelfCounts);
+ const entries=browse.sortDirectors([...buckets].filter(([name])=>visibleDirector(name)),shelfCounts,library.directorFamilies);
  // A watch filter changes the count, but the artwork still represents the full shelf.
  const covers=new Map();
  if(cinematic())for(const movie of groups){
@@ -992,7 +992,7 @@ function renderFolders(list){
    covers.get(name).push(movie);
   }
  }
- $('#grid').innerHTML=entries.map(([name,movies])=>folderCard(name,movies,library.artwork,esc,shelfCounts.get(name),cinematic(),covers.get(name))).join('');
+ $('#grid').innerHTML=entries.map(([name,movies])=>folderCard(name,movies,library.artwork,esc,shelfCounts.get(name),cinematic(),covers.get(name),library.directorFamilies)).join('');
  $('#empty').hidden=!!entries.length;$('#empty').textContent=buckets.size&&!entries.length?'Only directors with one movie match. Enable “Show directors with only one movie” in Filters to see them.':'No directors match these filters.';
  return entries.length;
 }

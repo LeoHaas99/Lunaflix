@@ -10,6 +10,7 @@ import {playerRunning} from './watch-confirmations.mjs';
 import {moveMovies} from './moves.mjs';
 import {DirectorReview,DirectorShelfError} from './director-review.mjs';
 import {DirectorFilmography} from './director-filmography.mjs';
+import {DirectorFamilies} from './director-families.mjs';
 import {CollectionSources,CollectionInputError,sourcesForSave} from './collection-sources.mjs';
 import {hasCollectionTMDB} from './public/collection-links.js';
 import {HiddenCollectionTitles} from './hidden-titles.mjs';
@@ -108,10 +109,18 @@ const readHomeCategories=homeCategories(art,get,put);
 const logos=titleLogos(art,get,put);
 const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
 const directorReview=new DirectorReview(get,put,art);
+const families=new DirectorFamilies(get,put,art,()=>directorReview.revision++);
+function directorData(){
+ const movieDirectors=directorReview.catalogue(items,true);
+ return {movieDirectors,...families.read(movieDirectors)};
+}
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
-art.syncDirectors=directorReview.syncCatalogue.bind(directorReview);
+art.syncDirectors=async(...args)=>{
+ await directorReview.syncCatalogue(...args);
+ directorData();
+};
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
 const playbackClients=new Set();
@@ -236,7 +245,7 @@ const server=http.createServer(async(req,res)=>{
    await sessions.ready();const profile=viewer();
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),movieDirectors:directorReview.catalogue(items,true),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -713,6 +722,7 @@ const phoneService=startPhoneServer({
  allowShortCode:install.phone?.allowShortCode,
  publicDir:path.join(base,'public'),data,items:()=>items,catalogue:itemsWithEditionLabels,artwork:()=>art.metadata,
  movieDirectors:()=>directorReview.catalogue(items,true),pictures,viewers,
+ readDirectorFamilies:credits=>families.read(credits),
  directorLinks:()=>directorReview.links(true),collections:()=>collectionSources.describeAll(get('customCollections',[]),items),
  favoritesFor,saveFavorite,readEpisodes,
  onPreferences:p=>{for(const client of playbackClients)client.write('event: phone-preferences\ndata: '+JSON.stringify(p.id)+'\n\n');},
@@ -720,6 +730,8 @@ const phoneService=startPhoneServer({
  onProgress:()=>{for(const client of playbackClients)client.write('event: history-changed\ndata: {}\n\n');},
 });
 backups.start();
+// Retry after an outage even if the same library window stays open.
+setInterval(()=>{if(art.status().configured)directorData();},15*60_000).unref();
 setInterval(()=>backups.start(),60*60*1000).unref();
 // Check for reconnects without continually rescanning the HDD.
 let lastOnline=[fs.existsSync(settings.movies),fs.existsSync(settings.series)];

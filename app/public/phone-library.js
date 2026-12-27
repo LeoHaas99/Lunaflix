@@ -11,7 +11,7 @@ const directoryKind=kind=>kind==='director'||kind==='collection';
 const byEpisode=(a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||
  (a.edition||a.episodeTitle||'').localeCompare(b.edition||b.episodeTitle||'');
 
-export function phoneLibrary(items,{dates={},names={},shelves=[]}={}){
+export function phoneLibrary(items,{dates={},names={},shelves=[],directorFamilies={}}={}){
  const byId=new Map(),art={};
  for(const file of items){
   const {groupId:id,title,kind,poster,backdrop}=file;
@@ -32,7 +32,7 @@ export function phoneLibrary(items,{dates={},names={},shelves=[]}={}){
   group.files.sort(byEpisode);
   group.terms=fold([group.title,group.year,...group.directors,...group.shelves.map(s=>s.name)].join(' '));
  }
- return {groups,byId,art,shelves:rows};
+ return {groups,byId,art,shelves:rows,directorFamilies};
 }
 
 export function isWatched(group,history){
@@ -90,7 +90,7 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
   if(view==='director'){
    const order=sort==='mostTitles'?'mostMovies':sort==='fewestTitles'?'fewestMovies':sort;
    const counts=new Map(rows.map(row=>[row.name,row.count]));
-   return {shelves:sortDirectors(rows.map(row=>[row.name,row]),counts,order,ranks).map(([,row])=>row),titles:[]};
+   return {shelves:sortDirectors(rows.map(row=>[row.name,row]),counts,order,ranks,library.directorFamilies).map(([,row])=>row),titles:[]};
   }
   return {shelves:sortCollections(rows.map(c=>({c,titles:c.titles})),sort,ranks).map(({c})=>c),titles:[]};
  }

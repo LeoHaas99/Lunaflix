@@ -827,6 +827,22 @@ detail.addEventListener('close',()=>{
  renderPrompts();
 });
 
+// A phone can open the catalogue while the PC is fetching new surnames.
+// Refresh just the labels without restarting playback or switching views.
+async function refreshFamilies(current){
+ while(current===library){
+  await new Promise(resolve=>setTimeout(resolve,3000));
+  if(current!==library)return;
+  const result=await api('/api/director-families');
+  if(current!==library)return;
+  if(JSON.stringify(current.directorFamilies)!==JSON.stringify(result.directorFamilies)){
+   current.directorFamilies=result.directorFamilies;
+   browse.refreshFamilies(current);
+  }
+  if(!result.familyLookupPending)return;
+ }
+}
+
 async function start(){
  if(downloads&&!navigator.onLine){
   $('status').textContent='Connect to home Wi-Fi to browse your PC library.';
@@ -840,6 +856,7 @@ async function start(){
   conversion=canConvert;
   void downloads?.restore(items);
   library=phoneLibrary(items,metadata);
+  if(metadata?.familyLookupPending)refreshFamilies(library).catch(()=>{});
   groups=library.groups.map(group=>group.files);
   people=profiles;
   let saved;

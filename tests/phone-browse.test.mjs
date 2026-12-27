@@ -34,6 +34,15 @@ const history={
 const query=(view,patch={},query='',shelf,ranks)=>filterLibrary(library,history,{view,shelf,query,filters:{...initialFilters(view),...patch}},ranks);
 const ids=titles=>titles.map(g=>g.id);
 
+test('phone uses the family name on director cards for both sort directions',()=>{
+ const name='Winter An',other='Dee Jones';
+ const data=phoneBrowse(files,art,{film:[{name,shelf:name,key:'person:1'}],film2:[{name:other,shelf:other,key:'person:2'}]},{},[]);
+ const mobile=phoneLibrary(files,{...data,directorFamilies:{[name]:'Winter'}});
+ const shelves=sort=>ids(filterLibrary(mobile,history,{view:'director',filters:{...initialFilters('director'),singles:true,sort}}).shelves);
+ assert.deepEqual(shelves('name'),['person:2','shelf:Jones','person:1']);
+ assert.deepEqual(shelves('nameDesc'),['person:1','shelf:Jones','person:2']);
+});
+
 test('phone collection tabs support mixed and legacy links without exposing source records',()=>{
  const actor={type:'actor',name:'Private actor',tmdbId:12},studio={type:'studio',name:'Private studio',tmdbId:34};
  const data=phoneBrowse(files,art,credits,{},[
@@ -125,6 +134,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  const password='test phone access password';
  const server=createPhoneServer({host:'127.0.0.1',password,publicDir:fileURLToPath(new URL('../app/public/',import.meta.url)),
   data:'.',items:()=>files,artwork:()=>art,movieDirectors:()=>credits,collections:()=>collections,profiles,
+  readDirectorFamilies:people=>({directorFamilies:{[people.film[0].shelf]:'Winter'},familyLookupPending:false}),
   readHomeCategories:()=>({rows:[],loading:true}),
   cache:()=>({}),ready:async()=>{},onProgress:()=>{},onPreferences:p=>notices.push(p.id),
   favoritesFor,saveFavorite:(p,arg)=>favorites.set(p.id,updateFavorites(favoritesFor(p),arg,targets)),
@@ -140,6 +150,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.equal((await post('/api/history',{action:'watched',id:'film',watched:true})).status,401);
  assert.equal((await fetch(base+season)).status,401);
  assert.equal((await fetch(base+'/api/home/categories')).status,401);
+ assert.equal((await fetch(base+'/api/director-families')).status,401);
  for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','director-names.js','theme.js','profile-transition.js','home-categories.js','director-filmography.js']){
   assert.match((await fetch(base+'/'+asset)).headers.get('content-type'),/javascript/);
  }
@@ -150,7 +161,9 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.deepEqual(await (await get('/api/home/categories')).json(),{rows:[],loading:true});
  assert.equal(JSON.stringify(catalog).includes('private'),false);
  assert.equal(catalog.items[0].addedAt,15);
- assert.deepEqual(catalog.browse,browse);
+ const families={directorFamilies:{Winter:'Winter'},familyLookupPending:false};
+ assert.deepEqual(catalog.browse,{...browse,...families});
+ assert.deepEqual(await (await get('/api/director-families')).json(),families);
  assert.deepEqual(await (await get(season)).json(),{overview:'A series.',episodes:{1:{summary:'Episode synopsis'}}});
  assert.equal((await get('/api/season/'+files[0].id)).status,404);
  assert.equal((await post('/api/favorites',favorite,{...headers,Origin:'https://example.com'})).status,403);

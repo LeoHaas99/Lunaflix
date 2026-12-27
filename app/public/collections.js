@@ -36,12 +36,12 @@ export function cardPictures(titles,artwork,collection,key,visit=sampler,cinema=
  return picked;
 }
 
-function directorName(name,esc){
- const {prefix,family,suffix}=directorNameParts(name);
+function directorName(name,esc,families){
+ const {prefix,family,suffix}=directorNameParts(name,families);
  return [prefix&&`<span class="name-prefix">${esc(prefix)}</span>`,esc(family),suffix&&`<span class="name-suffix">${esc(suffix)}</span>`].filter(Boolean).join(' ');
 }
 
-function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=false,saved}){
+function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=false,saved,families}){
  const pictures=cardPictures(titles,artwork,collection,(collection?'collection:':'folder:')+id,sampler,cinema);
  const treatment=collection?(pictures.some(p=>p.still)?'stills':'posters'):cinema?'director':'folder';
  const tones=[212,156,34,262,192,14,326,223];
@@ -51,7 +51,7 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=f
    <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span>
   </span>`;
  const kind=saved?.type||(collection?'collection':'director');
- const label=kind==='director'?directorName(name,esc):esc(name);
+ const label=kind==='director'?directorName(name,esc,families):esc(name);
  if(cinema){
   const key=saved?'data-saved':collection?'data-collection-id':'data-folder';
   return `<button type="button" class="folder-card scene-card${collection?' collection-card':''}" data-kind="${kind}" ${key}="${esc(id)}" ${saved?.unavailable?'aria-disabled="true"':''} aria-label="${esc(name)}, ${esc(summary)}">
@@ -72,19 +72,19 @@ function withMoviePicks(titles,picks,artwork){
   .map(f=>({id:'tmdb:'+f.tmdbId,kind:'movie',art:f,pick:true})));
 }
 
-export function savedCard({entry,titles,picks=[]},artwork,esc){
+export function savedCard({entry,titles,picks=[]},artwork,esc,families){
  // Unavailable titles have no library artwork or playback controls.
  if(entry.type==='title')return `<button type="button" class="folder-card scene-card" data-kind="title" data-saved="${esc(entry.id)}">
    <span class="scene-caption"><strong>${esc(entry.name)}</strong><span class="scene-count">Unavailable</span></span>
   </button>`;
  const summary=titles.length?collectionSummary(titles):picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'Empty collection';
- return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,
+ return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,families,
   summary:entry.unavailable?'Unavailable':summary,titles:withMoviePicks(titles,picks,artwork),artwork,esc});
 }
 
-export function folderCard(name,movies,artwork,esc,total=movies.length,cinema=false,artTitles=movies){
+export function folderCard(name,movies,artwork,esc,total=movies.length,cinema=false,artTitles=movies,families){
  const visible=new Set(movies.map(g=>artwork?.[g.id]?.tmdbId||g.id)).size;
- return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:artTitles,artwork,esc,cinema});
+ return shelfCard({id:name,name,summary:`${visible<total?visible+' of ':''}${total} ${total===1?'movie':'movies'}`,titles:artTitles,artwork,esc,cinema,families});
 }
 
 export function bindShelfArtwork(grid){

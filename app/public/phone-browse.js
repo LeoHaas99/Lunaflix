@@ -118,7 +118,7 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
   for(const src of scenes)art.append(image(src));
   const title=el('strong','',shelf.name);
   if(shelf.type==='director'){
-   const {prefix,family,suffix}=directorNameParts(shelf.name);
+   const {prefix,family,suffix}=directorNameParts(shelf.name,library.directorFamilies);
    title.replaceChildren(prefix&&prefix+' ',el('b','',family),suffix&&' '+suffix);
   }
   card.append(art,title,el('small','',count(shelf.count,shelf.type==='director'?'movie':'title')));
@@ -426,19 +426,28 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
   dialog.close();draw();
  };
 
+ function shelfOptions(kind){
+  const options=library.shelves.filter(s=>s.type===kind);
+  if(kind==='director'){
+   const compare=directorNameOrder(library.directorFamilies);
+   options.sort((a,b)=>compare(a.name,b.name));
+  }
+  fields[kind].replaceChildren(new Option('All '+names[kind].toLowerCase(),''),...options.map(s=>new Option(s.name,s.id)));
+ }
  return {
+  refreshFamilies(data){
+   if(data!==library)return;
+   const selected=fields.director.value;
+   shelfOptions('director');
+   fields.director.value=selected;
+   if(screen)draw(true);
+  },
   start(data,canConvert,profile,latest){
    library=data;conversion=canConvert;viewer=profile;
    history=latest;featured=null;screens.clear();
    $('rails').replaceChildren();
-   for(const kind of ['director','collection']){
-    const options=library.shelves.filter(s=>s.type===kind);
-    if(kind==='director'){
-     const compare=directorNameOrder();
-     options.sort((a,b)=>compare(a.name,b.name));
-    }
-    fields[kind].replaceChildren(new Option('All '+names[kind].toLowerCase(),''),...options.map(s=>new Option(s.name,s.id)));
-   }
+   shelfOptions('director');
+   shelfOptions('collection');
    const years=[...new Set(library.groups.map(g=>g.year).filter(Boolean))].sort().reverse();
    fields.year.replaceChildren(new Option('Any year',''),...years.map(year=>new Option(year,year)));
    go('home');

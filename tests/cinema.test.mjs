@@ -37,10 +37,12 @@ test('collection tabs include every matching link once and search all the titles
 
 test('director cards keep the credit in order and emphasize the family name on both shelves and favorites',()=>{
  const name='Bong Joon Ho',entry={id:'person:1',name,type:'director'};
- for(const card of [folderCard(name,titles,{},String,3,true),savedCard({entry,titles},{},String)]){
+ const families={[name]:'Bong'};
+ for(const card of [folderCard(name,titles,{},String,3,true,titles,families),savedCard({entry,titles},{},String,families)]){
   assert.match(card,/<strong>Bong <span class="name-suffix">Joon Ho<\/span><\/strong>/);
   assert.match(card,/aria-label="Bong Joon Ho, /);
  }
+ assert.match(folderCard(name,titles,{},String,3,false,titles,families),/>Bong <span class="name-suffix">Joon Ho<\/span><\/h3>/);
  assert.match(folderCard('Guillermo del Toro',titles,{},String,3,true),/Guillermo<\/span> del Toro<\/strong>/);
 });
 

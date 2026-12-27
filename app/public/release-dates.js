@@ -35,8 +35,8 @@ function sortShelves(entries,sort,ranks,{id,compare,count}){
  return entries.slice().sort((a,b)=>
   byCount*(count(a)-count(b))||byName*compare(a,b));
 }
-export function sortDirectors(entries,counts,sort,ranks){
- const compare=directorNameOrder();
+export function sortDirectors(entries,counts,sort,ranks,families){
+ const compare=directorNameOrder(families);
  return sortShelves(entries,sort,ranks,{
   id:([name])=>name,compare:([a],[b])=>compare(a,b),count:([name])=>counts.get(name)||0
  });
