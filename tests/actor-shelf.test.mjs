@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {actorSelection} from '../app/public/actor-shelf.js';
+import {actorFilterCount,actorSelection} from '../app/public/actor-shelf.js';
 import {missingTitle} from '../app/public/director-filmography.js';
 
 const today='2026-03-03';
@@ -31,6 +31,16 @@ test('All interleaves first air and release dates, keeping unknown dates last in
  assert.deepEqual(titles({sort:'title'}),['Adventure','Early','Guest','Sitcom','Tomorrow','Unannounced','Western']);
  assert.deepEqual(titles({sort:'prominence'}),['Tomorrow','Sitcom','Adventure','Guest','Western','Unannounced','Early']);
  assert.deepEqual(credits,original);
+});
+
+test('the filmography badge counts changes from the profile, including cleared defaults',()=>{
+ const filters={media:'movie',status:'',features:true,roles:true,owned:false,released:false};
+ const saved={...filters,tab:'highlights',highlightsSort:'prominence',allSort:'newest'};
+ assert.equal(actorFilterCount(filters,saved),0);
+ assert.equal(actorFilterCount({...filters,roles:false},saved),1);
+ assert.equal(actorFilterCount({...filters,media:'',features:false,owned:true},saved),3);
+ assert.equal(actorFilterCount({...filters,media:'tv',features:false},saved),1);
+ assert.equal(actorFilterCount({...filters,media:'tv',features:false},{...saved,media:'tv'}),0);
 });
 
 test('actor filters match catalogue watched status, local availability and release rules',()=>{

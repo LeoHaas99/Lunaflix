@@ -52,6 +52,12 @@ export function actorSelection(credits,options,titleFor,watched,today=localAirDa
  return {titles:sort==='prominence'?titles:sortCatalogue(titles,dates,sort,ranks),checks,unverified};
 }
 
+export function actorFilterCount(filters,defaults){
+ return Object.keys(filters).filter(key=>
+  filters[key]!==defaults[key]&&(key!=='features'||filters.media!=='tv')
+ ).length;
+}
+
 export function actorControls(tabs,draw){
  const bar=document.createElement('div'),filters=document.createElement('div');
  bar.className='actor-toolbar';
@@ -121,8 +127,8 @@ export function actorControls(tabs,draw){
    if(!reshuffle.parentNode)order.add(reshuffle);
   }else reshuffle.remove();
   order.value=current.sort;
-  const active=Object.values(values).filter(Boolean).length;
-  count.hidden=!active;count.textContent=active||'';
+  const changed=actorFilterCount(values,saved);
+  count.hidden=!changed;count.textContent=changed||'';
   return {...values,...current,featured:index===0};
  }
  return {apply,read};
