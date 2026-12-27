@@ -281,6 +281,9 @@ let section='',titles=new Map(),catalogue=null,home=null,currentId='',mode=null;
 // A manual popover escapes the scrolling grid and the Home carousel's clip.
 // It stays inside the original button, so the entire preview shares its
 // click, context menu and remote focus. Reuse the live artwork as logos load.
+// A saved title or credit can share an ID with a card on the previous
+// page. Keep preview and menu data scoped to the displayed button.
+export const shelfCards=new WeakMap();
 let preview,lastX,lastY;
 export const previewActive=()=>!!preview;
 function closePreview(){
@@ -291,10 +294,11 @@ function closePreview(){
  if(panel)panel.replaceWith(frame);
 }
 function previewLayout(card){
- const rect=card.getBoundingClientRect(),viewport=$('#gridViewport').getBoundingClientRect();
+ const shelf=card.closest('.shelf-results');
+ const rect=card.getBoundingClientRect(),viewport=(shelf||$('#gridViewport')).getBoundingClientRect();
  const bounds={
   left:Math.max(8,viewport.left),right:Math.min(innerWidth-8,viewport.right),
-  top:Math.max(8,$('#catalogueScroll').getBoundingClientRect().top),bottom:innerHeight-8
+  top:Math.max(8,(shelf||$('#catalogueScroll')).getBoundingClientRect().top),bottom:innerHeight-8
  };
  if(rect.bottom<=bounds.top||rect.top>=bounds.bottom||rect.right<=bounds.left||rect.left>=bounds.right)return;
  const size=expandedSize(innerWidth,innerHeight,document.documentElement.dataset.screen==='tv');
@@ -304,7 +308,7 @@ function previewLayout(card){
 }
 function expand(){
  const {card,focused}=preview;
- const group=titles.get(card.dataset.id);
+ const group=shelfCards.get(card)||titles.get(card.dataset.id);
  if(!group||!card.isConnected||card.closest('[inert],[hidden]')||!card.matches(focused?':focus':':hover')||
     document.querySelector('dialog[open]')||!$('#cardMenu').hidden)return closePreview();
  // Read the grid once, before moving artwork or showing the popover.
@@ -323,7 +327,7 @@ function expand(){
   badge.className='format-badge';badge.textContent=label;
   panel.querySelector('.preview-meta').append(badge);
  }
- panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,art));
+ panel.querySelector('.preview-info').textContent=[previewInfo(group,yearLabel(group,art)),group.role].filter(Boolean).join(' · ');
  panel.querySelector('.preview-story').textContent=art.overview||'';
  const meter=frame.querySelector('.film-progress');
  Object.assign(preview,{panel,frame,meter});
@@ -332,7 +336,13 @@ function expand(){
  panel.showPopover();
 }
 function highlight(card,focused=false){
- if(mode!=='expanded'){if(card)select(card.dataset.id);return;}
+ if(shelfCards.has(card)){
+  if(!cinematic()||!$('#previewOnPause').checked)return closePreview();
+ }else if(mode!=='expanded'){
+  closePreview();
+  if(card)select(card.dataset.id);
+  return;
+ }
  if(preview&&preview.card===card){
   if(preview.panel||focused)return;
   // Wait for a pause even when crossing a single wide tile. Measure from
@@ -354,7 +364,7 @@ function drawPreview(g){
  if(art.backdrop){if(img.getAttribute('src')!==art.backdrop)img.src=art.backdrop;img.hidden=false;}else{img.hidden=true;img.removeAttribute('src');}
 }
 export function refreshPreviewDirectors(id){
- if(section!=='collections'||!titles.get(id)?.missing)return;
+ if(section!=='collections'||!titles.get(id)?.missing||shelfCards.has(preview?.card))return;
  const group=titles.get(id);
  if(preview?.panel&&preview.card.dataset.id===id){
   preview.panel.querySelector('.preview-info').textContent=previewInfo(group,yearLabel(group,group.art));
@@ -417,7 +427,7 @@ export function bannerPage(page){
  }
  if(cinematic()&&currentId)page?.querySelector('.card[data-id="'+CSS.escape(currentId)+'"]')?.classList.add('featured');
 }
-const cardOf=e=>e.target.closest?.('#grid .card:not([disabled])');
+const cardOf=e=>e.target.closest?.(':is(#grid,.discovery-grid) .card:not([disabled])');
 document.addEventListener('focusin',e=>highlight(cardOf(e),true));
 document.addEventListener('focusout',e=>{
  if(preview?.card===e.target)closePreview();
@@ -425,7 +435,7 @@ document.addEventListener('focusout',e=>{
 document.addEventListener('pointerdown',e=>{
  const card=cardOf(e);
  if(card!==preview?.card)closePreview();
- if(card)select(card.dataset.id);
+ if(card&&!shelfCards.has(card))select(card.dataset.id);
 });
 document.addEventListener('pointermove',e=>{
  if(e.pointerType==='touch'||(e.clientX===lastX&&e.clientY===lastY))return;

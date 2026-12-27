@@ -5,7 +5,13 @@ const $=s=>document.querySelector(s);
 export function libraryPages({library,detail}){
  const main=$('main'),page=$('#insights'),body=$('#insightBody'),back=$('#insightBack');
  const title=$('#insightTitle'),label=$('#insightKicker');
- const stack=[],previousNav=[];
+ const stack=[],previousNav=[],search=$('#search');
+ const scroller=()=>body.querySelector('.shelf-results')||page;
+ function setSearch(input){
+  $('#shelfSearch')?.remove();
+  search.hidden=!!input;
+  if(input)search.after(input);
+ }
  let viewer,returnTo,previousY=0;
  function display(name,kicker,kind){
   title.textContent=name;label.textContent=kicker;page.dataset.page=kind;
@@ -21,7 +27,7 @@ export function libraryPages({library,detail}){
  function leave(restore=false){
   if(page.hidden)return;
   stack.length=0;
-  page.hidden=true;body.replaceChildren();
+  page.hidden=true;body.replaceChildren();setSearch(null);
   main.classList.remove('reading-page');delete main.dataset.page;
   for(const b of [$('#openWatchlist'),$('#navStats')]){
    b.classList.remove('active');b.removeAttribute('aria-current');
@@ -45,10 +51,17 @@ export function libraryPages({library,detail}){
    returnTo=from?null:document.activeElement;
   }
   if(from){
-   stack.push({from,prev:page.hidden?null:{name:title.textContent,kicker:label.textContent,kind:page.dataset.page,root:body.firstChild,top:page.scrollTop}});
+   stack.push({from,prev:page.hidden?null:{name:title.textContent,kicker:label.textContent,kind:page.dataset.page,root:body.firstChild,top:scroller().scrollTop,query:$('#shelfSearch')}});
    if($('#details').open)$('#details').close();
   }else stack.length=0;
   const root=document.createElement('div');
+  if(kind==='watchlist'||kind==='actor'){
+   const input=document.createElement('input');
+   input.id='shelfSearch';input.type='search';
+   input.placeholder=kind==='watchlist'?'Search watchlist':'Search titles or roles';
+   input.setAttribute('aria-label',input.placeholder);
+   setSearch(input);
+  }else setSearch(null);
   body.replaceChildren(root);display(name,kicker,kind);
   page.scrollTop=0;window.scrollTo({top:0,behavior:'instant'});
   requestAnimationFrame(()=>{if(root.isConnected&&!$('dialog[open]'))back.focus({preventScroll:true});});
@@ -57,8 +70,8 @@ export function libraryPages({library,detail}){
  back.onclick=()=>{
   const last=stack.pop();
   if(last?.prev){
-   const {name,kicker,kind,root,top}=last.prev;
-   display(name,kicker,kind);body.replaceChildren(root);page.scrollTop=top;
+   const {name,kicker,kind,root,top,query}=last.prev;
+   display(name,kicker,kind);body.replaceChildren(root);setSearch(query);scroller().scrollTop=top;
   }else leave(true);
   if(last?.from){
    detail(last.from.id);
@@ -66,6 +79,7 @@ export function libraryPages({library,detail}){
   }
  };
  document.addEventListener('click',e=>{
+  if(e.target.closest('#navSearch')&&$('#shelfSearch'))return;
   if(!page.hidden&&e.target.closest('#libraryNav [data-view],#navDirectors,#navSearch,.rail .brand,.topbar .brand,#favoriteList'))leave();
  },true);
  $('#search').addEventListener('focus',()=>leave());

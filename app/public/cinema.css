@@ -190,8 +190,8 @@ html[data-look=cinema] {
   .film-progress::-webkit-progress-value,.resume-time progress::-webkit-progress-value {background:var(--highlight)}
   .film-progress::-moz-progress-bar,.resume-time progress::-moz-progress-bar {background:var(--highlight)}
   .card,.folder-card {transition:transform .16s ease,opacity .18s}
-  #grid .card:is(:focus-visible,:focus) .poster,.card:focus-visible .poster {border:0;box-shadow:none}
-  .card:focus-visible,#grid .card:focus {outline:none}
+  :is(#grid,.discovery-grid) .card:is(:focus-visible,:focus) .poster,.card:focus-visible .poster {border:0;box-shadow:none}
+  .card:focus-visible,:is(#grid,.discovery-grid) .card:focus {outline:none}
   .card:focus-visible .poster,.folder-card:focus-visible {outline:2px solid var(--focus-color);outline-offset:-2px}
   .card:is(:focus-visible,:hover) h3 {color:var(--focus-color)}
   .shelf-name {font-family:inherit;font-weight:650;letter-spacing:-.025em}
@@ -480,7 +480,7 @@ html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
 }
 html[data-look=cinema][data-remote=on] {
   :is(button,a,summary,input,select):focus {outline:2px solid var(--focus-color);outline-offset:2px}
-  #grid .card:focus .poster {border:0;box-shadow:none;outline:2px solid var(--focus-color);outline-offset:-2px}
+  :is(#grid,.discovery-grid) .card:focus .poster {border:0;box-shadow:none;outline:2px solid var(--focus-color);outline-offset:-2px}
   .feature-actions button:focus {outline:none;position:relative}
   .feature-actions button:focus::after {
     content:"";position:absolute;bottom:-.43em;left:50%;transform:translateX(-50%);
@@ -720,7 +720,7 @@ html[data-look=cinema] {
     padding:3px var(--gut) 1.25em var(--left);margin-inline:calc(-1 * var(--left)) calc(-1 * var(--gut));
     scrollbar-gutter:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
   }
-  #grid:not(.continue-track),.favorite-grid {
+  #grid:not(.continue-track),.favorite-grid,#insights .discovery-grid {
     display:grid;grid-template-columns:repeat(max(2, var(--shelf-page) - 1),minmax(0,1fr));
     align-items:start;gap:var(--gap);
   }
@@ -747,9 +747,9 @@ html[data-look=cinema] {
   .tile-save[aria-pressed=true] .icon {fill:currentColor;color:var(--highlight)}
   .media-cell .tile-save:hover {background:#191c24;color:var(--highlight)}
   .media-cell .tile-save:focus-visible {outline:2px solid white}
-  :is(#grid,#recentGrid) :is(.catalogue-tile,.missing-title) {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
-  :is(#grid,#recentGrid) :is(.catalogue-tile,.missing-title) .poster {border:none;border-radius:var(--round);box-shadow:none}
-  #grid .missing-title :is(h3,p) {display:none}
+  :is(#grid,#recentGrid,.discovery-grid) :is(.catalogue-tile,.missing-title) {gap:0;align-self:start;background:none;position:relative;text-align:left;min-width:0}
+  :is(#grid,#recentGrid,.discovery-grid) :is(.catalogue-tile,.missing-title) .poster {border:none;border-radius:var(--round);box-shadow:none}
+  :is(#grid,.discovery-grid) .missing-title :is(h3,p) {display:none}
   .card .poster :is(.watched-eye,.tick) {
     display:grid;place-items:center;inset:.55em auto auto .55em;pointer-events:none;
     width:1.48em;height:1.48em;font-size:var(--meta);padding:0;border:none;border-radius:50%;
@@ -806,8 +806,8 @@ html[data-look=cinema] {
   }
   .scene-card .name-prefix ~ .name-suffix {display:inline;letter-spacing:.04em}
   /* The original button keeps its place while its live artwork is in the top layer. */
-  #grid .catalogue-tile:has(> .expanded-preview) {width:100%;aspect-ratio:16/9}
-  #grid .expanded-preview {
+  :is(#grid,.discovery-grid) .catalogue-tile:has(> .expanded-preview) {width:100%;aspect-ratio:16/9}
+  :is(#grid,.discovery-grid) .expanded-preview {
     position:fixed;inset:auto;margin:0;padding:0;border:none;overflow:hidden;isolation:isolate;
     container-type:inline-size;cursor:pointer;text-align:left;background:#080b12;color:white;border-radius:var(--round);
     box-shadow:0 1em 3em #000a,0 .25em 1em #0006;
@@ -835,7 +835,7 @@ html[data-look=cinema] {
     }
   }
   /* Let the artwork take the space above short descriptions without resizing the card. */
-  #catalogueScroll #grid .catalogue-tile .expanded-preview .poster {
+  :is(#catalogueScroll,.shelf-results) :is(#grid,.discovery-grid) .catalogue-tile .expanded-preview .poster {
     flex:1;min-height:0;aspect-ratio:auto;overflow:visible;border-radius:0;outline:none;filter:none;background:transparent;
     .cover {
       left:15%;width:100%;height:min(56.25cqw,100% + 14cqw);object-position:50% 30%;
@@ -846,12 +846,12 @@ html[data-look=cinema] {
     .movie-brand strong {text-align:left;font-size:6cqw;max-width:61%;margin:0 0 0 5%}
     .availability {display:none}
   }
-  #grid .catalogue-tile:focus-visible .expanded-preview,
-  &[data-remote=on] #grid .catalogue-tile:focus .expanded-preview {outline:2px solid var(--focus-color)}
-  &[data-screen=tv] #grid .expanded-preview .preview-copy {font-size:max(17px,3.02cqw)}
-  &[data-screen=tv][data-tv-text=extra] #grid .expanded-preview .preview-copy {font-size:max(19px,3.36cqw)}
+  :is(#grid,.discovery-grid) .catalogue-tile:focus-visible .expanded-preview,
+  &[data-remote=on] :is(#grid,.discovery-grid) .catalogue-tile:focus .expanded-preview {outline:2px solid var(--focus-color)}
+  &[data-screen=tv] :is(#grid,.discovery-grid) .expanded-preview .preview-copy {font-size:max(17px,3.02cqw)}
+  &[data-screen=tv][data-tv-text=extra] :is(#grid,.discovery-grid) .expanded-preview .preview-copy {font-size:max(19px,3.36cqw)}
   @media (prefers-reduced-motion:no-preference) {
-    #grid .expanded-preview {
+    :is(#grid,.discovery-grid) .expanded-preview {
       transform-origin:top left;
       animation:preview-open .36s cubic-bezier(.32,.1,.2,1);
       &::backdrop {animation:preview-dim .3s ease-out}

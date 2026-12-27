@@ -43,7 +43,7 @@ export function resetCataloguePosition(){
  $('#catalogueScroll').scrollTop=0;lastMain=null;railReturn=null;verticalFrom=null;
 }
 function toTop(){
- if(visible($('#insights'))&&!topDialog()){$('#insights').scrollTop=0;return focus($('#insightBack'),false);}
+ if(visible($('#insights'))&&!topDialog()){($('#insights .shelf-results')||$('#insights')).scrollTop=0;return focus($('#insightBack'),false);}
  if(topDialog()||!$('#cardMenu')?.hidden)return false;
  resetCataloguePosition();
  if(tv()&&cinema()&&catalogue())railReturn=describe(viewControl());

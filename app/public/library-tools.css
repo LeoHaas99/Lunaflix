@@ -8,14 +8,14 @@
 }
 .episode-gap,.missing-episodes{color:var(--accent);font-size:.84em;margin:.5em}
 #nextPrompt{width:min(92vw,580px);padding:2em}
-#libraryNews,.report-filters,.discover-search{display:flex;flex-wrap:wrap;align-items:center;gap:.55em}
+#libraryNews,.report-filters{display:flex;flex-wrap:wrap;align-items:center;gap:.55em}
 #libraryNews{margin:1.15em 0 .5em}
 #libraryNews[hidden]{display:none}
 #libraryNews button,#insights .secondary{
  color:inherit;background:color-mix(in srgb,currentColor 9%,transparent);border:1px solid var(--line);
  border-radius:.6em;padding:.58em .95em;font:600 .92em "Segoe UI",sans-serif;text-decoration:none
 }
-#libraryNews button:not(:first-child),.watch-toggle[aria-pressed=true],#insights button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--bg))}
+#libraryNews button:not(:first-child),.watch-toggle[aria-pressed=true],#insights .secondary[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--bg))}
 #nextPrompt{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:1.2em;box-shadow:0 2em 7em #0008}
 #nextPrompt::backdrop{background:#050605ba;backdrop-filter:blur(12px)}
 
@@ -38,29 +38,34 @@ html[data-screen=tv][data-look=cinema] .rail #libraryNav button{min-height:max(3
 #insightBody{min-height:12em;overflow-wrap:anywhere}
 #insights :is(input,select){font:inherit;font-size:.94em;color:inherit;background:var(--bg);border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:.48em;padding:.63em .8em;max-width:100%}
 #insights input[maxlength]{width:4em}
-.library-filters{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:.8em}
-.library-filters input[type=search]{width:15em}
-.discover-search{margin:.75em 0}
-.discover-search input{flex:1;min-width:10em}
-.find-watch{margin-top:.38em}
-.find-watch summary,.diary-import summary{width:fit-content;color:var(--accent);cursor:var(--paw-point,pointer)}
-.discovery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(10.2em,44%),1fr));gap:2em 1.16em;margin-top:1.2em}
-.discovery-grid article{display:flex;flex-direction:column;justify-content:space-between;gap:.5em;min-width:0}
-.discovery-tile,.cast-member{color:inherit;display:grid;text-align:left;gap:.22em;background:none;padding:0;align-content:start;grid-template-columns:minmax(0,1fr);width:100%;min-width:0}
-.discovery-tile .poster{width:100%;margin-bottom:.4em;border-radius:var(--round,.55em)}
-.discovery-tile .poster-title{font-size:1.32em}
-.discovery-tile strong,.cast-member strong{font-weight:600;line-height:1.3}
-.credit-role{font-style:italic}
-.discovery-actions{display:flex;align-items:center;gap:.4em .7em;flex-wrap:wrap;justify-content:space-between;font-size:.9em}
-.discovery-actions a{color:var(--accent);font-weight:600}
-.discovery-actions a:hover{text-decoration:underline}
-#insights .discovery-actions .watch-toggle{background:none;border:0;font-weight:500;padding:.35em .25em}
-#insights .discovery-actions [aria-pressed=true]{color:var(--accent)}
-#insights .more-titles,.discovery-grid .empty-report{grid-column:1/-1;justify-self:center}
+/* Keep the heading and the view switch on one line, outside the scrolling cards. */
+#insights:is([data-page=watchlist],[data-page=actor]){
+ display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);
+ align-items:center;gap:0 .75em;padding:0;overflow:hidden;
+ .insight-head{gap:.55em;min-width:0;margin:0;padding:.83em 0}
+ .insight-head>div{display:flex;align-items:baseline;gap:.7em;min-width:0}
+ #insightTitle{font:650 var(--cinema-heading,1.4em)/1.22 "Segoe UI",sans-serif;letter-spacing:-.028em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+ #insightKicker{order:1;font:400 1em/1.2 "Segoe UI",sans-serif;color:var(--muted);letter-spacing:normal;text-transform:none;white-space:nowrap}
+ #insightBack{background:none;border-radius:var(--action-corner,4px);width:2em;height:2.35em;padding:0;outline-offset:-1px}
+ #insightBody,#insightBody>div{display:contents}
+ .shelf-results{grid-column:1/-1;grid-row:2;align-self:stretch;overflow-y:auto;min-height:0;padding:4px 5px 1.25em;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+ .shelf-switch{display:flex;align-items:center;justify-content:end;gap:1.4em;margin-right:.35em}
+ .shelf-switch::after,.shelf-switch::before{display:none}
+ .shelf-switch button{position:relative;outline-offset:0;background:none;box-shadow:none;white-space:nowrap;min-height:2.35em;padding:0}
+ .shelf-switch button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;height:max(2px,.14em);background:var(--focus-color,var(--accent))}
+ @media(max-width:750px){
+  .shelf-switch{gap:.85em;font-size:.9em}
+  #insightKicker{display:none}
+ }
+}
+@media(max-width:540px){
+ #insights[data-page=watchlist]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+ #insights[data-page=watchlist] .shelf-switch{justify-content:space-between;margin:0 .4em .45em;gap:.3em}
+ #insights[data-page=watchlist] .shelf-results{grid-row:3}
+}
 .report-note,.empty-report,.cast-member small,#insights small,.fact-row span{color:color-mix(in srgb,var(--text) 69%,var(--panel));line-height:1.45}
-#insights button:hover,#libraryNews button:hover,.cast-head button:enabled:hover{color:var(--accent);box-shadow:inset 0 0 0 1px currentColor}
-#insights .discovery-tile:hover{box-shadow:none}
-#insights :focus-visible,.extra-facts :focus-visible,#libraryNews :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#insights button:not(.card):hover,#libraryNews button:hover,.cast-head button:enabled:hover{color:var(--accent);box-shadow:inset 0 0 0 1px currentColor}
+#insights :focus-visible:not(.card),.extra-facts :focus-visible,#libraryNews :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 
 /* Title pages */
 html[data-look=cinema] #details #detailContent[data-kind=movie] .detail-top{min-height:48dvh}
@@ -73,15 +78,24 @@ html[data-look=cinema] #details #detailContent[data-kind=movie] .detail-top{min-
 .cast-head button{font-size:.95em;padding:.45em .88em;color:inherit}
 .cast-head button[aria-label]{font:500 1.55em/1 "Segoe UI",sans-serif;padding:.12em .41em}
 .cast-head button[hidden]{display:none}
-.cast-grid{--people:8;display:grid;grid-template-columns:repeat(var(--people),minmax(0,1fr));gap:1.45em 1em}
-.cast-member{font-size:1em;line-height:1.3;overflow-wrap:anywhere}
-.cast-photo{display:grid;place-items:center;position:relative;aspect-ratio:1/1.1;border-radius:var(--round,.55em);background:color-mix(in srgb,var(--text) 10%,var(--bg));overflow:hidden;margin-bottom:.38em}
-.cast-photo span{color:var(--muted);font-size:2em}
+.cast-section{container-type:inline-size}
+.cast-grid{--people:3;display:grid;grid-template-columns:repeat(var(--people),minmax(0,1fr));gap:1em .65em}
+@container(min-width:36em){.cast-grid{--people:4}}
+@container(min-width:45em){.cast-grid{--people:5}}
+@container(min-width:54em){.cast-grid{--people:6}}
+@container(min-width:63em){.cast-grid{--people:7}}
+@container(min-width:72em){.cast-grid{--people:8}}
+@container(min-width:81em){.cast-grid{--people:9}}
+@container(min-width:90em){.cast-grid{--people:10}}
+@container(min-width:99em){.cast-grid{--people:11}}
+@container(min-width:108em){.cast-grid{--people:12}}
+.cast-member{display:flex;flex-direction:column;align-items:center;gap:.18em;padding:.25em 0;text-align:center;min-width:0;font-size:1em;line-height:1.3;overflow-wrap:anywhere}
+.cast-member strong{font-weight:600}
+.cast-member small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.cast-photo{display:grid;place-items:center;position:relative;width:min(5.6em,90%);aspect-ratio:1;border-radius:50%;background:color-mix(in srgb,var(--text) 10%,var(--bg));overflow:hidden;margin-bottom:.45em}
+.cast-photo span{color:var(--muted);font-size:1.5em}
 .cast-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%}
-.cast-member:hover .cast-photo,.discovery-tile:hover .poster{outline:2px solid var(--accent)}
-@media(max-width:1200px){.cast-grid{--people:7}}
-@media(max-width:900px){.cast-grid{--people:5}}
-@media(max-width:640px){.cast-grid{--people:3}.insight-head h1{font-size:1.95em}}
+.cast-member:hover .cast-photo{outline:2px solid var(--accent)}
 .scoreboard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8em;margin:1.35em 0}
 .scoreboard article,.report-chart{padding:1em 1.2em;background:color-mix(in srgb,var(--text) 5%,var(--panel));border-radius:.9em}
 .scoreboard strong{display:block;font-size:1.9em;letter-spacing:-.045em;color:var(--accent)}
@@ -98,9 +112,6 @@ html[data-look=cinema] #details #detailContent[data-kind=movie] .detail-top{min-
 .view-calendar i[data-intensity="1"]{background:color-mix(in srgb,var(--accent) 32%,transparent)}
 .view-calendar i[data-intensity="2"]{background:color-mix(in srgb,var(--accent) 63%,transparent)}
 .view-calendar i[data-intensity="3"]{background:var(--accent)}
-.diary-import{margin-top:.75em}
-.diary-import textarea{display:block;width:100%;box-sizing:border-box;margin:.7em 0;padding:.8em;resize:vertical;color:inherit;background:var(--bg);font:inherit;border:1px solid var(--line);border-radius:.65em}
-.diary-import input{max-width:100%;box-sizing:border-box}
 .diary-report{padding:1em 1.25em;border:1px solid var(--line);border-radius:.9em;margin:1.25em 0}
 .diary-report header,.diary-report header div{display:flex;flex-wrap:wrap;align-items:center;gap:.55em 1.25em;justify-content:space-between}
 .diary-report h3,.diary-report p{margin:.35em 0}

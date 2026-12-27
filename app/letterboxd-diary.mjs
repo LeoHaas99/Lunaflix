@@ -1,89 +1,7 @@
-// Keep diary history apart from resume points, watch flags and playback samples.
-// Imports are explicit, local and scoped to the selected viewer.
-import {validReleaseDate} from './public/release-dates.js';
-
+// Existing historical viewing records supplement measured playback.
 export const diaryKey=id=>'letterboxdDiary.'+id;
 const filmKey=({title,year})=>String(year)+'|'+title.normalize('NFKC').toLowerCase().trim();
 const matchKey=(name,year)=>year+'|'+name.normalize('NFKD').toLowerCase().replaceAll('&','and').replace(/[^\p{L}\p{N}]/gu,'');
-const limit=20000;
-
-export function* csvRows(value){
- const text=value.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
- let cells=[],cell='',quoted=false,closed=false;
- for(let i=0;i<=text.length;i++){
-  const c=text[i]??'\n';
-  if(quoted){
-   if(c!=='"')cell+=c;
-   else if(text[i+1]==='"'){cell+='"';i++;}
-   else{quoted=false;closed=true;}
-  }else if(c===','||c==='\n'){
-   if(cells.length>60)throw Error('Too many columns in this CSV.');
-   cells.push(cell.trim());cell='';closed=false;
-   if(c==='\n'){
-    if(cells.some(Boolean))yield cells;
-    cells=[];
-   }
-  }else if(c==='"'&&!cell&&!closed)quoted=true;
-  else if(!closed&&c!=='"')cell+=c;
-  else if(c.trim())throw Error('Invalid CSV quoting. Choose the original export.');
- }
- if(quoted)throw Error('Incomplete CSV. Check the last line and try again.');
-}
-
-export function parseDiary(csv){
- if(typeof csv!=='string'||!csv.trim()||Buffer.byteLength(csv)>4*1024*1024)throw Error('Choose a non-empty diary.csv up to 4 MB.');
- const rows=csvRows(csv),headers=rows.next().value?.map(h=>h.toLowerCase());
- if(!['name','year','watched date'].every(key=>headers?.includes(key)))throw Error('Choose diary.csv with Name, Year and Watched Date columns.');
- const entries=[];
- let line=1;
- for(const row of rows){
-  line++;
-  const value=name=>row[headers.indexOf(name)]||'';
-  const date=value('watched date'),title=value('name').replace(/\s+/g,' '),year=value('year');
-  const score=value('rating'),rating=Number(score),uri=value('letterboxd uri');
-  if(row.length!==headers.length||!title||title.length>500||!date||validReleaseDate(date)!==date||
-     year&&!/^\d{4}$/.test(year)||score&&(!Number.isInteger(rating*2)||rating<.5||rating>5)){
-   throw Error('Check the title, date, year and rating in diary row '+line+'. No changes were made.');
-  }
-  const entry={date,title,year,rating:score?rating:null,rewatch:/^(yes|true|1)$/i.test(value('rewatch'))};
-  if(uri.length<512&&/^https:\/\/(?:boxd\.it\/[a-z0-9]+|letterboxd\.com\/(?:[\w-]+\/)?film\/[\w-]+(?:\/\d+)?)\/?$/i.test(uri))entry.uri=uri;
-  // Optional explicit matches for alternative cuts and TV specials.
-  const match=Number(value('tmdb id')),seconds=Number(value('runtime seconds'));
-  if(Number.isSafeInteger(match)&&match>0)entry.tmdbId=match;
-  if(Number.isSafeInteger(seconds)&&seconds>0&&seconds<=86400)entry.runtime=seconds;
-  for(const flag of ['liked','reviewed'])if(headers.includes(flag))entry[flag]=/^(yes|true|1)$/i.test(value(flag));
-  entries.push(entry);
-  if(entries.length>limit)throw Error('The diary can contain up to '+limit+' entries.');
- }
- if(!entries.length)throw Error('No dated entries were found. Choose diary.csv.');
- return entries;
-}
-
-// An exported short URL can differ from the public diary link. Use the film,
-// actual viewing date and occurrence that day to merge either representation.
-export function mergeDiary(previous,incoming){
- const indexed=new Map();
- function add(entries){
-  const counts=new Map(),links=new Set();
-  for(const entry of entries){
-   const key=entry.date+'|'+filmKey(entry);
-   if(entry.uri){
-    const link=key+'|'+entry.uri;
-    if(links.has(link))continue;
-    links.add(link);
-   }
-   const n=counts.get(key)||0;
-   counts.set(key,n+1);
-   const slot=n+'|'+key,old=indexed.get(slot);
-   indexed.set(slot,{...old,...entry});
-  }
- }
- add(previous);
- const size=indexed.size;
- add(incoming);
- if(indexed.size>limit)throw Error('The combined diary exceeds '+limit+' entries.');
- return {added:indexed.size-size,entries:[...indexed.values()].sort((a,b)=>b.date.localeCompare(a.date))};
-}
 
 export function resolveDiary(entries,groups,art,homeMovies,profile){
  if(!entries.length)return [];
@@ -136,25 +54,4 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
   return {...entry,id:id||'diary:'+filmKey(entry),groupId:movie?.groupId,
    tmdbId:movie?.tmdbId||entry.tmdbId,duration:entry.runtime||movie?.duration||0};
  });
-}
-
-export function diaryImport({get,put,groups,metadata,homeMovies},p,arg){
- if(arg?.profile!==p.id)throw Error('The active viewer changed. Reopen Viewing statistics.');
- const key=diaryKey(p.id),prior=get(key,{revision:0,entries:[]});
- const incoming=parseDiary(arg.csv);
- const {entries,added}=mergeDiary(prior.entries,incoming);
- const resolved=resolveDiary(entries,groups(),metadata,homeMovies,p);
- const summary={revision:prior.revision,added,total:entries.length,first:entries.at(-1).date,last:entries[0].date,
-  matched:resolved.filter(e=>e.groupId).length,timed:resolved.filter(e=>e.duration).length};
- if(arg.save===true){
-  if(arg.revision!==prior.revision)throw Error('The diary changed on another screen. Preview the import again.');
-  // Freeze historical estimates at import. Later playback that day is a new
-  // viewing, even if an edition changes or leaves the library.
-  const snapshot=resolved.map(({id,groupId,duration,...row})=>({
-   ...row,runtime:duration||undefined,
-   overlapped:row.overlapped??!!p.viewingDays?.[row.date]?.[id]
-  }));
-  put(key,{entries:snapshot,revision:prior.revision+1});
- }
- return summary;
 }

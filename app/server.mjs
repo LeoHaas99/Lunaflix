@@ -41,7 +41,7 @@ import {numberRange,scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPar
 import {Artwork,libraryTitle} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
-import {episodeCatalogue,insights} from './library-insights.mjs';
+import {episodeCatalogue,insights,watchTitles} from './library-insights.mjs';
 import {filmInfo} from './film-info.mjs';
 import {markerService} from './episode-markers.mjs';
 import {finished} from './public/continue.js';
@@ -132,7 +132,7 @@ const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
 const info=filmInfo({art,provider,get,put,probe:formats.probe});
-const tools=insights({art,provider,info,get,put,profiles,
+const tools=insights({art,provider,info,get,logos,profiles,
  homeMovies:function*(){
   for(const row of db.prepare("SELECT value FROM kv WHERE key GLOB 'home.[0-9]*'").iterate())yield JSON.parse(row.value);
  },
@@ -302,7 +302,7 @@ const server=http.createServer(async(req,res)=>{
    await sessions.ready();const profile=viewer();
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:episodeCatalogue(itemsWithEditionLabels(),art.metadata,get),experience:experience(p),onlineSegments:get('onlineSegments',true),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:episodeCatalogue(itemsWithEditionLabels(),art.metadata,get),experience:{...experience(p),watchlist:watchTitles(p,get,logos)},onlineSegments:get('onlineSegments',true),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -338,8 +338,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='POST') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token) return json(res,403,{error:'Invalid session'});
    const limit=['/api/import/jobs','/api/import/inbox-cleanup','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
-   const bodyLimit=['/api/insights/diary','/api/insights/watch-import'].includes(url.pathname)?8*1024*1024:limit;
-   const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>bodyLimit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
+   const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    const roomKey=req.headers['x-lunaflix-room'];
    if(url.pathname.startsWith('/api/insights/'))return json(res,200,await tools(url.pathname.slice('/api/insights/'.length),arg,viewer()));

@@ -1,55 +1,5 @@
 const longDate=value=>new Date(value+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 
-export function diaryImport({root,api,library,refresh}){
- const profile=library().profile;
- const panel=document.createElement('details');
- panel.className='diary-import';
- panel.innerHTML='<summary>Import Letterboxd diary</summary>'+
-  '<p class="report-note">Choose diary.csv from your Letterboxd export or paste its contents. Only diary entries are stored locally for <strong></strong>. Watch flags and resume points stay unchanged.</p>'+
-  '<input type="file" accept=".csv,text/csv" aria-label="Letterboxd diary CSV">'+
-  '<textarea rows="4" spellcheck="false" aria-label="Paste diary CSV" placeholder="Paste CSV including the header row"></textarea>'+
-  '<div class="report-filters"><button type="button" class="secondary">Preview import</button><button type="button" class="primary" hidden>Save diary</button></div>'+
-  '<p class="report-note" role="status"></p>';
- panel.querySelector('strong').textContent=profile.name;
- const file=panel.querySelector('input'),text=panel.querySelector('textarea'),status=panel.querySelector('[role=status]');
- const [preview,save]=panel.querySelectorAll('button');
- const valid=()=>panel.isConnected&&profile.id===library().profile.id;
- let revision;
- function reset(){
-  save.hidden=true;revision=undefined;status.textContent='';
- }
- file.onchange=()=>{reset();text.value='';};
- text.oninput=()=>{reset();file.value='';};
- async function submit(apply){
-  if(!valid())return;
-  const upload=file.files[0];
-  if(!apply)reset();
-  for(const el of [file,text,preview,save])el.disabled=true;
-  try{
-   if(upload&&(!/\.csv$/i.test(upload.name)||upload.size>4194304))throw Error('Choose the extracted diary.csv file up to 4 MB.');
-   const csv=upload?await upload.text():text.value;
-   if(!valid())return;
-   if(!csv.trim())throw Error('Choose diary.csv or paste the contents first.');
-   const result=await api('diary',{csv,save:apply,revision,profile:profile.id});
-   if(!valid())return;
-   revision=result.revision;
-   if(apply){
-    text.value='';file.value='';save.hidden=true;
-    status.textContent='Saved for '+profile.name+' · '+result.total+' diary entries · '+result.added+' new.';
-    await refresh(result.last.slice(0,4));
-   }else{
-    status.textContent=profile.name+' · '+result.added+' new · '+result.total+' total entries from '+longDate(result.first)+' to '+longDate(result.last)+'. '+
-     result.matched+' in your library · '+result.timed+' with a runtime. An existing entry on the same date will be updated.';
-    save.textContent='Save diary for '+profile.name;save.hidden=false;
-   }
-  }catch(e){status.textContent=e.message;save.hidden=true;}
-  finally{for(const el of [file,text,preview,save])el.disabled=false;}
- }
- preview.onclick=()=>submit(false);
- save.onclick=()=>submit(true);
- root.append(panel);
-}
-
 export function diaryReport(body,diary,esc,time){
  const entries=diary.entries;
  if(!entries.length)return;

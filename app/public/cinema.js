@@ -400,7 +400,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
     } catch (error) { toast(error.message); }
     finally { saving = false; }
   };
-  $('#navSearch').onclick = () => search.focus();
+  $('#navSearch').onclick = () => ($('#shelfSearch') || search).focus();
   const filterArt = $('#filterArt');
   filterArt.onerror = () => { filterArt.hidden = true; };
   for (const dialog of [$('#toolsDialog'),$('#filterDialog')]) {

@@ -1,8 +1,7 @@
-import {watchlistImport} from './watchlist-import.mjs';
 import {missingEpisodes} from './public/continue.js';
 import {localAirDate,missingAiredSeasons} from './public/collection-seasons.js';
 import {statistics} from './viewing.mjs';
-import {diaryImport,diaryKey,resolveDiary} from './letterboxd-diary.mjs';
+import {diaryKey,resolveDiary} from './letterboxd-diary.mjs';
 import {creditMovies,creditSeries,matchFilmLibrary,matchSeriesLibrary} from './director-filmography.mjs';
 import {languageCode} from './public/audio.js';
 
@@ -21,7 +20,7 @@ export function watchEntry(group,meta){
  const tv=group.kind==='series',media=tv?'tv':'movie';
  const tmdbId=meta?.tmdbId;
  return {key:tmdbId?media+':'+tmdbId:'local:'+group.id,tmdbId,media,groupId:group.id,
-  title:group.title,releaseDate:meta?.releaseDate,poster:meta?.poster,overview:meta?.overview};
+  title:group.title,releaseDate:meta?.releaseDate,poster:meta?.poster,backdrop:meta?.backdrop,overview:meta?.overview};
 }
 
 export function health(groups,metadata,get,p,language={},today=localAirDate()){
@@ -101,12 +100,27 @@ export function completedFilmographies(p,groups,metadata,get,today=localAirDate(
  return complete.sort((a,b)=>b[1]-a[1]);
 }
 
-export function insights({art,provider,info,get,put,profiles,groups,items,guide,collections,homeMovies=()=>[]}){
- const importList=watchlistImport({profiles,groups,homeMovies,art,provider});
+function shelfTitles(entries,logos){
+ if(logos)logos.rememberShelf({
+  movies:entries.filter(t=>!t.groupId&&t.media!=='tv'&&t.tmdbId),
+  shows:entries.filter(t=>!t.groupId&&t.media==='tv'&&t.tmdbId)
+ });
+ return entries;
+}
+
+// Older saves held just a poster. Reuse the landscape art Home has already
+// cached without modifying the viewer's list or requesting title metadata.
+export function watchTitles(p,get,logos){
+ return shelfTitles((p.watchlist||[]).map(entry=>{
+  if(entry.backdrop||entry.media==='tv'||!entry.tmdbId||entry.groupId)return entry;
+  const cached=get('home.'+entry.tmdbId)?.title;
+  return cached?.tmdbId===entry.tmdbId&&cached.backdrop?{...entry,backdrop:cached.backdrop}:entry;
+ }),logos);
+}
+
+export function insights({art,provider,info,get,logos,profiles,groups,items,guide,collections,homeMovies=()=>[]}){
  const present=()=>new Map(groups().map(g=>[g.id,g]));
  async function updateList(p,arg){
-  const replacing=arg.replaceKey;
-  if(replacing&&(arg.profile!==p.id||arg.remove||!p.watchlist?.some(w=>w.key===replacing&&w.uri&&!w.tmdbId&&!w.groupId)))throw Error('This entry has changed. Reopen the watchlist.');
   const local=present().get(arg.id);
   const media=arg.media==='tv'?'tv':'movie';
   let entry;
@@ -127,31 +141,14 @@ export function insights({art,provider,info,get,put,profiles,groups,items,guide,
   }
   if(!entry)throw Error('Unable to verify this watchlist title.');
   const before=p.watchlist;
-  const same=w=>w.key===entry.key||entry.groupId&&entry.groupId===w.groupId;
-  let list;
-  if(replacing){
-   if(!before.some(w=>w.key===replacing))throw Error('The selected title has already changed.');
-   const exists=before.some(same);
-   list=before.flatMap(w=>w.key!==replacing?[w]:exists?[]:[{...w,...entry,title:w.title}]);
-  }else{
-   list=(before||[]).filter(w=>!same(w));
-   if(!arg.remove)list.unshift({...entry,saved:Date.now()});
-  }
+  const list=(before||[]).filter(w=>w.key!==entry.key&&(!entry.groupId||entry.groupId!==w.groupId));
+  if(!arg.remove)list.unshift({...entry,saved:Date.now()});
   p.watchlist=list;
   try{profiles.save();}catch(e){p.watchlist=before;throw e;}
-  return list;
+  return watchTitles(p,get,logos);
  }
  return async (route,arg,p)=>{
-  if(route==='watch-import'||route==='watch-match')return importList(route,arg,p);
   if(route==='watchlist')return updateList(p,arg);
-  if(route==='search'){
-   const query=String(arg.query||'').trim().slice(0,150);
-   if(!query)return [];
-   const media=arg.media==='tv'?'tv':'movie';
-   const result=await art.api('search/'+media,{query,language:'en-US',include_adult:'false'});
-   return (media==='movie'?creditMovies:creditSeries)(result.results||[]).map(t=>({...t,media}));
-  }
-  if(route==='diary')return diaryImport({get,put,groups,metadata:art.metadata,homeMovies},p,arg);
   if(route==='statistics'){
    const metadata=art.metadata,library=groups();
    const entries=get(diaryKey(p.id))?.entries||[];
@@ -184,9 +181,9 @@ export function insights({art,provider,info,get,put,profiles,groups,items,guide,
    const files=items(),metadata=art.metadata;
    const films=matchFilmLibrary(credits.filter(t=>t.media!=='tv'),files,metadata);
    const series=matchSeriesLibrary(credits.filter(t=>t.media==='tv'),files,metadata);
-   return {titles:credits.map(t=>({...t,groupId:(t.media==='tv'?series:films).byTmdbId.get(t.tmdbId)}))};
+   const titles=credits.map(t=>({...t,groupId:(t.media==='tv'?series:films).byTmdbId.get(t.tmdbId)}));
+   return {titles:shelfTitles(titles,logos)};
   }
-  if(route==='watch-items')return {list:p.watchlist||[]};
   const file=items().find(f=>f.id===arg.id);
   if(!file)throw Error('This file is unavailable.');
   if(route==='file')return info.technical(file);

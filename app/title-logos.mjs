@@ -50,7 +50,7 @@ export function titleLogos(art,get,put,now=Date.now){
   return Object.fromEntries(await Promise.all(ids.map(async id=>[id,await read(media,id)])));
  }
  // Missing titles have no group in the library. Only allow images for IDs
- // returned by a director or collection query from this server.
+ // returned by the server for a collection, filmography or saved watchlist.
  const missing=new Map();
  function rememberShelf(result){
   for(const [media,rows] of [['movie',result.movies],['tv',result.shows]]){

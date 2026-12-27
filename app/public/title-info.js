@@ -3,14 +3,14 @@ import {movieVersions} from './movie-versions.js';
 const $=s=>document.querySelector(s);
 
 export function titleInfo({api,esc,button,watch,actor,image}){
- let returning;
+ let returning,resize;
  function castRow(panel,people,g){
   const strip=document.createElement('section');
   strip.className='cast-section';
   strip.innerHTML='<div class="cast-head"><h3>Cast</h3><div></div></div><div class="cast-grid"></div>';
   panel.append(strip);
   const grid=strip.lastChild,controls=strip.firstChild.lastChild;
-  let start=0,expanded=false;
+  let start=0,expanded=false,columns;
   const size=()=>parseInt(getComputedStyle(grid).getPropertyValue('--people'))||7;
   const more=button(controls,'Show all',()=>{expanded=!expanded;start=0;draw();});
   const prev=button(controls,'‹',()=>page(-1)),next=button(controls,'›',()=>page(1));
@@ -21,7 +21,7 @@ export function titleInfo({api,esc,button,watch,actor,image}){
    if(document.activeElement===document.body)(step>0?grid.firstChild:grid.lastChild)?.focus();
   }
   function draw(){
-   const count=size();
+   const count=columns=size();
    if(people.length<=count){start=0;expanded=false;}
    more.hidden=people.length<=count;
    more.textContent=expanded?'Show fewer':'Show all '+people.length;
@@ -45,6 +45,14 @@ export function titleInfo({api,esc,button,watch,actor,image}){
     }
    }
   }
+  resize=new ResizeObserver(()=>{
+   if(!grid.isConnected||!$('#details').open||columns===size())return;
+   const selected=grid.contains(document.activeElement)?document.activeElement.dataset.actor:null;
+   if(selected&&!expanded)start=Math.floor(people.findIndex(p=>String(p.id)===selected)/size())*size();
+   draw();
+   if(selected)grid.querySelector('[data-actor="'+selected+'"]')?.focus({preventScroll:true});
+  });
+  resize.observe(grid);
   if(returning?.id===g.id){
    const context=returning;returning=null;
    start=context.start;expanded=context.expanded;draw();
@@ -112,7 +120,9 @@ export function titleInfo({api,esc,button,watch,actor,image}){
   options.addEventListener('toggle',show);
   if(options.open)show();
  }
+ $('#details').addEventListener('close',()=>{if(!$('#details').open)resize?.disconnect();});
  return function attach(content,g,progress){
+  resize?.disconnect();
   const actions=content.querySelector('.actions'),file=progress?.file||(g.kind==='movie'?movieVersions(g.files)[0]:g.files[0]);
   watch(actions,g);
   if(!file)return;
@@ -122,7 +132,7 @@ export function titleInfo({api,esc,button,watch,actor,image}){
   content.querySelector('.detail-top').after(panel);
   async function fill(){
    const {facts}=await api('info',{id:file.id});
-   if(!panel.isConnected)return;
+   if(!panel.isConnected||!$('#details').open)return;
    if(facts?.cast?.length)castRow(panel,facts.cast,g);
    else panel.remove();
   }

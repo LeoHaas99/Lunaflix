@@ -9,7 +9,7 @@ import {directorNameOrder} from './director-names.js';
 import {connectSeriesDetailSeasons} from './series-detail-seasons.js';
 import {connectEpisodes,episodeHeading,episodeRow,selectAfterPlayback} from './episodes.js';
 import {localAirDate,seasonName,seasonBadge,seasonId,seasonShows,seasonPlayback,ownedSeasonIndex,seasonTypeAllowed,collectionSeasonCards,createSeasonLoader} from './collection-seasons.js';
-import {connectBrowse,renderBanners,bannerPage,refreshPreviewDirectors,previewActive} from './browse.js';
+import {connectBrowse,shelfCards,renderBanners,bannerPage,refreshPreviewDirectors,previewActive} from './browse.js';
 import {browseView} from './browse-defaults.js';
 import {favoriteCatalog,favoriteContents,favoriteSections,connectFavorites} from './favorites.js';
 import {collectionLinks,sourceKey,hasCollectionTMDB} from './collection-links.js';
@@ -36,7 +36,7 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
 let startupBusy=false;
-const tools=libraryTools({post,esc,toast,load,detail,showMissingDetails,poster,library:()=>library,groups:()=>groups});
+const tools=libraryTools({post,esc,toast,load,detail,renderCatalogue,library:()=>library,groups:()=>groups});
 const playerOverlay=$('#playerOverlay');
 playerOverlay.onchange=async()=>{
  playerOverlay.disabled=true;
@@ -121,6 +121,37 @@ function recommendationCard(g,art){
  return `<button class="card film-tile landscape-tile${g.missing?' missing-title':''}" data-id="${esc(g.id)}" aria-label="${esc(label)}">
   ${poster(cover,true,false,filmMeter(p),true)}
  </button>`;
+}
+function libraryCard(g,{home=false,row,mixed=false,linked=false,lengthOrder,showHidden=false,hidden}={}){
+ if(home&&cinematic()&&row==='watch')return resumeCard(g);
+ if(g.missing){
+  const show=g.kind==='series',isHidden=showHidden&&hidden.has(hiddenKey(g));
+  return `<button class="card missing-title ${cinematic()?'catalogue-tile landscape-tile ':''}${show?'missing-show':'missing-movie'}" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, ${g.seriesId?seasonName(g.season)+', ':show?'TV show, ':''}not in library${isHidden?', hidden in this collection':''}">${poster(g,true,isHidden,'',cinematic())}<h3>${esc(g.title)}</h3><p>${esc([show?'TV show':linked?'Movie':'',g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
+ }
+ const seconds=lengthOrder&&movieSeconds(g,lengthOrder);
+ const runtime=lengthOrder?(seconds?Math.ceil(seconds/60)+' min':'Runtime unknown'):'';
+ if(cinematic())return catalogueCard(g,runtime,home&&row==='recent');
+ const year=yearLabel(g,g.art||library.artwork?.[g.id]);
+ const meta=g.seriesId?['TV show',year,countLabel(g.files.length,'episode')].filter(Boolean).join(' · '):mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[runtime,year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
+ // Keep the title ID for the banner, focus and context menu. On Home the
+ // progress shown on this card also identifies the exact file to launch.
+ const progress=home?progressFor(g):null;
+ const playAttr=progress?` data-play-file="${esc(progress.file.id)}"`:'';
+ const action=progress?(progress.nextUp?'Play next episode of':'Resume'):'Open';
+ return `<button class="card" data-id="${esc(g.id)}"${playAttr} aria-label="${action} ${esc(g.title)}${g.seriesId?', '+seasonName(g.season):''}${(g.seriesId||g.kind==='movie')&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${progress?progressMarkup(progress):''}</button>`;
+}
+function renderCatalogue(container,titles){
+ container.innerHTML='<div class="grid discovery-grid">'+titles.map(g=>libraryCard(g)).join('')+'</div>';
+ if(!titles.length){
+  container.innerHTML='<p class="empty-report">No titles here.</p>';
+  return;
+ }
+ for(const [i,card] of [...container.firstChild.children].entries()){
+  const title=titles[i];
+  shelfCards.set(card,title);
+  if(title.role)card.setAttribute('aria-label',card.getAttribute('aria-label')+', '+title.role);
+  if(cinematic())cardLogos.show(card.querySelector('.poster'),title);
+ }
 }
 function catalogueCard(g,runtime='',recent=false){
  const year=yearLabel(g,g.art||library.artwork?.[g.id]);
@@ -493,24 +524,7 @@ function render(){
    const name=movie?'Movies':mixed?'Collections':cinematic()?'TV Shows':'Series';
    showPageHeading(name,reading?count+' · Reading runtimes…':count,record?.name||(folderMode?folder:''));
   }
-  const titleCard=g=>{
-   if(home&&cinematic()&&row==='watch')return resumeCard(g);
-   if(g.missing){
-    const show=g.kind==='series',isHidden=showHidden&&hidden.has(hiddenKey(g));
-    return `<button class="card missing-title ${cinematic()?'catalogue-tile landscape-tile ':''}${show?'missing-show':'missing-movie'}" data-id="${esc(g.id)}" aria-label="Open ${esc(g.title)}, ${g.seriesId?seasonName(g.season)+', ':show?'TV show, ':''}not in library${isHidden?', hidden in this collection':''}">${poster(g,true,isHidden,'',cinematic())}<h3>${esc(g.title)}</h3><p>${esc([show?'TV show':linked?'Movie':'',g.year,...g.directors].filter(Boolean).join(' · '))}</p></button>`;
-   }
-   const seconds=lengthOrder&&movieSeconds(g,lengthOrder);
-   const runtime=lengthOrder?(seconds?Math.ceil(seconds/60)+' min':'Runtime unknown'):'';
-   if(cinematic())return catalogueCard(g,runtime,home&&row==='recent');
-   const year=yearLabel(g,g.art||library.artwork?.[g.id]);
-   const meta=g.seriesId?['TV show',year,countLabel(g.files.length,'episode')].filter(Boolean).join(' · '):mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[runtime,year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
-   // Keep the title ID for the banner, focus and context menu. On Home the
-   // progress shown on this card also identifies the exact file to launch.
-   const progress=home?progressFor(g):null;
-   const playAttr=progress?` data-play-file="${esc(progress.file.id)}"`:'';
-   const action=progress?(progress.nextUp?'Play next episode of':'Resume'):'Open';
-   return `<button class="card" data-id="${esc(g.id)}"${playAttr} aria-label="${action} ${esc(g.title)}${g.seriesId?', '+seasonName(g.season):''}${(g.seriesId||g.kind==='movie')&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${progress?progressMarkup(progress):''}</button>`;
-  };
+  const titleCard=g=>libraryCard(g,{home,row,mixed,linked,lengthOrder,showHidden,hidden});
   $('#grid').innerHTML=saved?sections.map(({name,kind,items})=>{
    const shelf=kind!=='movie'&&kind!=='series';
    const cards=items.map(shelf?s=>savedCard(s,library.artwork,esc,library.directorFamilies):titleCard).join('');
@@ -643,6 +657,8 @@ function openSeasonMenu(trigger,focusFirst=true){
 // Owned recommendations share one dialog. Leave the original grid opener intact.
 const detailHistory=[];
 function openTitleCard(card){
+ const listed=shelfCards.get(card);
+ if(listed?.missing)return showMissingDetails(listed,false,null);
  if(card.closest('#details .related')){
   detailHistory.push({id:current,selected:card.dataset.id,top:$('#details').scrollTop,
    options:$('#detailContent .title-options')?.open,seasonChoices});
@@ -961,7 +977,7 @@ $('#phoneAccess').onclick=async()=>{
  }catch{status.textContent='Could not load phone access settings.';}
 };
 $('#settingsDialog').addEventListener('close',()=>{$('#phoneAccessStatus').textContent='';});
-document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();$('#search').focus();}});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();($('#shelfSearch')||$('#search')).focus();}});
 function navigateTo(section,shortcut=null){
  const returning=section==='favorites'&&fromFavorites;
  fromFavorites=view==='favorites'&&shortcut?{
@@ -1225,9 +1241,9 @@ function closeCardMenu(restore=false){
 function openCardMenu(card,x,y){
  const dialog=card.closest('dialog');
  if(dialog&&(!card.closest('#details .related')||card.matches('.missing-title')))return;
- const g=seasonCards.get(card.dataset.id)||groups.find(g=>g.id===card.dataset.id)||collectionFilms.title(card.dataset.id)||filmography.title(card.dataset.id);
+ const g=shelfCards.get(card)||seasonCards.get(card.dataset.id)||groups.find(g=>g.id===card.dataset.id)||collectionFilms.title(card.dataset.id)||filmography.title(card.dataset.id);
  menuSeason=g?.seriesId?g:null;
- menuMissing=missingTarget(g);menuRemote=g?.missing?g:null;
+ menuMissing=shelfCards.has(card)?null:missingTarget(g);menuRemote=g?.missing?g:null;
  if(!g||g.missing&&!menuMissing&&!g.missingFromOwned&&g.kind!=='movie'){closeCardMenu();return;}
  menuGroup=g.id;menuCard=card;
  const scope=g.kind==='series'?'entire series':'movie';
@@ -1263,10 +1279,11 @@ cardMenu.addEventListener('click',async e=>{
  const action=e.target.closest('[data-action]')?.dataset.action;if(!action)return;
  closeCardMenu(true);
  if(menuRemote){
-  if(menuMissing&&!sameShelf(menuMissing)||(menuSeason?!seasonCards.get(menuGroup)?.missing:!collectionFilms.title(menuGroup)&&!filmography.title(menuGroup)))return;
+  const listed=shelfCards.get(menuCard);
+  if(!listed&&(menuMissing&&!sameShelf(menuMissing)||(menuSeason?!seasonCards.get(menuGroup)?.missing:!collectionFilms.title(menuGroup)&&!filmography.title(menuGroup))))return;
   if(action==='collection'&&menuRemote.kind==='movie')collectionEditor.open({mode:'choose',tmdbMovie:menuRemote.art});
   else if(action==='visibility'&&menuMissing)await toggleHidden(menuMissing);
-  else if(action==='details')detail(menuGroup);
+  else if(action==='details')listed?openTitleCard(menuCard):detail(menuGroup);
   return;
  }
  if(menuSeason){

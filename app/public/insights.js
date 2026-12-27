@@ -1,4 +1,4 @@
-import {diaryImport,diaryReport} from './diary.js';
+import {diaryReport} from './diary.js';
 const $=s=>document.querySelector(s);
 const size=n=>n>1e12?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB';
 const time=s=>s<60?s+'s':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
@@ -51,10 +51,6 @@ export function reports({api,esc,detail,open,button,library,load}){
     if(stats.complete.length)body.insertAdjacentHTML('beforeend',bars('Completed director shelves · all owned films',stats.complete,n=>n+' films'));
    }catch(e){body.textContent=e.message;}
   }
-  diaryImport({root,api,library,refresh:async latest=>{
-   if(![...year.options].some(o=>o.value===latest))year.add(new Option(latest,latest));
-   year.value=latest;month.value='0';await show();
-  }});
   year.onchange=month.onchange=show;void show();
  };
  $('#openHealth').onclick=()=>{
