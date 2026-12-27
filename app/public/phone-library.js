@@ -6,6 +6,9 @@ import {sortCatalogue,sortCollections,sortDirectors,yearLabel} from './release-d
 export const titleSorts={title:'Title A–Z',newest:'Newest first',oldest:'Oldest first',lastAdded:'Last added',firstAdded:'First added',shortest:'Shortest first',longest:'Longest first',random:'Random'};
 export const resumeSorts={recent:'Last watched',remaining:'Fewest minutes left',oldest:'Least recently watched',title:'Title A–Z'};
 export const shelfSorts={name:'Name A–Z',nameDesc:'Name Z–A',mostTitles:'Most titles',fewestTitles:'Fewest titles',random:'Random'};
+const seriesSorts={title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:titleSorts.random};
+const favoriteSorts={title:'Name A–Z',nameDesc:'Name Z–A',random:'Random'};
+const directorSorts={...shelfSorts,name:'Family name A–Z',nameDesc:'Family name Z–A'};
 const byName=(a,b)=>a.name.localeCompare(b.name);
 const directoryKind=kind=>kind==='director'||kind==='collection';
 const byEpisode=(a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||
@@ -66,8 +69,45 @@ export function initialFilters(view){
   sort:view==='continue'?'recent':view==='recent'?'lastAdded':['director','collection'].includes(view)?'name':'title'};
 }
 
+// The toolbar, filter sheet and saved preferences must agree. A hidden
+// filter should never be able to remove a title from a different view.
+export function browseControls(view,kind='',shelf){
+ const saved=view==='favorites',resume=view==='continue',directory=directoryKind(view);
+ const fixed=['movie','series','recent','director'].includes(view)||shelf?.type==='director';
+ const tv=view==='series'||!fixed&&kind==='series';
+ const shortcuts=saved&&directoryKind(kind);
+ const fields={
+  status:!saved&&!resume,source:view==='collection',kind:!fixed,singles:view==='director',starred:!saved,
+  director:!shortcuts&&!tv&&!directory&&shelf?.type!=='director',
+  collection:!shortcuts&&!directory&&shelf?.type!=='collection',
+  length:!shortcuts&&!tv,year:!shortcuts,missing:!shortcuts
+ };
+ const sorts=saved?favoriteSorts:resume?resumeSorts:view==='director'?directorSorts:
+  view==='collection'?shelfSorts:tv?seriesSorts:titleSorts;
+ const tab=saved||view==='director'?null:resume?'kind':view==='collection'?'source':'status';
+ return {fields,sorts,tab};
+}
+
+export function effectiveFilters(view,filters,shelf){
+ const {fields,sorts}=browseControls(view,filters.kind,shelf);
+ const result={...filters},defaults=initialFilters(view);
+ for(const [key,visible] of Object.entries(fields))if(!visible)result[key]=defaults[key];
+ if(!Object.hasOwn(sorts,result.sort))result.sort=defaults.sort;
+ return result;
+}
+
+export function rememberedFilters(view,stored){
+ const filters=initialFilters(view);
+ if(view==='continue'&&['movie','series'].includes(stored?.kind))filters.kind=stored.kind;
+ if(view==='director'&&stored?.singles===true)filters.singles=true;
+ if(['','watched','unwatched','progress'].includes(stored?.status))filters.status=stored.status;
+ filters.sort=stored?.sort;
+ return effectiveFilters(view,filters);
+}
+
 export function filterLibrary(library,history,{view,shelf,query='',filters,conversion},ranks){
  const {groups,art,shelves}=library;
+ filters=effectiveFilters(view,filters,shelf);
  const {kind,status,director,collection,year,length,missing,starred,sort,singles}=filters;
  const term=fold(query.trim());
  const directory=directoryKind(view),saved=view==='favorites';

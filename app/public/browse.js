@@ -216,6 +216,7 @@ export function connectBrowse(redraw,post,resetPosition){
    directory=overview;
    if(active===key){showOrder();return;}
    active=key;
+   $('.filters .watch-switch').hidden=key==='favorites';
    if(active)applyView();else applyContinue();
    if(key==='directors')applyDiscovery();
    if(key==='collections'){applyCollectionDiscovery();applyCollectionOrder();collectionSource.select('all');}
@@ -223,7 +224,7 @@ export function connectBrowse(redraw,post,resetPosition){
   sortTitles(list,artwork){return sortCatalogue(list,artwork,titleOrder.value,titleOrder.ranks);},
   sortDirectors(entries,counts,families){return sortDirectors(entries,counts,directorOrder.value,directorOrder.ranks,families);},
   sortCollections(entries){return sortCollections(entries,collectionOrder.value,collectionOrder.ranks);},
-  restoreFilters({status,order}){setStatus(status);titleOrder.value=order;showOrder();},
+  restoreFavoriteOrder(order){titleOrder.value=order;showOrder();},
   open(){if(saving)return;draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';},
   get continueKind(){return continueKind.value;},
   get collectionSource(){return collectionSource.value;},

@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {createPhoneServer,phoneBrowse} from '../app/phone.mjs';
 import {Profiles} from '../app/profiles.mjs';
 import {favoriteCatalog,updateFavorites} from '../app/public/favorites.js';
-import {filterLibrary,initialFilters,isWatched,phoneLibrary,playbackTarget,savedEntry} from '../app/public/phone-library.js';
+import {browseControls,filterLibrary,initialFilters,isWatched,phoneLibrary,playbackTarget,rememberedFilters,savedEntry} from '../app/public/phone-library.js';
 
 const movie={kind:'movie',groupId:'film',title:'The Winter',year:2000,collection:'Winter',path:'C:/private/movie.mp4',playable:true,addedAt:15};
 const episode={kind:'series',groupId:'show',title:'The North',season:1,playable:true,path:'C:/private/show.mp4'};
@@ -112,6 +112,41 @@ test('favorite shelves do not save every movie and legacy folder favorites can b
  assert.deepEqual(ids(query('favorites',{sort:'nameDesc'}).shelves),['person:42','pair']);
  const ranks=new Map([['pair',.8],['person:42',.3]]);
  assert.deepEqual(ids(query('favorites',{sort:'random'},'',null,ranks).shelves),['person:42','pair']);
+});
+
+test('Favorites and Continue Watching ignore legacy watch filters in the library and on Home',()=>{
+ for(const status of ['watched','unwatched','progress']){
+  for(const view of ['favorites','continue']){
+   assert.equal(browseControls(view).fields.status,false);
+   assert.equal(rememberedFilters(view,{status}).status,'');
+   assert.deepEqual(query(view,{status}),query(view));
+  }
+  assert.equal(rememberedFilters('movie',{status}).status,status);
+ }
+ assert.equal(browseControls('favorites').tab,null);
+ assert.equal(browseControls('continue').tab,'kind');
+ assert.equal(browseControls('director').tab,null);
+ assert.equal(browseControls('shelf').tab,'status');
+ assert.equal(rememberedFilters('favorites',{status:'progress',sort:'nameDesc'}).sort,'nameDesc');
+ const resume=rememberedFilters('continue',{status:'watched',sort:'remaining',kind:'series'});
+ assert.equal(resume.sort,'remaining');
+ assert.deepEqual(ids(query('continue',resume).titles),['show']);
+});
+
+test('phone controls and results drop incompatible movie filters for shows and favorite shortcuts',()=>{
+ for(const view of ['all','search','shelf','series']){
+  const {fields,sorts}=browseControls(view,'series');
+  assert.equal(fields.length,false);
+  assert.equal(fields.director,false);
+  assert.deepEqual(Object.keys(sorts),['title','newest','oldest','random']);
+  assert.deepEqual(ids(query(view,{kind:'series',length:'short',director:'person:42',sort:'shortest'}).titles),['show']);
+ }
+ assert.ok(browseControls('movie').sorts.longest);
+ for(const [kind,id] of [['director','person:42'],['collection','pair']]){
+  const {fields}=browseControls('favorites',kind);
+  for(const key of ['director','collection','year','length','missing','starred'])assert.equal(fields[key],false);
+  assert.deepEqual(ids(query('favorites',{kind,length:'long',year:'1984',missing:true}).shelves),[id]);
+ }
 });
 
 test('continue cards and play targets resume the correct file and advance across seasons',()=>{

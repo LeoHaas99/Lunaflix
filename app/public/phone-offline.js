@@ -201,12 +201,20 @@ export function offlineLibrary(openGroup,remove){
   return tile;
  }
  function draw(){
+  const mixed=groups.some(g=>g.kind==='movie')&&groups.some(g=>g.kind==='series');
+  const partial=groups.some(g=>g.entry.inProgress)&&groups.some(g=>!g.entry.inProgress);
+  if(tab==='progress'?!partial:!mixed)tab='';
   const visible=selectDownloads(groups,tab,search.value,order.value);
   const hasTitles=!!groups.length;
   $('saved-tools').hidden=find.hidden=!hasTitles;
+  tabs.hidden=!mixed&&!partial;
+  order.parentElement.hidden=groups.length<2;
   if(!hasTitles){toggleSearch(false);edit(false);}
   if(managing)selection();
-  for(const button of tabs.children)button.setAttribute('aria-pressed',String(tab===button.value));
+  for(const button of tabs.children){
+   button.hidden=button.value==='progress'?!partial:!!button.value&&!mixed;
+   button.setAttribute('aria-pressed',String(tab===button.value));
+  }
   $('saved-count').textContent=count(visible.length,'title');
   $('saved-order-name').textContent=order.selectedOptions[0].text;
   feature.hidden=!hasTitles||!!tab||!search.hidden||managing;

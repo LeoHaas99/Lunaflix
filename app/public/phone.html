@@ -138,7 +138,7 @@
         <button id="download-reconnect" class="secondary" data-glyph="refresh" hidden>Reconnect</button>
         <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
       </div>
-      <div class="saved-history">
+      <div class="saved-history" hidden>
         <select id="saved-viewer" aria-label="Watching downloads as" hidden></select>
         <button id="sync-history" class="secondary" data-glyph="refresh" aria-label="Sync progress now">
           <small id="history-sync" role="status">Sync progress</small>
@@ -183,7 +183,7 @@
       <div class="saved-footer">
         <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
         <small id="sync-status" role="status"></small>
-        <small>Downloads are shared on this phone. Progress syncs both ways for the selected profile on home Wi-Fi. Tap the sync time above to refresh now. Clearing app data removes downloads and unsynced progress.</small>
+        <small id="saved-note">Downloads are shared on this phone. Progress syncs both ways for the selected profile on home Wi-Fi. Tap the sync time above to refresh now. Clearing app data removes downloads and unsynced progress.</small>
       </div>
     </dialog>
     <section id="library" aria-label="Library" hidden>
@@ -237,6 +237,9 @@
           <div id="watch" class="tabs" role="group" aria-label="Watched status">
             <button value="">All</button><button value="unwatched">Unwatched</button><button value="watched">Watched</button><button value="progress">In progress</button>
           </div>
+          <div id="continue-tabs" class="tabs" role="group" aria-label="Continue watching type" hidden>
+            <button value="">All</button><button value="movie">Movies</button><button value="series">TV Shows</button>
+          </div>
           <div id="collection-tabs" class="tabs" role="group" aria-label="Filter collections by link" hidden>
             <button value="">All</button><button value="actor">Actor</button><button value="studio">Studio</button>
           </div>
@@ -244,7 +247,7 @@
         <div class="heading result-line">
           <span id="count" role="status"></span>
           <button id="card-view" class="secondary" hidden></button>
-          <button id="reshuffle" data-glyph="shuffle" aria-label="Shuffle again" hidden>Shuffle</button>
+          <button id="reshuffle" data-glyph="shuffle" aria-label="Shuffle again" hidden><span>Shuffle</span></button>
           <label class="sort-control" data-glyph="sort"><span id="order-name"></span><select id="order" aria-label="Sort by"></select></label>
         </div>
         <div id="results"></div>
@@ -271,7 +274,7 @@
       <form id="filter-form">
         <label>Sort by<select name="sort"></select></label>
         <label>Collection link<select name="source"><option value="">All</option><option value="actor">Actor</option><option value="studio">Studio</option></select></label>
-        <label>Watched status<select name="status">
+        <label><span id="watch-label">Watched status</span><select name="status">
           <option value="">All</option><option value="unwatched">Unwatched</option>
           <option value="watched">Watched</option><option value="progress">In progress</option>
         </select></label>

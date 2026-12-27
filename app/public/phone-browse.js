@@ -4,7 +4,7 @@ import {movieRuntime} from './phone-movies.js';
 import {filmSearchURL,missingTitle} from './director-filmography.js';
 import {directorNameParts,directorNameOrder} from './director-names.js';
 import {connectCategories,categoryTitles,addMovieLogo,connectCardLogos} from './home-categories.js';
-import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,titleSorts,shelfSorts,resumeSorts} from './phone-library.js';
+import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,browseControls,effectiveFilters,rememberedFilters,resumeSorts} from './phone-library.js';
 
 const $=id=>document.getElementById(id);
 const count=(n,word='title')=>n+' '+word+(n===1?'':'s');
@@ -41,10 +41,11 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
  const cardLogos=connectCardLogos(loadLogos);
  const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
  const fields=form.elements,order=$('order'),section=$('section');
+ const tabs={status:$('watch'),source:$('collection-tabs'),kind:$('continue-tabs')};
  const kindOptions=Array.from(fields.kind.options);
  const favoriteKinds=[new Option('All favorites',''),...kindOptions.slice(1),new Option('Directors','director'),new Option('Collections','collection')];
  const screens=new Map();
- let library,history,conversion,screen,parent,featured,choices=[],items=[],viewer,portrait=false;
+ let library,history,conversion,screen,parent,featured,choices=[],items=[],viewer,portrait=false,linkedCollections=false;
  for(const node of document.querySelectorAll('[data-glyph]'))node.prepend(glyph(node.dataset.glyph));
  function favorite(button,target){
   const saved=savedEntry(target,history);
@@ -375,36 +376,66 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   cards.append(...list.map(make));
   $('results').append(el('h3','',label),cards);
  }
+ function sortOptions(select,sorts,value){
+  if(select.sorts!==sorts){
+   select.replaceChildren(...Object.entries(sorts).map(([id,text])=>new Option(text,id)));
+   select.sorts=sorts;
+  }
+  select.value=Object.hasOwn(sorts,value)?value:initialFilters(screen.view).sort;
+ }
+ function emptyMessage(filtered){
+  const {view,shelf}=screen;
+  if(view==='favorites'&&!history.favorites?.length)
+   return ['No favorites yet','Open a movie, show, director or collection and tap the heart to save it here.'];
+  if(shelf&&!shelf.count)return ['No titles on this PC','This collection has no titles in your library.'];
+  if(filtered)return ['No matches','Try another search or change your filters.',true];
+  if(view==='continue')return ['Nothing to continue yet','Start a movie or show to see it here. Your next episode will appear here too.'];
+  if(view==='recent')return ['No recent movies','Movies with an added date will appear here.'];
+  if(view==='director'&&library.shelves.some(s=>s.type==='director'&&s.count===1))
+   return ['No directors to show','Try including directors with only one movie in Filters.'];
+  if(view==='collection')return ['No collections yet','Create a collection on the PC to see it here.'];
+  if(view==='favorites')return ['No available favorites','Check that your saved items are available on the PC.'];
+  return ['Nothing here yet','Add titles to your library on the PC to see them here.'];
+ }
  function draw(keep=false){
   cardLogos.reset();
-  const {view,filters,shelf}=screen;
+  const {view,shelf}=screen;
   if(view==='home')return home();
+  const filters=screen.filters=effectiveFilters(view,screen.filters,shelf);
+  const {sorts,tab}=browseControls(view,filters.kind,shelf);
+  const {titles,shelves}=results();
   $('browse').classList.toggle('portrait',portrait);
   const layout=$('card-view');
-  layout.hidden=directory(view)||['continue','search'].includes(view);
-  layout.replaceChildren(glyph(portrait?'film':'library'),portrait?'Wide':'Posters');
+  layout.hidden=!titles.length||['continue','search'].includes(view);
+  layout.replaceChildren(glyph(portrait?'film':'library'),el('span','',portrait?'Wide':'Posters'));
   layout.setAttribute('aria-label',portrait?'Show landscape cards':'Show posters');
   updateCategories(view==='recent',library);
-  const {titles,shelves}=results();
   if(shelf)favorite($('save-shelf'),shelf);
-  const collections=view==='collection',tabKey=collections?'source':'status';
-  $('watch').hidden=collections;$('collection-tabs').hidden=!collections;
-  for(const button of $(collections?'collection-tabs':'watch').children)button.setAttribute('aria-pressed',String(button.value===filters[tabKey]));
-  const active=Object.keys(filters).filter(key=>![tabKey,'sort'].includes(key)&&filters[key]).length;
+  for(const [key,row] of Object.entries(tabs)){
+   row.hidden=key!==tab||key==='source'&&!linkedCollections;
+   if(!row.hidden)for(const button of row.children)button.setAttribute('aria-pressed',String(button.value===filters[key]));
+  }
+  const active=Object.keys(filters).filter(key=>![tab,'sort'].includes(key)&&filters[key]).length;
   $('filter-count').textContent=active;
   $('filter-count').hidden=!active;
-  order.value=filters.sort;
+  sortOptions(order,sorts,filters.sort);
   $('order-name').textContent=order.selectedOptions[0].text;
-  $('reshuffle').hidden=filters.sort!=='random';
+  const canSort=titles.length+shelves.length>1;
+  order.parentElement.hidden=!canSort;
+  $('reshuffle').hidden=!canSort||filters.sort!=='random';
   $('count').textContent=resultCount({titles,shelves},view);
   $('results').replaceChildren();
   const empty=!titles.length&&!shelves.length;
+  const filtered=active||tab&&filters[tab]||screen.query.trim();
+  // Keep the way out of a narrow search, even when it has no matches.
+  $('tools').hidden=empty&&!filtered&&view!=='director';
+  $('count').parentElement.hidden=empty;
   $('empty').hidden=!empty;
   if(empty){
-   const none=view==='favorites'&&!history.favorites?.length;
-   $('empty').querySelector('h3').textContent=none?'No favorites yet':shelf&&!shelf.count?'No titles on this PC':'No matches';
-   $('empty').querySelector('p').textContent=none?'Open a movie, show, director or collection and tap the heart to save it here.':shelf&&!shelf.count?'This collection has no titles in your library.':'Try another search or change your filters.';
-   $('reset').hidden=none||!!shelf&&!shelf.count;
+   const [heading,hint,reset]=emptyMessage(filtered);
+   $('empty').querySelector('h3').textContent=heading;
+   $('empty').querySelector('p').textContent=hint;
+   $('reset').hidden=!reset;
   }
   if(view==='favorites'){
    for(const kind of ['movie','series'])category(names[kind],titles.filter(g=>g.kind===kind),titleCard,'posters');
@@ -424,28 +455,15 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   try{localStorage.setItem('lunaflix-posters.'+viewer,String(portrait));}catch{}
   draw(true);
  };
- function orders(view){
-  if(view==='director')return {...shelfSorts,name:'Family name A–Z',nameDesc:'Family name Z–A'};
-  if(view==='collection')return shelfSorts;
-  if(view==='favorites')return {title:'Name A–Z',nameDesc:'Name Z–A',random:'Random'};
-  if(view==='continue')return resumeSorts;
-  if(view==='series')return {title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:'Random'};
-  return titleSorts;
- }
  function defaults(view){
-  const filters=initialFilters(view);
   try{
    const stored=JSON.parse(localStorage.getItem('lunaflix-browse.'+viewer+'.'+view));
-   if(Object.hasOwn(orders(view),stored?.sort))filters.sort=stored.sort;
-   if(['','watched','unwatched','progress'].includes(stored?.status))filters.status=stored.status;
-   if(stored?.singles===true)filters.singles=true;
-   if(view==='continue'&&['movie','series'].includes(stored?.kind))filters.kind=stored.kind;
-  }catch{}
-  return filters;
+   return rememberedFilters(view,stored);
+  }catch{return initialFilters(view);}
  }
  function go(view,shelf,returning=false){
   if(!library||$('library').hidden||!screen&&view!=='home')return;
-  if(shelf)parent={screen,top:window.scrollY,limit:grid.childElementCount,parent};
+  if(shelf)parent={screen,tab:parent?.tab||screen.view,top:window.scrollY,limit:grid.childElementCount,parent};
   else if(!returning)parent=null;
   if(!screens.has(view)||shelf){
    const filters=defaults(view);
@@ -461,7 +479,7 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   $('home').hidden=!onHome;$('browse').hidden=onHome;
   $('surprise').hidden=!onHome||choices.length<2;
   document.body.classList.toggle('at-home',onHome);
-  const tab=parent?.screen.view||view;
+  const tab=parent?.tab||view;
   for(const button of $('navigation').children){
    if(button.dataset.view===(['home','favorites','search'].includes(tab)?tab:'all'))button.setAttribute('aria-current','page');
    else button.removeAttribute('aria-current');
@@ -475,8 +493,10 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
    $('save-shelf').hidden=!shelf;
    $('return').hidden=!shelf;
    search.value=screen.query;
-   search.placeholder=matchMedia('(max-width:23rem)').matches?'Search':directory(view)?'Search '+names[view].toLowerCase():'Title, year or director';
-   order.replaceChildren(...Object.entries(orders(view)).map(([id,text])=>new Option(text,id)));
+   const label=shelf?'Search this shelf':view==='series'?'Search TV shows':view==='continue'?'Search titles':
+    view==='movie'||view==='recent'?'Search movies':directory(view)||view==='favorites'?'Search '+names[view].toLowerCase():'Search library';
+   search.setAttribute('aria-label',label);
+   search.placeholder=matchMedia('(max-width:23rem)').matches?'Search':label;
   }
   if(returning)screen.limit=parent.limit;
   draw(returning);
@@ -492,8 +512,9 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
  search.onkeydown=event=>{if(event.key==='Enter')search.blur();};
  order.onchange=()=>{screen.filters.sort=order.value;draw();};
  $('reshuffle').onclick=()=>{screen.ranks.clear();draw();};
- for(const button of $('watch').children)button.onclick=()=>{screen.filters.status=button.value;draw();};
- for(const button of $('collection-tabs').children)button.onclick=()=>{screen.filters.source=button.value;draw();};
+ for(const [key,row] of Object.entries(tabs)){
+  for(const button of row.children)button.onclick=()=>{screen.filters[key]=button.value;draw();};
+ }
  $('reset').onclick=()=>{
   screen.filters=initialFilters(screen.view);
   screen.query=search.value='';
@@ -502,11 +523,10 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
 
  function preview(){
   const {view,shelf}=screen;
-  const fixed=['movie','series','recent','director'].includes(view)||shelf?.type==='director';
-  const tv=view==='series'||!fixed&&fields.kind.value==='series';
-  const show={kind:!fixed,singles:view==='director',source:view==='collection',starred:view!=='favorites',
-   director:!tv&&!directory(view)&&shelf?.type!=='director',collection:!directory(view)&&shelf?.type!=='collection',
-   length:!tv};
+  const {fields:show,sorts}=browseControls(view,fields.kind.value,shelf);
+  if(!linkedCollections)show.source=false;
+  for(const key of ['director','collection','year'])if(fields[key].options.length<2)show[key]=false;
+  sortOptions(fields.sort,sorts,fields.sort.value);
   const draft=initialFilters(view);
   for(const key of Object.keys(draft)){
    const field=fields.namedItem(key);
@@ -526,9 +546,11 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
  }
  $('filters').onclick=()=>{
   fields.kind.replaceChildren(...(screen.view==='favorites'?favoriteKinds:kindOptions));
-  fields.sort.replaceChildren(...Array.from(order.options,o=>o.cloneNode(true)));
+  sortOptions(fields.sort,order.sorts,screen.filters.sort);
   fields.remember.checked=false;
-  $('remember-label').textContent=screen.view==='continue'?'Save order, status and type for this phone':'Save order and status for this phone';
+  $('watch-label').textContent=screen.view==='director'?'Watch status of movies':screen.view==='collection'?'Watch status of titles in the collection':'Watched status';
+  $('remember-label').textContent=screen.view==='favorites'?'Save order for this phone':
+   screen.view==='continue'?'Save order and type for this phone':'Save order and status for this phone';
   fill(screen.filters);
   dialog.showModal();
   dialog.scrollTop=0;
@@ -541,7 +563,11 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   screen.filters=preview();
   if(fields.remember.checked){
    const {status,sort,singles,kind}=screen.filters;
-   try{localStorage.setItem('lunaflix-browse.'+viewer+'.'+screen.view,JSON.stringify({status,sort,singles,kind}));}
+   const saved={sort};
+   if(screen.view==='continue')saved.kind=kind;
+   if(screen.view==='director')saved.singles=singles;
+   if(!fields.status.parentElement.hidden)saved.status=status;
+   try{localStorage.setItem('lunaflix-browse.'+viewer+'.'+screen.view,JSON.stringify(saved));}
    catch{$('status').textContent='These preferences will last until you reload.';}
   }
   dialog.close();draw();
@@ -569,6 +595,16 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
    try{portrait=localStorage.getItem('lunaflix-posters.'+viewer)==='true';}catch{}
    history=latest;featured=null;screens.clear();
    $('rails').replaceChildren();
+   const collections=library.shelves.filter(s=>s.type==='collection');
+   linkedCollections=false;
+   for(const button of tabs.source.children){
+    if(!button.value)continue;
+    const linked=collections.filter(s=>s.linkTypes?.includes(button.value)).length;
+    button.hidden=!linked||linked===collections.length;
+    const option=fields.source.querySelector('[value="'+button.value+'"]');
+    option.hidden=option.disabled=button.hidden;
+    if(!button.hidden)linkedCollections=true;
+   }
    shelfOptions('director');
    shelfOptions('collection');
    const years=[...new Set(library.groups.map(g=>g.year).filter(Boolean))].sort().reverse();

@@ -196,7 +196,18 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 .tabs [aria-pressed=true]::after { content:""; position:absolute; bottom:-1px; height:3px; width:100%; background:var(--highlight); animation:underline .16s ease-out; }
 @keyframes underline { from { transform:scaleX(.35); } }
 .result-line { font-size:.86rem; color:var(--muted); margin-bottom:.25rem; }
-#count { margin-right:auto; }
+#browse .result-line { min-height:44px; white-space:nowrap; }
+#count { margin-right:auto; flex:none; }
+#browse .sort-control { min-width:0; }
+#order-name { overflow:hidden; text-overflow:ellipsis; }
+#card-view,#reshuffle { min-width:44px; flex:none; }
+@media (max-width:26rem) {
+ #browse .result-line { gap:.25rem; }
+ #reshuffle span { display:none; }
+}
+@media (max-width:22rem) {
+ #card-view span { display:none; }
+}
 .sort-control,#reshuffle { color:var(--text); font-weight:570; }
 #reshuffle { background:none; padding:0; color:var(--highlight); }
 .result-line .icon { width:1rem; }

@@ -253,6 +253,7 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
     acknowledge=clearStaged;
    }
    const copies=viewer&&downloads.loaded?downloads.copies():[];
+   if(downloads.loaded)refresh.parentElement.hidden=!pending.length&&!copies.length;
    if(!pending.length&&!copies.length){
     if(requested)message('No downloads to sync');
     return;
@@ -270,6 +271,7 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
     retry=pushed.retry;
     if(!retry)held.clear();
     received(pushed);
+    if(!retry&&!copies.length&&downloads.loaded)refresh.parentElement.hidden=true;
    }
    if(!copies.length||profile.value!==viewer)return;
    // If a write couldn't be acknowledged, leave that copy untouched. Also

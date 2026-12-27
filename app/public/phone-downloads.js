@@ -498,6 +498,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  }
  function render(){
   const all=[...saved.values()];
+  $('saved-note').hidden=!all.some(file=>!file.incomplete);
   const total=all.reduce((sum,file)=>sum+(file.size||0)+(file.subtitles?.size||0),0);
   sync.hidden=!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
   if(!all.length)syncStatus.textContent='';

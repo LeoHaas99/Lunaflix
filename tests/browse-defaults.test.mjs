@@ -69,8 +69,10 @@ test('each browsing view has its own draft, temporary filters and reset target',
  edit('titles');assert.equal(fields.sort.value,'oldest','closing and reopening discards unsaved changes');
  control.enter('favorites');control.open();assert.equal(fields.section.value,'titles');
  assert.deepEqual(live(),['','title']);
- control.restoreFilters({status:'watched',order:'newest'});assert.deepEqual(live(),['watched','newest']);
+ assert.equal(get('.filters .watch-switch').hidden,true);
+ control.restoreFavoriteOrder('newest');assert.deepEqual(live(),['','newest']);
  control.enter('titles');assert.deepEqual(live(),['watched','oldest']);
+ assert.equal(get('.filters .watch-switch').hidden,false);
  control.enter(browseView('home'));control.open();assert.equal(fields.section.value,'home');
  const home=()=>{
   assert.deepEqual(kinds.filter(b=>b['aria-pressed']==='true').map(b=>b.value),[control.continueKind]);

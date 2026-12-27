@@ -386,14 +386,12 @@ function render(){
   const remote=directorRemote||collectionRemote;
   enterShelf(overview?'collections':folderOverview?'directors':saved?'favorites':null);
   let list=overview||saved?[]:filtered(allowMissing&&folderOverview,split),shelfLibrary=library,missingCount=0;
-  let sections=[],savedCount=0,canFilterSaved=false;
+  let sections=[],savedCount=0;
   if(saved){
    const {shelves,titles}=favoriteContents(favorites.targets,groups,library.customCollections,$('#favoriteKind').value,$('#search').value);
-   const status=$('#status').value;
-   list=browse.sortTitles(titles.filter(g=>!status||(status==='watched')===watched(g)),library.artwork);
+   list=browse.sortTitles(titles,library.artwork);
    sections=favoriteSections(list,shelves);
    savedCount=shelves.length+list.length;
-   canFilterSaved=!!titles.length;
   }
   // On TV the two Home tabs share a grid. Switching to recent movies must
   // leave the Home banner and its resume target on the current watch list.
@@ -443,7 +441,7 @@ function render(){
   $('main').dataset.section=view;$('main').dataset.row=row;$('#catalogueToolbar').hidden=home;
   $('#gridViewport').classList.toggle('continue-viewport',home);$('#grid').classList.toggle('continue-track',home);$('#grid').style.transform='';
   $('#continueControls').hidden=!home||list.length<=pageSize();$('.hero').hidden=!home;
-  $('.layout-bar').hidden=$('#movieLayouts').hidden=!movie;$('.filters').hidden=home||overview||saved&&!canFilterSaved;
+  $('.layout-bar').hidden=$('#movieLayouts').hidden=!movie;$('.filters').hidden=home||overview||saved&&!list.length;
   $('#folderBack').hidden=!folderMode||!folder;$('#collectionField').hidden=folderMode||mixed||saved;
   $('#sortField').hidden=cinematic();$('#sortControl').hidden=home||overview;
   $('#showFilters').hidden=saved;
@@ -526,7 +524,7 @@ function render(){
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
   if(home&&row!=='watch')$('#empty').textContent={recent:'No films in your library yet.',search:'No titles match your search.'}[row];
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
-  if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Open a movie, show, director or collection and select the heart to save it here.':$('#search').value?'No favorites match your search.':canFilterSaved&&$('#status').value?'No saved titles match this watch status.':'No favorites in this category yet.';
+  if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Open a movie, show, director or collection and select the heart to save it here.':$('#search').value?'No favorites match your search.':'No favorites in this category yet.';
  }finally{
   const movies=view==='home'&&cinematic()&&row!=='search'?groups.filter(g=>g.kind==='movie'):[];
   if(!movies.length)daily.hidden=true;
@@ -954,7 +952,7 @@ function navigateTo(section,shortcut=null){
  const returning=section==='favorites'&&fromFavorites;
  fromFavorites=view==='favorites'&&shortcut?{
   profile:library.profile.id,shortcut,query:$('#search').value,scope:$('#favoriteKind').value,
-  status:$('#status').value,order:$('#sort').value,top:$('#catalogueScroll').scrollTop
+  order:$('#sort').value,top:$('#catalogueScroll').scrollTop
  }:null;
  enterShelf(null);window.scrollTo({top:0,behavior:'instant'});
  if(view==='collections'||section==='collections'||shortcut||cinematic())$('#search').value='';
@@ -962,7 +960,7 @@ function navigateTo(section,shortcut=null){
   $('#favoriteKind').value=returning?.scope||'all';
   if(returning){
    $('#search').value=returning.query;
-   browse.enter('favorites');browse.restoreFilters(returning);
+   browse.enter('favorites');browse.restoreFavoriteOrder(returning.order);
   }
  }
  view=section;collectionOverviewQuery='';openedCollectionId=shortcut?.type==='collection'?shortcut.id:null;
