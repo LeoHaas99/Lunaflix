@@ -187,9 +187,10 @@ test('a restarted writer reclaims an interrupted transfer and keeps a completed 
 
 test('saved episodes and local positions survive replay and completion until manual deletion',async t=>{
  const {root}=storage(t),progress=[];
- await saveDownload(file,video(),new AbortController().signal,n=>progress.push(n));
+ await saveDownload({...file,audioLanguage:'ko'},video(),new AbortController().signal,n=>progress.push(n));
  assert.deepEqual(progress,[3,6]);
  const [saved]=await savedTitles();
+ assert.equal(saved.audioLanguage,'ko');
  assert.equal(saved.episode,4);assert.equal(saved.private,undefined);
  savePosition(file.id,3.5);assert.equal(savedPosition(file.id),3.5);
  savePosition(file.id,0);assert.equal(savedPosition(file.id),0);

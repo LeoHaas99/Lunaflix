@@ -110,6 +110,7 @@ internal sealed class MpcSession : IDisposable {
     uint pid;
     Process process;
     bool disconnected,positionReceived,audioChosen,subtitleChosen;
+    int? subtitleAudioIndex,subtitleBeforeAuto;
     public IntPtr Target { get; private set; }
     public Action<int> Direction {get;set;}
     public Action YieldRequested {get;set;}
@@ -187,6 +188,7 @@ internal sealed class MpcSession : IDisposable {
                     playMode=null;CancelYield();
                     Loaded=false; Duration=0; Seconds=0;
                     Sound=new Tracks(); Captions=new Tracks();audioChosen=subtitleChosen=false;
+                    subtitleAudioIndex=subtitleBeforeAuto=null;
                 }
                 break;
             case PlayMode:
@@ -286,17 +288,38 @@ internal sealed class MpcSession : IDisposable {
         audioChosen=true;
         return index;
     }
-    internal void InitialSubtitle(string preferred){
-        if(!Loaded||subtitleChosen||Captions.Names.Length==0)return;
+    internal int? UpdateSubtitles(string preferred){
+        if(!Loaded||Captions.Names.Length==0)return null;
+        // Only automatic subtitles follow later audio switches. Explicit Off
+        // and a viewer's own track selection both take precedence.
+        if(subtitleChosen&&(!subtitleAudioIndex.HasValue||subtitleAudioIndex.Value==Sound.Selected))return null;
         int? index=Captions.PreferredSubtitle(preferred);
+        if(!index.HasValue){
+            subtitleAudioIndex=Sound.Selected;
+            var audio=Sound.Language(Sound.Selected);
+            if(audio!=null&&audio!="en"&&audio!="de"){
+                int? english=Captions.PreferredSubtitle("en");
+                if(english>=0&&english!=Captions.Selected){
+                    if(!subtitleBeforeAuto.HasValue)subtitleBeforeAuto=Captions.Selected;
+                    index=english;
+                }
+            }else{
+                // Undo only a change made by this rule.
+                index=subtitleBeforeAuto;
+                subtitleBeforeAuto=null;
+            }
+        }
         if(index.HasValue&&index.Value!=Captions.Selected){
+            subtitleChosen=false;
             Send(SetSubtitle,index.Value.ToString(CultureInfo.InvariantCulture));
             Send(GetSubtitles);
         }
         // Ignore automatic selection, including a missing-language fallback.
         subtitleChosen=true;
+        return index;
     }
     void ReportSubtitle(){
+        subtitleAudioIndex=subtitleBeforeAuto=null;
         var language=Captions.SubtitleLanguage(Captions.Selected);
         if(language!=null&&SubtitleChanged!=null)SubtitleChanged(language);
     }

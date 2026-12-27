@@ -74,8 +74,8 @@ export async function writeJSON(folder,name,value){
  }
 }
 
-export function offlineMetadata({id,groupId,kind,title,year,season,episode,episodeTitle,edition}){
- return {id,groupId,kind,title,year,season,episode,episodeTitle,edition};
+export function offlineMetadata({id,groupId,kind,title,year,season,episode,episodeTitle,edition,audioLanguage}){
+ return {id,groupId,kind,title,year,season,episode,episodeTitle,edition,audioLanguage};
 }
 
 export async function partialDownload(root,id){

@@ -26,7 +26,9 @@ In Cinema Settings, select a section on the left. On TV, press Up or Down to swi
 
 When you switch audio languages, your profile remembers your choice for that movie or show. It takes priority over the original when you resume or replay the movie, open another edition, or watch the next episode. If the language is missing, Lunaflix uses the usual fallback for that file and keeps your choice.
 
-**Subtitles.** Choose a subtitle language or **Off** during playback. Your profile remembers it separately from audio for that movie or show, even when track numbers change. Lunaflix prefers full subtitles over forced ones in the chosen language. If it can’t find that language, subtitles stay off for that file and your choice carries forward. Until you make a choice, the player uses its usual settings.
+**Subtitles.** When the selected audio is in a language other than English or German, Lunaflix automatically turns on English subtitles if available. Switching back to English or German restores the previous subtitle setting. If the player can’t identify the audio language, it leaves the default alone.
+
+Choose a subtitle language or **Off** during playback to override this rule. Your profile remembers that choice separately from audio for each movie or show, even when track numbers change. Lunaflix prefers full subtitles over forced ones in the chosen language. If it can’t find your chosen language, subtitles stay off for that file and your choice carries forward.
 
 **Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the timeline to seek, use the curved arrows to jump 10 seconds, or open the gear for audio tracks, subtitles and MPC-BE settings. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
 
@@ -164,7 +166,7 @@ Enter the account token in the masked Windows dialog. Lunaflix verifies the clie
 
 If streaming stalls or fails, try a lower quality or choose **Prepare full MP4**. Lunaflix also uses this fallback when the browser can't stream segments or the movie duration is unavailable. A prepared file has a single resolution, capped at 1080p for Auto. Preparation can take several minutes. Lunaflix keeps one prepared copy in its data folder and leaves your original media untouched. If the phone can't play the HEVC copy, choose **Prepare H.264 copy**.
 
-**Phone settings.** Tap the gear beside your profile picture to choose a theme, poster size, streaming quality, text subtitle size and preferred subtitle language. This browser saves settings separately for each viewer. The preferred language applies until you choose subtitles or **Off** for a movie or show. Lunaflix tries a full text track first, then a full PGS or VobSub track, then a forced track in that language. Choices made while watching downloads stay on this phone.
+**Phone settings.** Tap the gear beside your profile picture to choose a theme, poster size, streaming quality, text subtitle size and preferred subtitle language. **Automatic** follows the audio language. A saved phone setting such as **Off** or a specific language still applies until you change it. A choice made during playback takes priority for that movie or show. Lunaflix tries a full text track first, then a full PGS or VobSub track, then a forced track in that language. Choices made while watching downloads stay on this phone.
 
 **Phone subtitles.** During playback, use **Subtitles** to choose a track or turn subtitles off. Put a matching SRT or WebVTT file beside the video, for example `Film.en.srt` or `Film.de.vtt` for `Film.mkv`. With FFmpeg configured and ffprobe beside it, Lunaflix also offers embedded text tracks, embedded Blu-ray **PGS** and DVD **VobSub** tracks and matching ASS or SSA files. Large files can take time to read.
 

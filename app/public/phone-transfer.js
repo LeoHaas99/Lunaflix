@@ -143,6 +143,8 @@ async function transfer(job,conversion,signal,report,manager){
   signal.throwIfAborted();
   const state=await prepare(job,signal,retry);
   retry=false;
+  // Keep the language of the actual converted track with the offline copy.
+  if(state.audioLanguage)job={...job,file:{...job.file,audioLanguage:state.audioLanguage}};
   if(state.state==='ready')break;
   report(preparing(state));
   if(manager&&state.state==='pending'&&!partial){

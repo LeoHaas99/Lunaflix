@@ -338,8 +338,15 @@ function showResolution(){
 }
 video.addEventListener('resize',showResolution);
 
-function changePlayback(playback,options={}){
- const {file,subtitle,choices}=playback;
+async function changePlayback(playback,options={}){
+ const {file}=playback;
+ // A new stream (including image subtitles) needs the newly selected audio.
+ if(playback.audioSave){
+  await playback.audioSave;
+  if(active!==playback)return;
+ }
+ const choices=playback.audioSave?undefined:playback.choices;
+ const subtitle=playback.followAudio?undefined:playback.subtitle;
  return play(file,{subtitle,choices,managed:playback.managed,position:playbackPosition(playback),paused:video.paused&&!playback.interrupted,...options});
 }
 
@@ -462,28 +469,42 @@ function selectSavedSubtitle(playback,subtitle){
  }
 }
 
+function applySubtitle(playback,subtitle){
+ if(playback.subtitle===subtitle)return;
+ if(playback.offline){
+  selectSavedSubtitle(playback,subtitle);
+  syncSubtitles();
+  return;
+ }
+ if(playback.subtitle?.overlay||subtitle?.overlay){
+  void changePlayback(playback,{subtitle,stream:!playback.fullCopy});
+  return;
+ }
+ for(const node of video.querySelectorAll('track')){
+  node.track.mode=node.dataset.id===subtitle?.id?'showing':'disabled';
+ }
+ syncSubtitles();
+}
+
+function followAudio(playback){
+ if(!playback.followAudio||!playback.choices||playback.prepare||active!==playback)return;
+ // A browser can select a different track from the PC's conversion. Only
+ // infer the language from the source when there's just one soundtrack.
+ const {tracks,audioCount,audioLanguage}=playback.choices;
+ const spoken=playback.audioLanguage??playback.file.audioLanguage??(audioCount===1?audioLanguage:null);
+ applySubtitle(playback,preferredSubtitle(tracks,'auto',spoken));
+}
+
 subtitles.onchange=()=>{
  if(!active?.choices)return;
+ active.followAudio=false;
  const subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
  const language=subtitle?languageCode(subtitle.language):'off';
  if(language){
   if(!active.offline)change(null,{action:'subtitle',id:active.file.id,language});
   subtitlePrefs.choose(active.viewer,active.file,language,active.offline?null:saveQueue);
  }
- if(active.subtitle===subtitle)return;
- if(active.offline){
-  selectSavedSubtitle(active,subtitle);
-  syncSubtitles();
-  return;
- }
- if(active.subtitle?.overlay||subtitle?.overlay){
-  void changePlayback(active,{subtitle,stream:!active.fullCopy});
-  return;
- }
- for(const node of video.querySelectorAll('track')){
-  node.track.mode=node.dataset.id===subtitles.value?'showing':'disabled';
- }
- syncSubtitles();
+ applySubtitle(active,subtitle);
 };
 
 async function loadSubtitles(playback){
@@ -491,7 +512,7 @@ async function loadSubtitles(playback){
  const status=$('subtitle-status');
  status.textContent='Checking for subtitles…';
  try{
-  playback.choices??=playback.offline?await localSubtitles(playback.file.id):await api(base);
+  playback.choices??=playback.offline?await localSubtitles(playback.file.id):await api(base,{viewer:playback.viewer});
   if(active!==playback)return;
   const {tracks,hasImages}=playback.choices;
   status.textContent='';
@@ -504,9 +525,10 @@ async function loadSubtitles(playback){
    subtitles.append(new Option(track.label,track.id));
    if(!playback.offline&&!track.overlay&&!playback.subtitle?.overlay)appendSubtitle(playback,track,base+'/'+track.id+'.vtt');
   }
-  if(playback.offline)selectSavedSubtitle(playback,preferredSubtitle(tracks,playback.subtitleLanguage));
+  if(playback.offline&&!playback.followAudio)selectSavedSubtitle(playback,preferredSubtitle(tracks,playback.subtitleLanguage));
   $('subtitle-picker').hidden=false;
   syncSubtitles();
+  followAudio(playback);
  }catch(error){
   if(active!==playback)return;
   if(error.status===401)handleError(error);
@@ -542,6 +564,7 @@ async function play(file,{
  const entry = history.positions?.[file.id];
  const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused,managed};
  playback.subtitleLanguage=subtitlePrefs.language(playback.viewer,file,history.states,settings.language);
+ playback.followAudio=subtitle===undefined&&playback.subtitleLanguage==='auto';
  episodes.clear();
  $('files').hidden=true;
  season.hidden=true;
@@ -576,21 +599,23 @@ async function play(file,{
   }
   return;
  }
- if(subtitle===undefined&&playback.subtitleLanguage&&playback.subtitleLanguage!=='off'){
+ const quality=settings.quality;
+ const fixed=quality!=='original'&&quality!=='auto';
+ const direct=!prepare;
+ if(conversion&&(fixed||(quality==='auto'&&navigator.connection?.saveData)))prepare=true;
+ // Image subtitles must be selected before FFmpeg starts the conversion.
+ if(subtitle===undefined&&playback.subtitleLanguage!=='off'&&(prepare||!playback.followAudio)){
   $('player-status').textContent='Checking for subtitles…';
   try{
-   playback.choices??=await api('/subtitles/'+file.id);
-   subtitle=preferredSubtitle(playback.choices.tracks,playback.subtitleLanguage);
+   playback.choices??=await api('/subtitles/'+file.id,{viewer:playback.viewer});
+   subtitle=preferredSubtitle(playback.choices.tracks,playback.subtitleLanguage,playback.choices.audioLanguage);
   }catch(error){
    if(error.status===401){handleError(error);return;}
   }
   if(active!==playback||!detail.open)return;
  }
  const overlay=subtitle?.overlay?subtitle.id:undefined;
- const quality=settings.quality;
- const direct=!prepare&&!overlay;
- const fixed=quality!=='original'&&quality!=='auto';
- if(overlay||(conversion&&(fixed||(quality==='auto'&&navigator.connection?.saveData))))prepare=true;
+ if(overlay)prepare=true;
  playback.prepare=prepare;
  playback.subtitle=subtitle;
  video.preload=paused?'auto':'metadata';
@@ -598,7 +623,7 @@ async function play(file,{
   $('preparing').hidden=false;
   $('player-status').textContent=managed?'Starting compatibility stream…':'Starting stream…';
   try{
-   const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,direct:direct&&fixed}});
+   const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,direct:direct&&fixed&&!overlay}});
    playback.stream=result.stream;
    if(active!==playback||!detail.open){closeStream(playback);return;}
    if(result.direct)playback.prepare=prepare=false;
@@ -658,10 +683,19 @@ async function play(file,{
 
 video.addEventListener('loadedmetadata',()=>{
  if(active&&!active.prepare){
-  const {file}=active;
-  active.stopAudio?.();
-  active.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,history.states?.[file.groupId]?.audioLanguage,
-   active.offline?null:language=>change(null,{action:'audio',id:file.id,language}));
+  const playback=active,{file}=playback;
+  playback.stopAudio?.();
+  playback.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,history.states?.[file.groupId]?.audioLanguage,language=>{
+   if(active!==playback)return;
+   if(!playback.offline){
+    change(null,{action:'audio',id:file.id,language});
+    playback.audioSave=saveQueue;
+   }
+   playback.audioLanguage=language;
+   followAudio(playback);
+  });
+  playback.audioLanguage=languageCode(Array.from(video.audioTracks||[]).find(track=>track.enabled)?.language);
+  followAudio(playback);
  }
  showResolution();
  $('preparing').hidden=true;

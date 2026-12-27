@@ -191,6 +191,22 @@ test('a preferred language selects full text before PGS, then forced tracks',()=
  assert.equal(preferredSubtitle([forced],'en'),forced);
 });
 
+test('automatic phone subtitles follow the spoken language and respect saved choices',()=>{
+ const full={language:'en',label:'English'},italian={language:'it',label:'Italian'};
+ const tracks=[italian,{language:'en',label:'English · Forced'},full];
+ for(const spoken of ['kor','it','ja-JP','es'])assert.equal(preferredSubtitle(tracks,'auto',spoken),full);
+ for(const spoken of ['en','eng','en-US','de','deu','ger','de-AT','und',null])
+  assert.equal(preferredSubtitle(tracks,'auto',spoken),null);
+ assert.equal(preferredSubtitle([italian],'auto','ko'),null);
+ assert.equal(preferredSubtitle(tracks,'off','ko'),null);
+ assert.equal(preferredSubtitle(tracks,'','ko'),null);
+ assert.equal(preferredSubtitle(tracks,'it','ko'),italian);
+ assert.equal(preferredSubtitle(tracks,'en','de'),full);
+ const prefs=subtitlePreferences(),file={groupId:'show'};
+ const state={show:{subtitleLanguage:'off'}};
+ assert.equal(preferredSubtitle(tracks,prefs.language('main',file,state,'auto'),'ko'),null);
+});
+
 test('phone subtitle choices override defaults immediately and downloads keep a local choice per viewer',async t=>{
  const storage=new Map([['lunaflix-phone-profile','guest']]);
  const old=Object.getOwnPropertyDescriptor(globalThis,'localStorage');

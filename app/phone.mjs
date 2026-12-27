@@ -20,6 +20,7 @@ import {sendOfflineSubtitles} from './phone-subtitles.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
+import {languageCode} from './public/audio.js';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -191,7 +192,9 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
   const language=artwork()[item.groupId]?.originalLanguage;
   const profile=viewer&&profiles?.list().some(p=>p.id===viewer)?profiles.get(viewer):null;
   const preferred=profile?.states[item.groupId]?.audioLanguage;
-  return {...source,audioIndex:audioIndex(source.streams,language,preferred)};
+  const index=audioIndex(source.streams,language,preferred);
+  const audio=source.streams.filter(s=>s.codec_type==='audio');
+  return {...source,audioIndex:index,audioLanguage:languageCode(audio[index]?.tags?.language),audioCount:audio.length};
  }
  // Existing prepared copies used the first audio track. Reuse them only if it still wins.
  const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality+
@@ -203,7 +206,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
   const key=preparationKey(source,copyHEVC,subtitle,quality);
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
-  const current=preparation={key,id:item.id,state:'pending',copyHEVC,subtitle:subtitle??null,quality};
+  const current=preparation={key,id:item.id,state:'pending',copyHEVC,subtitle:subtitle??null,quality,audioLanguage:source.audioLanguage};
   current.finished=(async()=>{
    try{
     if(await matchesPrepared(preparedFile,key)){
@@ -383,10 +386,11 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(req.method==='GET'&&subtitles){
     const item=items().find(file=>file.id===subtitles[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const source=await probe(item.path);
+    const source=subtitles[2]?await probe(item.path):await playbackSource(item,req.headers['x-lunaflix-profile']);
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
-    if(!subtitles[2])return json(res,200,{tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
+    if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,
+     tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
     if(subtitles[2]==='offline'){
      if(res.destroyed)return;
      if(subtitleReaders>=3||(ffmpeg&&!source.streams.length&&!tracks.length))return json(res,503,{error:'Retry subtitles later.'});
@@ -439,8 +443,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const {retry,hevc,subtitle,quality}=await readJSON(req);
-    const {state,copyHEVC,percent,seconds,minutes}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality),req.headers['x-lunaflix-profile']);
-    return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes});
+    const {state,copyHEVC,percent,seconds,minutes,audioLanguage}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality),req.headers['x-lunaflix-profile']);
+    return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes,audioLanguage});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
     const item=items().find(file=>file.id===match[1]);

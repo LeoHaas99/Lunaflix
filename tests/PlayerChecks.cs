@@ -412,9 +412,9 @@ internal static class PlayerChecks {
             int changes=0;string saved=null;
             session.SubtitleChanged=code=>{saved=code;changes++;};
             session.Apply(now,"|||episode1.mkv|3689");
-            session.InitialSubtitle("en");
+            session.UpdateSubtitles("en");
             session.Apply(subtitles,list+"|2");
-            session.InitialSubtitle("en");
+            session.UpdateSubtitles("en");
             session.Apply(subtitles,list+"|2");
             Check(changes==0,"first list and refresh preserve the preference");
             session.Apply(subtitles,list);
@@ -423,7 +423,7 @@ internal static class PlayerChecks {
             Check(changes==2&&saved=="en","MPC-BE shortcut to enable English");
             session.Apply(loading,"1");session.Apply(now,"|||episode2.mkv|3600");
             session.Apply(subtitles,"Italian|-1");
-            session.InitialSubtitle("en");
+            session.UpdateSubtitles("en");
             Check(changes==2&&saved=="en","missing English leaves the preference intact");
             session.SelectTrack(false,-1);
             Check(changes==3&&saved=="off","explicit Off even when already off");
@@ -431,6 +431,51 @@ internal static class PlayerChecks {
             Check(changes==4&&saved=="it","single track can be enabled");
             session.Apply(subtitles,"-2");
             Check(changes==4,"empty list on close is not a choice");
+        }
+    }
+    static void CheckAutomaticSubtitles(){
+        const ulong now=0x50000003,audio=0x50000005,subtitles=0x50000004,loading=0x50000001;
+        const string spoken="Korean|German|English|Italian|Track 5|";
+        const string captions="Italian|English [Forced]|English|-1";
+        using(var session=new MpcSession("Lunaflix.Tracks."+Guid.NewGuid())){
+            int changes=0;
+            session.SubtitleChanged=code=>changes++;
+            session.Apply(now,"|||film.mkv|3600");
+            session.Apply(subtitles,captions);
+            Check(session.UpdateSubtitles("und")==null,"wait for actual audio");
+            session.Apply(audio,spoken+"4");
+            Check(session.UpdateSubtitles("und")==null,"unknown language leaves captions alone");
+            session.Apply(audio,spoken+"2");
+            Check(session.UpdateSubtitles("und")==null,"English needs no automatic subtitles");
+            session.Apply(audio,spoken+"1");
+            Check(session.UpdateSubtitles("und")==null,"German dub needs no automatic subtitles");
+            session.Apply(audio,spoken+"0");
+            Check(session.UpdateSubtitles("und")==2,"Korean audio requests full English subtitles");
+            session.Captions.Selected=2; // Simulate the synchronous result of SetSubtitle.
+            Check(session.UpdateSubtitles("und")==null,"apply once per change");
+            session.Apply(audio,spoken+"3");
+            Check(session.UpdateSubtitles("und")==null,"keep English subtitles for Italian");
+            session.Apply(audio,spoken+"1");
+            Check(session.UpdateSubtitles("und")==-1,"return to the earlier Off setting for German");
+            session.Captions.Selected=-1;
+            session.Apply(audio,spoken+"0");
+            Check(session.UpdateSubtitles("und")==2,"return to English captions with Korean");
+            session.Captions.Selected=2;
+            Check(changes==0,"automatic changes never become a preference");
+            session.Apply(subtitles,captions);
+            session.Apply(audio,spoken+"3");
+            Check(changes==1&&session.UpdateSubtitles("und")==null,"manual Off stops following audio");
+
+            foreach(string choice in new[]{"off","it","und"}){
+                session.Apply(loading,"1");
+                session.Apply(now,"|||episode.mkv|3600");
+                session.Apply(audio,spoken+"0");
+                session.Apply(subtitles,choice=="und"?"Italian|0":captions);
+                var index=session.UpdateSubtitles(choice);
+                if(choice=="off")Check(index==-1,"remembered Off beats Korean audio");
+                if(choice=="it")Check(index==0,"remembered Italian subtitles beat the automatic rule");
+                if(choice=="und")Check(index==null,"no English track leaves the player default alone");
+            }
         }
     }
     [STAThread] static int Main(string[] args) {
@@ -447,6 +492,7 @@ internal static class PlayerChecks {
             CheckRepeat();
             CheckAudio();
             CheckSubtitles();
+            CheckAutomaticSubtitles();
             CheckRtxPause();
             CheckMoonlight();
             CheckDualControls();

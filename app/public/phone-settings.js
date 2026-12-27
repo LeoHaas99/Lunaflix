@@ -1,6 +1,7 @@
 import {glyph} from './avatar-presets.js';
 import {watchUpdates} from './updates.js';
 import {presets,applyColors,playbackColors} from './theme.js';
+import {languageCode} from './audio.js';
 
 export function setupInstall(win,button,help){
  const {navigator}=win;
@@ -36,8 +37,13 @@ export function setupInstall(win,button,help){
  };
 }
 
-export function preferredSubtitle(tracks,language){
+export function preferredSubtitle(tracks,language,audioLanguage){
  if(!language||language==='off')return null;
+ if(language==='auto'){
+  const audio=languageCode(audioLanguage);
+  if(!audio||audio==='en'||audio==='de')return null;
+  language='en';
+ }
  const matches=tracks.filter(t=>t.language===language);
  const full=matches.filter(t=>!/\bforced\b/i.test(t.label));
  return full.find(t=>!t.overlay)||full[0]||matches[0]||null;
@@ -77,7 +83,7 @@ export function phoneSettings(){
  setupInstall(window,$('install-phone'),$('install-help'));
  let watching=false;
  const groups=['themes','posters','captions'];
- const defaults={themes:'abyss',posters:'medium',captions:'medium',language:'',quality:'auto'};
+ const defaults={themes:'abyss',posters:'medium',captions:'medium',language:'auto',quality:'auto'};
  const themes={...presets,black:{name:'Black',bg:'#000000',panel:'#141414',accent:'#ffffff'}};
  for(const [id,theme] of Object.entries(themes)){
   const button=document.createElement('button');
@@ -95,7 +101,7 @@ export function phoneSettings(){
  try{
   const id=localStorage.getItem('lunaflix-phone-profile')||'main';
   const saved=JSON.parse(localStorage.getItem('lunaflix-phone-settings.'+id));
-  if(saved?.language)values.language=saved.language;
+  if(typeof saved?.language==='string')values.language=saved.language;
   if(['small','medium','large'].includes(saved?.captions))root.dataset.captions=values.captions=saved.captions;
  }catch{}
 
@@ -106,7 +112,7 @@ export function phoneSettings(){
    for(const button of buttons)button.setAttribute('aria-pressed',String(value(button)===values[group]));
   }
   $('language').value=values.language;
-  if($('language').selectedIndex<0)$('language').value=values.language='';
+  if($('language').selectedIndex<0)$('language').value=values.language=defaults.language;
   quality.value=values.quality;
   if(quality.selectedIndex<0)quality.value=defaults.quality;
   playerQuality.value=values.quality=quality.value;
@@ -149,7 +155,8 @@ export function phoneSettings(){
    $('settings-note').textContent='Changes apply to '+viewer+' on this phone.';
    apply();
   },
-  get language(){return values.language;},
+  // Older phone settings stored Off as an empty string.
+  get language(){return values.language||'off';},
   get quality(){return values.quality;},
   set quality(choice){values.quality=choice;save();},
  };

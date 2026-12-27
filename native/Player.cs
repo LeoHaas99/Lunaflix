@@ -327,7 +327,7 @@ internal sealed class Player : IDisposable {
         if(session.Target==IntPtr.Zero && now<15000)return;
         if(!session.Alive){Dispatcher.CurrentDispatcher.InvokeShutdown();return;}
         session.InitialAudio(originalLanguage,preferredLanguage);
-        session.InitialSubtitle(preferredSubtitle);
+        session.UpdateSubtitles(preferredSubtitle);
         // MPC-BE does not push changes made with its own menu or shortcuts.
         if(session.AudioChanged!=null&&now>=nextTrackCheck){
             nextTrackCheck=now+1500;
