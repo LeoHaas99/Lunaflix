@@ -277,6 +277,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const shell=await (await fetch(base+'/phone-worker.js')).text();
  assert.match(shell,/\/phone-downloads\.css/);
  assert.match(shell,/\/phone-offline\.js/);
+ assert.match(shell,/\/phone-sync\.js/);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});
@@ -385,9 +386,10 @@ test('phone access protects the library, supports video seeking and shares viewe
  const profiles=new Profiles((_,fallback)=>fallback,()=>{},files);
  const guest=profiles.add('Guest');
  const password='phone fixture access code';
+ let updates=0;
  const server=createPhoneServer({
   host:'127.0.0.1',password,publicDir:fileURLToPath(new URL('../app/public/',import.meta.url)),data,
-  items:()=>files,artwork:()=>({}),profiles,cache:()=>({}),ready:async()=>{},onProgress:()=>{},
+  items:()=>files,artwork:()=>({}),profiles,cache:()=>({}),ready:async()=>{},onProgress:()=>updates++,
  });
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
@@ -465,4 +467,22 @@ test('phone access protects the library, supports video seeking and shares viewe
  const next=continueFor({kind:'series',files:[episode,nextEpisode]},positions);
  assert.equal(next?.file.id,nextEpisode.id);
  assert.equal(next.nextUp,true);
+ const route='/api/history/offline',at=Date.now()-10000;
+ const play={id:nextEpisode.id,position:451.4,duration:1800,at,ended:false,stopped:true};
+ const body={changes:[play]},before=updates;
+ assert.equal((await post(route,body)).status,401);
+ assert.equal((await post(route,body,{...headers,Origin:'http://example.com'})).status,403);
+ assert.equal((await post(route,body,{Cookie:headers.Cookie})).status,400);
+ assert.equal((await post(route,body,{...headers,'X-Lunaflix-Profile':'removed'})).status,410);
+ for(const changes of [[],[play,{...play,duration:300}],[{...play,at:'now'}],[{...play,id:'bad'}],
+   [{...play,ended:true}],[{...play,watched:true}],Array(17).fill(play),[play,{...play,at:at-1}]]){
+  assert.equal((await post(route,{changes},headers)).status,400);
+ }
+ assert.equal(updates,before);
+ assert.equal(profiles.get(guest.id).positions[nextEpisode.id],undefined);
+ assert.deepEqual(await (await post(route,body,headers)).json(),{results:['saved']});
+ assert.deepEqual(await (await post(route,body,headers)).json(),{results:['duplicate']});
+ assert.equal(updates,before+1);
+ assert.equal(profiles.startTime(profiles.get(guest.id),nextEpisode.id,{}),451);
+ assert.equal(profiles.startTime(profiles.get(),nextEpisode.id,{}),0);
 });

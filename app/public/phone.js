@@ -7,6 +7,7 @@ import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition,markDownload} from './phone-storage.js';
 import {offlineHistory} from './phone-offline.js';
+import {phoneSync} from './phone-sync.js';
 import {localSubtitles,showSubtitleImages} from './phone-subtitles.js';
 import {episodeList} from './phone-episodes.js';
 import {movieDetails} from './phone-movies.js';
@@ -25,7 +26,7 @@ const season = $('season');
 const settings = phoneSettings();
 const subtitlePrefs=subtitlePreferences();
 if('serviceWorker' in navigator&&window.isSecureContext){
- const background=window.ServiceWorkerRegistration&&'backgroundFetch' in ServiceWorkerRegistration.prototype;
+ const background=window.ServiceWorkerRegistration&&('backgroundFetch' in ServiceWorkerRegistration.prototype||'sync' in ServiceWorkerRegistration.prototype);
  navigator.serviceWorker.register(background?'/phone-background.js':'/phone-worker.js',
   {type:background?'module':'classic',updateViaCache:'none'}).catch(()=>{});
 }
@@ -44,6 +45,14 @@ const browse=phoneBrowse({openGroup,openRelated,change,downloads,loadCategories:
  loadRecommendations:id=>api('/api/recommendations/'+id),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
 const episodes=episodeList({play,change:mark,api,handleError,downloads});
 const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,openRelated,downloads});
+const sync=downloads&&phoneSync({profile,onViewer(id){
+ const person=people.find(p=>p.id===id);
+ if(person&&!$('library').hidden){selectViewer(person);void switchViewer();}
+ else downloads.refresh();
+},onSynced(){
+ if(!$('library').hidden)void loadHistory();
+ else if($('downloads').open&&!$('login')&&!detail.open)void start();
+}});
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -92,9 +101,10 @@ function handleError(error) {
  }
 }
 
-function selectViewer(person){
+function selectViewer(person,serverTime){
  settings.load(person,conversion);
  profile.value=person.id;
+ sync?.select(person,people,serverTime);
  profile.replaceChildren(face(person.avatar),element('span',person.name,'name'));
  profile.setAttribute('aria-label','Switch profile. Current viewer: '+person.name);
 }
@@ -153,6 +163,7 @@ function label(file) {
 function switchViewer(){
  loadedViewer=null;
  history={};
+ downloads?.refresh();
  $('prompts').replaceChildren();
  $('home').hidden=$('browse').hidden=$('surprise').hidden=true;
  $('status').textContent='Loading your library…';
@@ -206,13 +217,15 @@ function change(button,body,route='/api/history'){
 $('auto-mark').onchange=event=>change(event.target,{action:'autoMarkEpisodes',enabled:event.target.checked});
 
 function titleHistory(){
- return openedFiles[0].offline?offlineHistory(openedFiles):history;
+ return openedFiles[0].offline?offlineHistory(openedFiles,profile.value):history;
 }
 function mark(button,body){
  if(!openedFiles[0].offline)return change(button,body);
  for(const file of openedFiles){
-  if(body.action==='season'?(file.season??null)===body.season:body.id===file.groupId||body.id===file.id)
-   markDownload(file.id,body.watched);
+  if(body.action==='season'?(file.season??null)===body.season:body.id===file.groupId||body.id===file.id){
+   markDownload(file.id,body.watched,profile.value);
+   sync.record(profile.value,{id:file.id,watched:body.watched});
+  }
  }
  const latest=titleHistory();
  episodes.update(latest);
@@ -296,7 +309,13 @@ function checkpoint(ended = false, stopped = false, leaving = false){
  const {file,viewer} = active;
  const position = ended ? video.duration : Math.min(video.currentTime,video.duration);
  if(active.offline){
-  savePosition(file.id,ended?0:position,video.duration,ended);
+  // Leaving a long-paused window is not a new viewing event.
+  if(active.saved===position&&(active.stopped||!stopped)&&active.ended===ended)return;
+  active.saved=position;
+  active.stopped=stopped||ended;
+  active.ended=ended;
+  savePosition(file.id,ended?0:position,video.duration,ended,viewer);
+  sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped});
   return;
  }
  const heartbeat=!ended&&!stopped&&!leaving;
@@ -621,7 +640,7 @@ async function play(file,{
  $('playing-title').focus({preventScroll:true});
  if(file.offline){
   playback.offline=true;
-  playback.resume=position??savedPosition(file.id);
+  playback.resume=position??savedPosition(file.id,playback.viewer);
   $('player-status').textContent='Opening download…';
   try{
    const local=await readDownload(await downloadFolder(),file.id);
@@ -904,15 +923,18 @@ async function refreshFamilies(current){
  }
 }
 
+let connecting=false;
 async function start(){
+ if(connecting)return;
  if(downloads&&!navigator.onLine){
   $('status').textContent='Connect to home Wi-Fi to browse your PC library.';
   $('reconnect').hidden=false;
   downloads.show();
   return;
  }
+ connecting=true;
  try{
-  const {items,browse:metadata,profiles,conversion:canConvert}=await api('/api/catalogue');
+  const {items,browse:metadata,profiles,conversion:canConvert,serverTime}=await api('/api/catalogue');
   catalogue=items;
   conversion=canConvert;
   void downloads?.restore(items);
@@ -925,7 +947,8 @@ async function start(){
    const id=localStorage.getItem('lunaflix-phone-profile');
    saved=people.find(p=>p.id===id);
   }catch{}
-  selectViewer(saved||people[0]);
+  selectViewer(saved||people[0],serverTime);
+  sync?.wake();
   $('login')?.remove();
   $('offline-library').hidden=true;
   $('status').textContent = '';
@@ -936,7 +959,7 @@ async function start(){
  }catch(error){
   handleError(error);
   if(downloads&&error.status!==401)downloads.show();
- }
+ }finally{connecting=false;}
 }
 
 function showLogin(){

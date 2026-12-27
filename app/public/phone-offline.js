@@ -21,10 +21,10 @@ export function savedFileInfo(file){
 
 // Use the same episode selection and continuation rules as the live library,
 // with device-local history and only the files actually available to play.
-export function offlineHistory(files){
+export function offlineHistory(files,viewer){
  const positions={},states={};
  for(const file of files){
-  const {updated,position,duration,completed,watched}=savedProgress(file.id);
+  const {updated,position,duration,completed,watched}=savedProgress(file.id,viewer);
   states[file.id]={watched:watched??!!completed};
   if(position||completed)positions[file.id]={position,duration:duration||file.duration,
    completed,rank:-(updated||0),inProgress:position>0&&!completed};
@@ -32,7 +32,7 @@ export function offlineHistory(files){
  return {positions,states};
 }
 
-export function offlineGroups(files){
+export function offlineGroups(files,viewer){
  const groups=new Map();
  for(const file of files){
   if(file.incomplete)continue;
@@ -48,7 +48,7 @@ export function offlineGroups(files){
  }
  for(const group of groups.values()){
   group.files.sort(byEpisode);
-  const history=offlineHistory(group.files);
+  const history=offlineHistory(group.files,viewer);
   group.watched=isWatched(group,history);
   group.last=Math.max(0,...Object.values(history.positions).map(p=>-p.rank));
   group.entry=playbackTarget(group,history,false);
@@ -242,7 +242,7 @@ export function offlineLibrary(openGroup,remove){
  order.onchange=draw;
  return {
   render(files){
-   groups=offlineGroups(files);
+   groups=offlineGroups(files,$('profile').value);
    draw();
   },
   reset(){tab='';featured=null;toggleSearch(false);edit(false);},

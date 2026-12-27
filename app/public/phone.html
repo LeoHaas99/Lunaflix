@@ -138,6 +138,10 @@
         <button id="download-reconnect" class="secondary" data-glyph="refresh" hidden>Reconnect</button>
         <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
       </div>
+      <div class="saved-history">
+        <select id="saved-viewer" aria-label="Watching downloads as" hidden></select>
+        <small id="history-sync" role="status">Progress syncs on home Wi-Fi</small>
+      </div>
       <input id="download-search" type="search" placeholder="Search titles, episodes or directors" aria-label="Search downloads" enterkeyhint="search" hidden>
       <div id="download-queue"></div>
       <label id="download-awake" hidden><input type="checkbox"> Keep screen awake while downloading</label>
@@ -168,7 +172,7 @@
       <div class="saved-footer">
         <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
         <small id="sync-status" role="status"></small>
-        <small>Downloads and progress are shared on this phone. Clearing app data removes them.</small>
+        <small>Downloads are shared on this phone. Progress syncs to the selected profile when your PC is reachable. Clearing app data removes downloads and unsynced progress.</small>
       </div>
     </dialog>
     <section id="library" aria-label="Library" hidden>

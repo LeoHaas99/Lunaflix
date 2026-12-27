@@ -192,12 +192,33 @@ export async function deleteDownload(id){
   await deleteSubtitles(id).catch(()=>{});
   if(globalThis.caches)await caches.open(artCache).then(cache=>Promise.all(['info','still'].map(kind=>cache.delete(artKey(kind,id))))).catch(()=>{});
  });
- try{localStorage.removeItem('lunaflix-position-'+id);}catch{}
+ // Pending profile updates are stored separately. Removing a download
+ // before coming home must not discard that viewer's last checkpoint.
+ try{
+  const key=progressKey(id);
+  localStorage.removeItem(key);
+  for(let i=localStorage.length-1;i>=0;i--){
+   const name=localStorage.key(i);
+   if(name?.startsWith(key+'.'))localStorage.removeItem(name);
+  }
+ }catch{}
 }
 
-export function savedProgress(id){
+const progressKey=(id,viewer)=>'lunaflix-position-'+id+(viewer?'.'+viewer:'');
+export function savedProgress(id,viewer){
  try{
-  const entry=JSON.parse(localStorage.getItem('lunaflix-position-'+id));
+  const key=progressKey(id,viewer);
+  let data=localStorage.getItem(key);
+  // A legacy resume point has no known author. Keep it locally for the
+  // first viewer who opens it, without sending a speculative history update.
+  if(viewer&&data==null){
+   data=localStorage.getItem(progressKey(id));
+   if(data!=null){
+    localStorage.setItem(key,data);
+    localStorage.removeItem(progressKey(id));
+   }
+  }
+  const entry=JSON.parse(data);
   // The first release saved only a number of seconds.
   if(Number.isFinite(entry))return {position:entry};
   if(Number.isFinite(entry?.position))return entry;
@@ -205,17 +226,17 @@ export function savedProgress(id){
  return {position:0};
 }
 
-export const savedPosition=id=>savedProgress(id).position;
+export const savedPosition=(id,viewer)=>savedProgress(id,viewer).position;
 
-export function savePosition(id,position,duration,completed=false){
- const entry={position,duration,completed,updated:Date.now(),watched:completed||savedProgress(id).watched};
- try{localStorage.setItem('lunaflix-position-'+id,JSON.stringify(entry));}catch{}
+export function savePosition(id,position,duration,completed=false,viewer){
+ const entry={position,duration,completed,updated:Date.now(),watched:completed||savedProgress(id,viewer).watched};
+ try{localStorage.setItem(progressKey(id,viewer),JSON.stringify(entry));}catch{}
 }
 
-export function markDownload(id,watched){
- const entry={...savedProgress(id),watched};
+export function markDownload(id,watched,viewer){
+ const entry={...savedProgress(id,viewer),watched};
  if(!watched)entry.completed=false;
- try{localStorage.setItem('lunaflix-position-'+id,JSON.stringify(entry));}catch{}
+ try{localStorage.setItem(progressKey(id,viewer),JSON.stringify(entry));}catch{}
 }
 
 async function writeFile(folder,name,source,size,signal,progress,offset=0){

@@ -1,7 +1,19 @@
 // The browser can wake just this module after a download, with no window open.
 import './phone-worker.js';
+import {historyTag,flushHistory} from './phone-sync.js';
 import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,fetchExtras,saveExtras} from './phone-storage.js';
 import {saveSubtitles,subtitleRequest} from './phone-subtitles.js';
+
+self.addEventListener('sync',event=>{
+ if(event.tag!==historyTag)return;
+ event.waitUntil((async()=>{
+  const result=await flushHistory();
+  if(result.updated.size||result.removed){
+   for(const client of await self.clients.matchAll({type:'window'}))client.postMessage({type:historyTag,...result});
+  }
+  if(result.retry)throw Error('History still pending');
+ })());
+});
 
 async function collect(registration,root,job){
  const {file,offset,parts}=job;

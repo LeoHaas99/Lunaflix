@@ -71,6 +71,7 @@ const assets = {
  '/phone-downloads.css':['phone-downloads.css','text/css; charset=utf-8'],
  '/phone-subtitles.js':['phone-subtitles.js','text/javascript; charset=utf-8'],
  '/phone-storage.js':['phone-storage.js','text/javascript; charset=utf-8'],
+ '/phone-sync.js':['phone-sync.js','text/javascript; charset=utf-8'],
  '/phone-writer.js':['phone-writer.js','text/javascript; charset=utf-8'],
  '/updates.js':['updates.js','text/javascript; charset=utf-8'],
 };
@@ -104,6 +105,15 @@ async function readJSON(req){
   if(body.length>4096)throw Error('Request too large.');
  }
  return JSON.parse(body);
+}
+
+function validOfflineChange(change){
+ if(!change||typeof change.id!=='string'||!/^[a-f0-9]{24}$/.test(change.id)||
+    !Number.isSafeInteger(change.at)||change.at<=0)return false;
+ const {position,duration,ended,stopped,watched}=change;
+ if(watched!==undefined)return typeof watched==='boolean'&&position===undefined&&duration===undefined&&ended===undefined&&stopped===undefined;
+ return Number.isFinite(position)&&Number.isFinite(duration)&&duration>0&&position>=0&&position<=duration&&
+  typeof ended==='boolean'&&typeof stopped==='boolean'&&(!ended||position===duration);
 }
 
 function mediaHeaders(req,res,type,size,etag){
@@ -336,7 +346,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
-    return json(res,200,{items:catalog,browse,profiles:viewers(),conversion:!!ffmpeg});
+    return json(res,200,{items:catalog,browse,profiles:viewers(),conversion:!!ffmpeg,serverTime:Date.now()});
    }
    const sizes=/^\/api\/download-sizes\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&sizes&&ffmpeg){
@@ -491,6 +501,18 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const type=item&&videoTypes[path.extname(item.path).toLowerCase()];
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
     return await streamVideo(req,res,item.path,type,part);
+   }
+   if(req.method==='POST'&&route==='/api/history/offline'){
+    const {changes}=await readJSON(req);
+    if(!Array.isArray(changes)||!changes.length||changes.length>16||!changes.every(validOfflineChange)||
+       changes.some((change,i)=>i&&change.at<changes[i-1].at))return json(res,400,{error:'Invalid offline history.'});
+    await ready();
+    const viewer=req.headers['x-lunaflix-profile'];
+    if(!viewer)return json(res,400,{error:'Choose a viewer profile.'});
+    if(!profiles.list().some(p=>p.id===viewer))return json(res,410,{error:'Profile removed.'});
+    const results=profiles.syncOffline(profiles.get(viewer),changes,items());
+    if(results.includes('saved'))onProgress();
+    return json(res,200,{results});
    }
    const favoriteChange=route==='/api/favorites'&&req.method==='POST'&&saveFavorite;
    if((route==='/api/history'&&['GET','POST'].includes(req.method))||favoriteChange){

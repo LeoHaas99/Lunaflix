@@ -8,6 +8,7 @@ import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,sav
  pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON,markDownload,
  fetchExtras,saveExtras,savedExtras,removeArtwork} from '../app/public/phone-storage.js';
 import {offlineGroups,selectDownloads,offlineHistory} from '../app/public/phone-offline.js';
+import {deliverHistory} from '../app/public/phone-sync.js';
 import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
 import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
@@ -271,6 +272,49 @@ function subtitleCache(t){
  t.after(()=>{if(previous)Object.defineProperty(globalThis,'caches',previous);else delete globalThis.caches;});
 }
 
+test('copies are shared but saved positions, completions and marks belong to the selected viewer',t=>{
+ storage(t);
+ const files=[{...file,playable:true,size:80}];
+ localStorage.setItem('lunaflix-position-'+file.id,'304.5');
+ assert.equal(savedPosition(file.id,'main'),304.5);
+ assert.equal(savedPosition(file.id,'guest'),0);
+ savePosition(file.id,815,1250,false,'guest');
+ markDownload(file.id,true,'main');
+ assert.equal(offlineGroups(files,'guest')[0].entry.position,815);
+ assert.equal(offlineGroups(files,'guest')[0].watched,false);
+ assert.equal(offlineGroups(files,'main')[0].entry.position,304.5);
+ assert.equal(offlineGroups(files,'main')[0].watched,true);
+ savePosition(file.id,0,1250,true,'guest');
+ assert.ok(offlineHistory(files,'guest').positions[file.id].completed);
+ assert.equal(savedPosition(file.id,'main'),304.5);
+});
+test('sync groups ordered batches by original viewer and only acknowledges confirmed updates',async()=>{
+ const checks=[],ack=[];
+ const entries=Array.from({length:19},(_,i)=>({viewer:'A',id:i.toString(16).padStart(24,'0'),at:i+1,watched:true}));
+ entries.push({viewer:'B',id:file.id,at:2,watched:false},{viewer:'deleted',id:file.id,at:3,watched:true});
+ const result=await deliverHistory(entries.reverse(),done=>ack.push(...done),async(url,options)=>{
+  assert.equal(url,'/api/history/offline');
+  assert.equal(options.method,'POST');
+  const viewer=options.headers['X-Lunaflix-Profile'],{changes}=JSON.parse(options.body);
+  checks.push([viewer,changes.length]);
+  assert.ok(changes.every((c,i)=>!c.viewer&&(!i||c.at>changes[i-1].at)));
+  if(viewer==='deleted')return new Response(null,{status:410});
+  return Response.json({results:changes.map(c=>c.at===6?'retry':c.at===7?'newer':'saved')});
+ });
+ assert.deepEqual(checks,[['A',16],['A',3],['B',1],['deleted',1]]);
+ assert.equal(ack.length,20);
+ assert.ok(!ack.some(c=>c.at===6));
+ assert.ok(result.retry&&result.conflict&&result.removed);
+ assert.deepEqual([...result.updated],['A','B']);
+});
+test('an expired session, malformed receipt or lost connection leaves the queue intact',async()=>{
+ const entries=[{viewer:'main',id:file.id,at:1,watched:false}];
+ for(const send of [async()=>new Response(null,{status:401}),async()=>Response.json({results:[]}),async()=>{throw Error('asleep');}]){
+  let removed=false;
+  await assert.rejects(deliverHistory(entries,()=>{removed=true;},send));
+  assert.equal(removed,false);
+ }
+});
 test('an offline shelf groups only saved copies, searches episode and director names, and follows local progress',t=>{
  storage(t);
  const first={...file,episode:1,season:1,episodeTitle:'Départ',size:80,playable:true,downloadedAt:5};

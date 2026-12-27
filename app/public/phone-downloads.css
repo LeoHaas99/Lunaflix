@@ -16,6 +16,13 @@
 #close-downloads { margin-right:-.5rem; }
 #downloads.offline #close-downloads { display:none; }
 #find-downloads[aria-expanded=true] { color:var(--highlight); }
+.saved-history { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin:-.35rem 0 .65rem; }
+#saved-viewer {
+ max-width:48%; min-width:0; text-overflow:ellipsis; padding:.4rem .5rem;
+ background:var(--overlay-panel); color:var(--text); font-size:.83rem; min-height:38px;
+}
+#saved-viewer:disabled { appearance:none; padding-left:0; background:none; opacity:1; }
+#history-sync { font-size:.77rem; text-align:right; }
 #download-search { width:100%; margin-bottom:.7rem; }
 #saved-feature {
  position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column;

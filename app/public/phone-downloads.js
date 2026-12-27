@@ -534,7 +534,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    // On the first launch after an upgrade, ready can resolve to the previous
    // worker before the new shell finishes installing.
    const deadline=Date.now()+15000;
-   while(!navigator.serviceWorker.controller||!await caches.match('/phone-offline.js')){
+   while(!navigator.serviceWorker.controller||!await caches.match('/phone-sync.js')){
     if(Date.now()>=deadline)throw Error();
     await new Promise(resolve=>setTimeout(resolve,250));
    }
@@ -573,7 +573,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const series=target.kind==='series';
   const local=files.map(f=>saved.get(f.id)).filter(f=>f&&!f.incomplete);
   if(local.length)action('play','Play download',()=>{
-   const [group]=offlineGroups(local);
+   const [group]=offlineGroups(local,$('profile').value);
    openGroup(group.files,group.entry.file);
   });
   const candidates=series?files:[target];
