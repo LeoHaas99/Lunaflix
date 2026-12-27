@@ -1,5 +1,5 @@
 import {glyph} from './avatar-presets.js';
-import {continueFor} from './continue.js';
+import {continueOnPhone as continueFor} from './continue.js';
 
 const $=id=>document.getElementById(id);
 const count=(n,label)=>n+' '+label+(n===1?'':'s');

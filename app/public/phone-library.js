@@ -1,4 +1,4 @@
-import {continueFor,continueList} from './continue.js';
+import {continueOnPhone as continueFor,continueList} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {searchKey as fold} from './search.js';
 import {sortCatalogue,sortCollections,sortDirectors,yearLabel} from './release-dates.js';

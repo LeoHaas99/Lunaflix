@@ -101,8 +101,29 @@ internal sealed class Player : IDisposable {
         Guid id;
         if(!Guid.TryParseExact(channel,"N",out id))return;
         try{
-            trackPipe=new NamedPipeClientStream(".","Lunaflix.Tracks."+channel,PipeDirection.Out);
+            trackPipe=new NamedPipeClientStream(".","Lunaflix.Tracks."+channel,PipeDirection.InOut,PipeOptions.Asynchronous);
             trackPipe.Connect(200);
+            var dispatcher=Dispatcher.CurrentDispatcher;
+            var reader=new Thread(delegate(){
+                try{
+                    var input=new StreamReader(trackPipe,Encoding.ASCII);
+                    for(;;){
+                        string line=input.ReadLine();
+                        if(line==null)return;
+                        var fields=line.Split('|');
+                        if(fields.Length!=7)continue;
+                        var values=new int[7];
+                        for(int i=0;i<7;i++)if(!Int32.TryParse(fields[i],out values[i])||values[i]<0)return;
+                        dispatcher.BeginInvoke(new Action(delegate{plan=values;}));
+                    }
+                }catch(IOException){}catch(InvalidOperationException){}
+            });
+            reader.IsBackground=true;
+            reader.Start();
+            session.EndReached+=delegate{
+                if(!sent&&!dismissed&&plan[4]>0&&(active||Foreground())&&(black==null||!black.Active))
+                    Advance(plan[6]==1?(15-countdown/1000).ToString():"manual");
+            };
             session.AudioChanged=delegate(string language){
                 preferredLanguage=language;
                 SaveTrack("audio",language);
@@ -113,13 +134,56 @@ internal sealed class Player : IDisposable {
             };
         }catch(IOException){}catch(TimeoutException){}catch(UnauthorizedAccessException){}
     }
-    void SaveTrack(string kind,string language){
+    bool SaveTrack(string kind,string language){
+        if(trackPipe==null||!trackPipe.IsConnected)return false;
         try{
             var bytes=Encoding.ASCII.GetBytes(kind+":"+language+"\n");
             trackPipe.Write(bytes,0,bytes.Length);
-            return;
+            return true;
         }catch(IOException){}catch(InvalidOperationException){}
         session.AudioChanged=session.SubtitleChanged=null;
+        return false;
+    }
+    int[] plan=new int[7];
+    long lastSample,countdown,lastCardTick;
+    bool sent,dismissed,skipDismissed;
+    int card;
+    void Advance(string mode){
+        if(sent||!SaveTrack("next",mode))return;
+        sent=true;
+        session.Back();
+    }
+    void DismissCard(){
+        if(card==1)skipDismissed=true;
+        if(card==2)dismissed=true;
+        card=0;
+        view.ShowEpisode(null,false);
+    }
+    void AcceptCard(){
+        if(card==1){session.Seek(plan[1]);DismissCard();}
+        else if(card==2)Advance("now");
+    }
+    void EpisodeTick(long now){
+        int action=0;
+        double t=session.Seconds;
+        if(!sent&&!skipDismissed&&t>=plan[0]&&t<plan[1])action=1;
+        if(!sent&&!dismissed&&plan[4]>0&&plan[2]>0&&t>=plan[2])action=2;
+        if(action!=card){
+            countdown=0;lastCardTick=now;
+            card=action;
+            if(card==0){view.ShowEpisode(null,false);return;}
+            if(!window.IsVisible||fading){Wake();lastActivity=now-6000;}
+        }
+        if(card==0)return;
+        bool idle=now-lastActivity>3000&&view.Selected==null&&!view.Interacting;
+        string caption=card==1?"Skip intro":"Next episode   S"+plan[4]+" E"+plan[5];
+        if(card==2&&plan[3]==1&&plan[6]==1&&!dismissed){
+            if(!session.Paused&&idle)countdown+=Math.Min(150,now-lastCardTick);
+            if(countdown>=15000){Advance("now");return;}
+            caption+="   ·   "+(15-countdown/1000)+"s";
+        }else countdown=0;
+        lastCardTick=now;
+        view.ShowEpisode(caption,idle);
     }
     // Only the paired dual host sends Moonlight directions to this receiver.
     // No global hooks or gamepad polling are installed for a streamed movie.
@@ -135,6 +199,7 @@ internal sealed class Player : IDisposable {
         view=new PlayerView(session,title,style,moonlight);
         if(previews!=null)view.EnablePreviews(previews);
         view.Activity+=Wake;
+        view.EpisodeActions(AcceptCard,DismissCard);
         view.BlackScreenRequested+=ShowBlackScreen;
         black=new PlayerBlackScreen(view.Root,moonlight?IntPtr.Zero:session.Target,session.Post,progress!=null);
         window=new Window {
@@ -174,6 +239,10 @@ internal sealed class Player : IDisposable {
         Bounds bounds;
         if(!active || !session.Loaded || !session.Alive || !Fullscreen(out bounds))return;
         if(black.Active){black.Dismiss();return;}
+        if(card!=0&&!view.Interacting&&view.Selected==null){
+            if(key==RemoteKey.Back){DismissCard();return;}
+            if(key==RemoteKey.OK){AcceptCard();return;}
+        }
         if(!window.IsVisible || fading){
             view.Reset();
             if(!session.ReadPosition())return;
@@ -296,6 +365,10 @@ internal sealed class Player : IDisposable {
         // A reused MPC window replies only to its most recent /slave receiver.
         if(clock.ElapsedMilliseconds<retryAt)return false;
         if(session.ReadPosition()){
+            if(session.Duration>0&&clock.ElapsedMilliseconds>=lastSample){
+                lastSample=clock.ElapsedMilliseconds+5000;
+                SaveTrack("tick",((int)session.Seconds)+":"+session.Duration);
+            }
             if(progress!=null&&session.Duration>0){
                 try{
                     reportedPause=session.FramePaused;
@@ -356,7 +429,7 @@ internal sealed class Player : IDisposable {
                 nextPoll=now+1000;
             }
             // Keep native controls when the overlay is disabled or MPC is windowed.
-            if(title==null&&refresh==null&&session.Loaded&&now>=nextPoll){
+            if(refresh==null&&session.Loaded&&now>=nextPoll){
                 // A reused window stops replying to the old receiver.
                 if(!ConfirmSession())return;
                 nextPoll=now+2500;
@@ -431,6 +504,8 @@ internal sealed class Player : IDisposable {
         if(remote!=null){remote.Bind(now);remote.Poll(now,view.OnTimeline);}
         if(black.Active)return;
         UpdateRefresh(now);
+        EpisodeTick(now);
+        if(card!=0)return;
         if(fading && now>=hideAt)Hide();
         if(window.IsVisible && !fading && !view.Interacting && now-lastActivity>IdleDelay(paused,resumed))Fade();
     }

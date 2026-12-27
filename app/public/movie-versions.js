@@ -13,6 +13,8 @@ function quality(file, useRate) {
 export function movieVersions(files) {
   if (files.length < 2) return files;
   // Different cuts can have different runtimes. Only compare rates when all are known.
+  const preferred=files.find(f=>f.preferred);
+  if(preferred)return [preferred,...movieVersions(files.filter(f=>f!==preferred))];
   const useRate = files.every(f => Number.isFinite(f.duration) && f.duration > 0);
   return files.map(file => ({file, scores: quality(file, useRate)})).sort((a, b) => {
     for (let i = 0; i < a.scores.length; i++) {

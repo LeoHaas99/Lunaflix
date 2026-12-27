@@ -1,5 +1,5 @@
 import {glyph} from './avatar-presets.js';
-import {continueFor} from './continue.js';
+import {continueOnPhone as continueFor} from './continue.js';
 import {movieRuntime} from './phone-movies.js';
 import {filmSearchURL,missingTitle} from './director-filmography.js';
 import {directorNameParts,directorNameOrder} from './director-names.js';

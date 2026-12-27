@@ -175,6 +175,14 @@ internal static class PlayerChecks {
             session.Apply(0x50000003,"|||movie.mkv|600");
             session.Apply(0x50000002,"0");
             var view=new PlayerView(session,"Black screen test");
+            bool ended=false;
+            session.EndReached+=delegate{ended=true;};
+            session.Apply(0x50000009,"");
+            Check(ended,"end-of-stream notification");
+            view.ShowEpisode("Skip intro",true);
+            Check(((Border)view.Root.FindName("EpisodeCard")).Visibility==Visibility.Visible,"manual action displayed");
+            view.ShowEpisode(null,false);
+            Check(((Border)view.Root.FindName("EpisodeCard")).Visibility==Visibility.Collapsed,"episode action dismissed");
             using(var screen=new PlayerBlackScreen(view.Root,IntPtr.Zero,commands.Add)){
                 view.BlackScreenRequested+=delegate{view.Reset();screen.Open(session.Paused);};
                 view.Update();

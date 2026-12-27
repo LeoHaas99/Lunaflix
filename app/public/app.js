@@ -1,4 +1,5 @@
 import {connectDualTV,roomKey} from './dual-tv.js';
+import {libraryTools} from './library-tools.js';
 import {searchKey} from './search.js';
 import {watchUpdates} from './updates.js';
 import {viewerHeaders,viewerLibrary,resolveViewer,showViewer,connectViewers} from './viewers.js';
@@ -18,7 +19,7 @@ import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {connectInboxCleanup} from './inbox-cleanup.js';
 import {filmDestination,importNames} from './film-destination.js';
-import {continueFor,continueList} from './continue.js';
+import {continueFor,continueList,missingEpisodes} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
@@ -35,6 +36,7 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
 let startupBusy=false;
+const tools=libraryTools({post,esc,toast,load,detail,showMissingDetails,library:()=>library,groups:()=>groups});
 const playerOverlay=$('#playerOverlay');
 playerOverlay.onchange=async()=>{
  playerOverlay.disabled=true;
@@ -147,6 +149,7 @@ async function load(){
 function applyLibrary(next,lookAtStart){
  if(library?.profile.id!==next.profile.id)episodeSaveError.hidden=true;
  library=next;
+ tools.sync(library);
  for(const lb of document.querySelectorAll('[data-letterboxd-profile]')){
   lb.hidden=!library.letterboxdProfile;
   if(library.letterboxdProfile)lb.href='https://letterboxd.com/'+encodeURIComponent(library.letterboxdProfile)+'/';
@@ -205,7 +208,10 @@ function filtered(discoverShelves=false,splitSeasons=false){
   &&(!q||searchKey([g.title,g.year,...(g.directors||[]),...(mixed?[]:g.collections)].join(' ')).includes(q))
   &&(!col||g.collections.includes(col))&&(discoverShelves||!status||splitSeasons&&g.kind==='series'||(status==='watched')===watched(g))
   &&(discoverShelves||home||!$('#missingCovers').checked||!library.artwork?.[g.id]?.poster));
- return home?continueList(list,progressFor,browse.continueKind,$('#continueSort').value):browse.sortTitles(list,library.artwork);
+ return home?continueList(list,g=>{
+  const point=progressFor(g);
+  return point&&point.rank!==library.experience?.hidden?.[g.id]?point:null;
+ },browse.continueKind,$('#continueSort').value):browse.sortTitles(list,library.artwork);
 }
 // The drawer and the inline tabs use the same status handlers and reset path.
 $('#filterStatus').append($('.filters .watch-switch').cloneNode(true));
@@ -395,6 +401,7 @@ function render(){
   }
   // On TV the two Home tabs share a grid. Switching to recent movies must
   // leave the Home banner and its resume target on the current watch list.
+  tools.news(home&&row==='watch');
   const bannerList=home&&row==='recent'?list:null;
   if(home&&cinematic()){
    if(row!=='watch')list=homeTitles(groups,$('#search').value);
@@ -689,14 +696,16 @@ function seasonList(g,ordered,current){
  const renderFile=f=>{
   if(!cinema)return fileRow(g,f,current?.inProgress?current.file.id:null);
   const position=current?.file.id===f.id?current:library.playback?.positions?.[f.id];
-  return episodeRow(f,library.states[f.id]?.watched===true,position,esc);
+  return episodeRow(f,library.states[f.id]?.watched===true,position,esc,tools.fresh(f));
  };
  const list='<div class="season-list">'+[...seasons].map(([key,files])=>{
   const total=files.length,seen=files.filter(f=>library.states[f.id]?.watched===true).length;
   const complete=seen===total,open=seasonChoices.get(key)??!complete;
   const name=key==='other'?'Other episodes':key==='0'?'Season 0 · Specials':'Season '+key;
   const suffix=esc(key);
-  return `<section class="season-block" data-season="${suffix}"><div class="season-bar"><h3 class="season-heading"><button type="button" class="season-toggle" id="season-toggle-${suffix}" aria-expanded="${open}" aria-controls="season-files-${suffix}"><svg class="icon season-chevron" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg><span class="season-name">${esc(name)}</span><span class="season-count">${complete?'<svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>':''}${seen} of ${total} watched</span></button></h3>${seasonActions(g.id,key,seen,total,name)}</div><div class="season-files" id="season-files-${suffix}"${open?'':' hidden'}>${files.map(renderFile).join('')}</div></section>`;
+  const gaps=missingEpisodes(files);
+  const gapNote=gaps.length?'<span class="episode-gap">Check E'+gaps.slice(0,8).join(', E')+(gaps.length>8?'…':'')+'</span>':'';
+  return `<section class="season-block" data-season="${suffix}"><div class="season-bar"><h3 class="season-heading"><button type="button" class="season-toggle" id="season-toggle-${suffix}" aria-expanded="${open}" aria-controls="season-files-${suffix}"><svg class="icon season-chevron" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg><span class="season-name">${esc(name)}</span><span class="season-count">${complete?'<svg class="icon" aria-hidden="true"><use href="/icons.svg#check"></use></svg>':''}${seen} of ${total} watched</span>${gapNote}</button></h3>${seasonActions(g.id,key,seen,total,name)}</div><div class="season-files" id="season-files-${suffix}"${open?'':' hidden'}>${files.map(renderFile).join('')}</div></section>`;
  }).join('')+'</div>';
  return cinema?'<div class="episode-browser">'+episodeHeading(seasons,current?.file,library.states,seasonChoices)+list+'</div>':list;
 }
@@ -773,6 +782,7 @@ function showMissingDetails(g,loadDirectors,target){
    $('#missingMovieContent .actions').append(add);
    addDirectorActions($('#missingMovieDirectors'),g,names);
   }
+  tools.watch($('#missingMovieContent .actions'),g);
   if(!dialog.open)dialog.showModal();
   if(lookup&&names===undefined){
    const label=$('#missingMovieDirectors');
@@ -819,6 +829,7 @@ function detail(id,wholeShow=false,previous=null){
  content.dataset.kind=g.kind;
  const cinemaDetails=cinematic()&&!selection;
  if(cinemaDetails)decorateDetails(content,g,library,p,watched(g));
+ if(!selection)tools.attach(content,g,p);
  updateRecommendations(content,cinemaDetails?g:null,library,groups,previous);
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
@@ -847,7 +858,7 @@ function detail(id,wholeShow=false,previous=null){
  }
  restore();
 }
-let openingPlayer=false;
+let openingPlayer=false,playKey;
 async function playFile(button){
  if(openingPlayer)return;
  const id=button.dataset.playFile??button.dataset.id;
@@ -856,8 +867,10 @@ async function playFile(button){
  button.setAttribute('aria-busy','true');
  try{
   const full=!!document.fullscreenElement||(Math.abs(innerHeight-screen.height)<=2&&Math.abs(innerWidth-screen.width)<=2);
+  if(library.experience?.dim)document.documentElement.classList.add('opening-player');
+  playKey=crypto.randomUUID();
   const res=await post('play',{
-   id,fullscreen:full,fromStart:button.id==='fromStart',
+   playKey,id,fullscreen:full,fromStart:button.id==='fromStart',
    tvText:document.documentElement.dataset.screen==='tv'?document.documentElement.dataset.tvText:null,
    launcher:new URL(location.href).searchParams.get('launcher')
   });
@@ -867,6 +880,7 @@ async function playFile(button){
   if(!res.playerWindow?.dual)toast(res.playerWindow?.returnShortcut===false?'MPC-BE opened. Use Alt+F4 to return.':library.playerOverlay?'Starting playback…':'Opening in MPC-BE');
   await load();
  }finally{
+  document.documentElement.classList.remove('opening-player');
   openingPlayer=false;
   button.removeAttribute('aria-busy');
  }
@@ -1220,6 +1234,7 @@ function openCardMenu(card,x,y){
  if(menuRemote)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}${menuSeason?' · '+esc(seasonName(g.season)):''}</div>${menuMissing?`<button role="menuitem" data-action="visibility">${menuMissing.hidden?'Unhide':'Hide'}${g.missingFromOwned?' missing seasons':menuSeason?' show':''}</button>`:''}${g.kind==='movie'?'<button role="menuitem" data-action="collection">Add to collection</button>':''}<button role="menuitem" data-action="details">Open details</button>`;
  else if(menuSeason)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)} · ${esc(seasonName(g.season))}</div><button role="menuitem" data-action="watched">Mark season watched</button><button role="menuitem" data-action="unwatched">Mark season unwatched</button><button role="menuitem" data-action="details">Open season</button>`;
  else cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}</div><button role="menuitem" data-action="watched">Mark ${scope} watched</button><button role="menuitem" data-action="unwatched">Mark ${scope} unwatched</button><div class="menu-divider"></div>${g.kind==='movie'?'<button role="menuitem" data-action="move">Move to folder</button>':''}<button role="menuitem" data-action="collection">Add to collection</button><button role="menuitem" data-action="cover">Fix cover match</button>${progressFor(g)&&!progressFor(g).nextUp?`<button role="menuitem" data-action="reset-progress">${g.kind==='series'?'Reset position: '+esc(progressLabel(progressFor(g))):'Reset playback position'}</button>`:''}<button role="menuitem" data-action="details">Open details</button>`;
+ if(!menuRemote&&!menuSeason&&progressFor(g))cardMenu.insertAdjacentHTML('beforeend','<button role="menuitem" data-action="dismiss">'+tools.dismissLabel(g,progressFor(g))+'</button>');
  addDirectorActions(cardMenu,g);
  // A modal makes the rest of the page inert, including menus in the body.
  (dialog||document.body).append(cardMenu);
@@ -1261,6 +1276,7 @@ cardMenu.addEventListener('click',async e=>{
  }
  const g=groups.find(g=>g.id===menuGroup);if(!g)return;
  try{
+  if(action==='dismiss'){await tools.dismiss(g,progressFor(g));return;}
   if(action==='reset-progress'){await resetProgress(g);return;}
   if(action==='details'){openTitleCard(menuCard);return;}
   if(action==='move'){await openMovieMove(g);return;}
@@ -1349,6 +1365,37 @@ async function refreshPlayback(fresh=false){
 }
 refreshPlayback();setInterval(()=>refreshPlayback(),15000);
 const playbackEvents=new EventSource('/api/playback-events');
+playbackEvents.addEventListener('next-episode',e=>{
+ const {key,profile,id,countdown}=JSON.parse(e.data);
+ if(key!==playKey||profile!==library?.profile.id||$('#profilesDialog').open)return;
+ const file=library.items.find(f=>f.id===id);
+ if(!file)return;
+ const dialog=$('#nextPrompt');
+ const start=()=>{
+  if(dialog.open)dialog.close();
+  if(key!==playKey||profile!==library?.profile.id||$('#profilesDialog').open||openingPlayer)return;
+  const button=document.getElementById('file-play-'+id)||$('#nextPlay');
+  button.dataset.id=id;
+  playFile(button).catch(error=>toast(error.message));
+ };
+ if(countdown===0){start();return;}
+ const caption=file.title+' · S'+file.season+' E'+file.episode;
+ $('#nextLabel').textContent=caption;
+ $('#nextPlay').onclick=start;
+ dialog.querySelector('.close-next').onclick=()=>dialog.close();
+ dialog.showModal();
+ if(!countdown||!library.experience?.autoplay)return;
+ const deadline=Date.now()+countdown*1000;
+ function label(){
+  $('#nextLabel').textContent=caption+' · '+Math.max(0,Math.ceil((deadline-Date.now())/1000))+'s';
+ }
+ label();
+ const timer=setInterval(()=>{
+  if(!dialog.open||playKey!==key){clearInterval(timer);return;}
+  label();if(Date.now()>=deadline)start();
+ },250);
+ dialog.onclose=()=>clearInterval(timer);
+});
 playbackEvents.addEventListener('history-changed',()=>refreshPlayback(true));
 playbackEvents.addEventListener('phone-preferences',event=>{
  if(JSON.parse(event.data)===library?.profile.id)load().catch(()=>{});
@@ -1583,7 +1630,7 @@ connectDirectorReview({post,prepareDirectorMove,refresh:load,configured:()=>!!li
 
 let activeWatchedPrompt=null,watchedPromptBusy=false;
 function showWatchedPrompt(entries){
- if(activeWatchedPrompt||watchedPromptBusy||importSubmitting||!library||$('#profilesDialog').open)return;
+ if($('#nextPrompt').open||activeWatchedPrompt||watchedPromptBusy||importSubmitting||!library||$('#profilesDialog').open)return;
  const entry=entries.find(e=>library.items.some(f=>f.id===e.id));if(!entry)return;
  const file=library.items.find(f=>f.id===entry.id);activeWatchedPrompt=entry;
  $('#watchedPromptTitle').textContent=file.title+(file.kind==='series'?` — S${String(file.season).padStart(2,'0')}E${String(file.episode).padStart(2,'0')}${file.episodeTitle?' · '+file.episodeTitle:''}`:'');$('#watchedPromptError').textContent='';$('#watchedPrompt').showModal();

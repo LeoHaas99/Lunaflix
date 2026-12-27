@@ -37,11 +37,17 @@ import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition,movieLabel} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
-import {scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
+import {numberRange,scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
 import {Artwork,libraryTitle} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
-import {appVersion,checkUpdates} from './updates.mjs';
+import {episodeCatalogue,insights} from './library-insights.mjs';
+import {filmInfo} from './film-info.mjs';
+import {markerService} from './episode-markers.mjs';
+import {finished} from './public/continue.js';
+import {experience,preferences,viewingLog} from './viewing.mjs';
+import {providers} from './providers.mjs';
+import {appVersion,updateChecker} from './updates.mjs';
 const base=path.dirname(fileURLToPath(import.meta.url));
 const install=fs.existsSync(path.join(base,'install-settings.json'))?JSON.parse(fs.readFileSync(path.join(base,'install-settings.json'),'utf8')):{};
 const data=process.env.REELROOM_DATA||install.dataDirectory||path.join(base,'data'); fs.mkdirSync(data,{recursive:true});
@@ -59,6 +65,7 @@ if(applyMovieVersionLinks(items,get('movieVersionLinks',{}))){
 }
 for(const item of items)if(assignSeriesPart(item))catalogueChanged=true;
 if(catalogueChanged)put('items',items);
+for(const item of items)numberRange(item);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
 // Apply display names to copies so scans, version links and playback IDs stay stable.
 function withLibraryTitle(file){
@@ -81,6 +88,7 @@ function itemsWithEditionLabels() {
 }
 const playback=new PlaybackProgress(get,put);
 const profiles=new Profiles(get,put,items);
+profiles.sample=viewingLog(()=>profiles.save());
 const pictures=new ProfilePictures(get,put);
 const windowStartup=()=>({desktop:true,tv:true,...get('windowStartup',{})});
 const browseDefaultsKey=profile=>'browseDefaults.'+profile.id;
@@ -102,14 +110,19 @@ function saveFavorite(profile,change){
  return next;
 }
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
-const art=new Artwork(data,get,put,()=>items);
+const provider=providers(get,put);
+const checkUpdates=updateChecker(appVersion,(url,opts)=>provider.send('github',url,opts));
+const art=new Artwork(data,get,put,()=>items,(url,opts)=>provider.send(new URL(url).hostname==='image.tmdb.org'?'images':'tmdb',url,opts));
+art.cacheHit=()=>provider.hit('tmdb');
 const readEpisodes=episodeGuide(art,get,put);
+const markers=markerService({get,put,provider,ffmpeg:install.phone?.ffmpeg||'ffmpeg',art,items:()=>items,guide:readEpisodes});
 const readRecommendations=recommendations(art,get,put);
 const readHomeCategories=homeCategories(art,get,put);
 const logos=titleLogos(art,get,put);
 const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
 const directorReview=new DirectorReview(get,put,art);
-const families=new DirectorFamilies(get,put,art,()=>directorReview.revision++);
+const families=new DirectorFamilies(get,put,art,()=>directorReview.revision++,(url,opts)=>provider.send('wikidata',url,opts));
+families.cacheHit=()=>provider.hit('wikidata');
 function directorData(){
  const movieDirectors=directorReview.catalogue(items,true);
  return {movieDirectors,...families.read(movieDirectors)};
@@ -117,6 +130,9 @@ function directorData(){
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
+const info=filmInfo({art,provider,get,put,data,probe:formats.probe});
+const tools=insights({art,provider,info,get,profiles,items:()=>items,guide:readEpisodes,collections:collectionSources,
+ groups:()=>groupLibrary(itemsWithEditionLabels(),directorReview.links(true),directorReview.catalogue(items,true))});
 art.syncDirectors=async(...args)=>{
  await directorReview.syncCatalogue(...args);
  directorData();
@@ -141,6 +157,36 @@ const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:(
  onSaved:notifyDownloads});
 if(profiles.data.sessions.length||profiles.data.legacyBaseline)exitMonitor.started();
 setInterval(()=>{if(profiles.data.sessions.length||profiles.data.legacyBaseline){if(!exitMonitor.running)exitMonitor.started();exitMonitor.poll().catch(()=>{});}},2000).unref();
+// Resolve a request only for the originating window. Let the native player
+// finish saving and release its own room before offering the next file.
+function playbackEvents(profile,file,request,roomKey){
+ const key=request.playKey;
+ if(typeof key!=='string'||!/^[a-f0-9-]{36}$/.test(key))return {};
+ const room=roomKey?'remote':'local',started=Date.now();
+ return {markers,sample:(pos,total)=>profiles.sample(profile,file,pos,total,key),
+  async advance(target,countdown){
+   for(let n=0;n<60;n++){
+    await new Promise(resolve=>setTimeout(resolve,200));
+    if(dual.state!=='off'){
+     if(dual.state!=='on'||roomKey&&dual.key!==roomKey)return;
+     if(dual.slots.has(room))continue;
+    }else{
+     if(roomKey)return;
+     await sessions.closed();
+     if(profiles.data.sessions.length)continue;
+    }
+    if(!profiles.data.people.includes(profile)||!items.some(f=>f.id===target.id&&f.groupId===file.groupId)||!fs.existsSync(target.path))return;
+    const prior=profile.positions[file.id];
+    if(!prior?.completed&&!(prior?.updated>=started&&finished(prior))){
+     const duration=prior?.duration||playback.durationFor(file)||0;
+     profiles.recordBrowserPlayback(profile,{...file,sample:true},duration,duration,true,true);
+    }
+    const event=JSON.stringify({key,profile:profile.id,id:target.id,countdown});
+    for(const client of playbackClients)client.write('event: next-episode\ndata: '+event+'\n\n');
+    return;
+   }
+  }};
+}
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;
 const writingFiles = new Set();
 const importJobs = new ImportJobs(transferFile, scan);
@@ -172,6 +218,9 @@ async function scanOnce() {
     if(kind==='movie'){
      applyMovieVersionLinks(scanned,get('movieVersionLinks',{}));
      assignMovieDates(scanned,items);
+    }else{
+     const prior=new Map(items.filter(f=>f.kind==='series').map(f=>[f.id,f]));
+     for(const file of scanned)file.addedAt=prior.has(file.id)?prior.get(file.id).addedAt:Date.now();
     }
     items=[...items.filter(i=>i.kind!==kind||skip(i.path)),...scanned];
    }
@@ -224,7 +273,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && url.pathname==='/api/version') return json(res,200,{version:appVersion});
   if(req.method==='GET' && url.pathname==='/api/updates') return json(res,200,await checkUpdates());
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-src https://embed.letterboxd.com; frame-ancestors 'none'");
   if(req.method==='GET' && url.pathname==='/api/playback-events'){
    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(': connected\n\n');playbackClients.add(res);res.on('close',()=>playbackClients.delete(res));return;
   }
@@ -248,7 +297,7 @@ const server=http.createServer(async(req,res)=>{
    await sessions.ready();const profile=viewer();
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:itemsWithEditionLabels(),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:episodeCatalogue(itemsWithEditionLabels(),art.metadata,get),experience:experience(p),onlineSegments:get('onlineSegments',true),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
@@ -287,6 +336,10 @@ const server=http.createServer(async(req,res)=>{
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    const roomKey=req.headers['x-lunaflix-room'];
+   if(url.pathname.startsWith('/api/insights/'))return json(res,200,await tools(url.pathname.slice('/api/insights/'.length),arg,viewer()));
+   if(url.pathname==='/api/experience')return json(res,200,preferences(profiles,viewer(),{...arg,durations:playback.cache},items));
+   if(url.pathname==='/api/segments'&&typeof arg.enabled==='boolean'){put('onlineSegments',arg.enabled);return json(res,200,{ok:true});}
+   if(url.pathname==='/api/providers')return json(res,200,{rows:provider.status()});
    if(url.pathname==='/api/dual-tv'){
     if(roomKey||port!==47831||process.env.REELROOM_DATA)
      return json(res,403,{error:'Start Dual TV from the installed desktop app.'});
@@ -514,9 +567,10 @@ const server=http.createServer(async(req,res)=>{
    }
    if(url.pathname==='/api/open-external') {
     const link=URL.parse(arg?.url);
+    const trailer=link?.hostname==='www.youtube.com'&&link.pathname==='/watch'&&/^\?v=[\w-]{11}$/.test(link.search);
     const catalogueSite=['letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link?.hostname);
     const filmSearch=link?.hostname==='thepiratebay.org'&&link.pathname==='/search.php'&&link.searchParams.get('q')?.trim();
-    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||filmSearch))return json(res,400,{error:'This external link is not supported.'});
+    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||filmSearch||trailer))return json(res,400,{error:'This external link is not supported.'});
     const candidates=[path.join(process.env.ProgramFiles||'C:\\Program Files','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env.LOCALAPPDATA||'','BraveSoftware','Brave-Browser','Application','brave.exe')];
     const brave=candidates.find(p=>fs.existsSync(p));if(!brave)throw Error('Brave was not found. Install Brave to open external links.');
     await new Promise((resolve,reject)=>{
@@ -667,7 +721,9 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/play') {
     const item=items.find(i=>i.id===arg.id);if(!item) return json(res,404,{error:'Movie or episode not found.'});
     if(!fs.existsSync(item.path)) return json(res,409,{error:'This file is unavailable. Connect the HDD or rescan the library.'});
-    const video={...withLibraryTitle(item),originalLanguage:art.metadata[item.groupId]?.originalLanguage};
+    const matched=art.metadata[item.groupId];
+    if(matched)info.facts(matched.media,matched.tmdbId).catch(()=>{});
+    const video={...withLibraryTitle(item),...playbackEvents(viewer(),item,arg,roomKey),originalLanguage:art.metadata[item.groupId]?.originalLanguage};
     if(dual.state!=='off'||roomKey||arg.launcher==='moonlight'){
      try{return json(res,200,await dual.play(viewer(),video,{...arg,roomKey}));}
      catch(e){return json(res,409,{error:e.message});}
@@ -682,6 +738,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
+  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js'])assets['/'+name]=name;
   assets['/director-links.js']='director-links.js';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';
@@ -719,6 +776,7 @@ server.requestTimeout=0;
 server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!process.env.REELROOM_DATA||downloads.override)inbox.start();if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
+ updates:checkUpdates,
  preview,readHomeCategories,readRecommendations,readCardLogos:logos.cards,
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,

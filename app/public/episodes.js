@@ -1,6 +1,6 @@
 import {remaining,timeLabel} from './cinema.js';
 import {seasonName} from './collection-seasons.js';
-import {finished,nextEpisode} from './continue.js';
+import {finished,nextEpisode,missingEpisodes} from './continue.js';
 
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
 const seasonKey = file => String(file.season ?? 'other');
@@ -62,11 +62,11 @@ export function episodeTitle(file) {
     (file.episode != null ? 'Episode ' + file.episode : 'Episode');
 }
 
-export function episodeRow(file, seen, position, esc) {
+export function episodeRow(file, seen, position, esc, fresh=false) {
   const id = esc(file.id), title = esc(episodeTitle(file)), number = file.episode;
   const label = number == null || title === 'Episode ' + number ? title : 'Episode ' + number + ', ' + title;
   const resume = position?.inProgress, action = resume ? 'Resume' : seen ? 'Replay' : 'Play';
-  const state = resume ? 'Resume · ' + remaining(position) : position?.nextUp ? 'Up next' : '';
+  const state = resume ? 'Resume · ' + remaining(position) : position?.nextUp ? 'Up next' : fresh ? 'New episode' : '';
   return `<div class="file-row episode-row" data-file="${id}">
     <button type="button" class="play episode-play" id="file-play-${id}" data-id="${id}" aria-label="${action} ${label}" title="${action}">
       <span class="episode-number">${number ?? '–'}</span>
@@ -236,9 +236,10 @@ export function connectEpisodes(dialog, post) {
     }
     async function load(row) {
       const file = byId.get(row.dataset.file);
+      const protectedRow=library.experience?.spoilers&&!library.states[file.id]?.watched;
       const request = new AbortController();
       requests.set(row, request);
-      const local = library.episodePreviews && library.online.series
+      const local = !protectedRow && library.episodePreviews && library.online.series
         ? frames.get(file.id) || post('series/frame', {id:file.id}, request.signal).catch(() => null) : null;
       const saved = library.playback?.positions?.[file.id];
       const updateTime = duration => {
@@ -270,7 +271,20 @@ export function connectEpisodes(dialog, post) {
         }
         updateTime(data?.duration);
       });
-      const details = (await guide(file))?.[file.episode];
+      const entries=await guide(file);
+      if(entries&&!request.signal.aborted&&file.season>0){
+        const seasonFiles=files.filter(f=>f.season===file.season);
+        const now=new Date(),date=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+        const gaps=missingEpisodes(seasonFiles,entries,date);
+        const block=row.closest('.season-block');
+        if(gaps.length&&block&&!block.querySelector('.missing-episodes')){
+          const message=document.createElement('p');
+          message.className='missing-episodes';
+          message.textContent='Check season '+file.season+' · Missing from library: E'+gaps.slice(0,30).join(', E')+(gaps.length>30?'…':'');
+          block.querySelector('.season-files').prepend(message);
+        }
+      }
+      const details = entries?.[file.episode];
       if (request.signal.aborted) return;
       if (details) {
         if (details.title && details.title !== episodeTitle(file)) {
@@ -278,12 +292,12 @@ export function connectEpisodes(dialog, post) {
           const button = row.querySelector('.episode-play');
           button.setAttribute('aria-label', button.title + ' episode ' + file.episode + ', ' + details.title);
         }
-        row.querySelector('.episode-summary').textContent = details.summary;
+        row.querySelector('.episode-summary').textContent = protectedRow ? 'Summary hidden until watched' : details.summary;
         if (!frame?.duration) updateTime(details.duration);
       }
       await preview;
       if (request.signal.aborted) return;
-      if (!frame?.image && details?.still && library.artworkStatus?.configured) paint(details.still);
+      if (!protectedRow && !frame?.image && details?.still && library.artworkStatus?.configured) paint(details.still);
       observer.unobserve(row);
       requests.delete(row);
     }

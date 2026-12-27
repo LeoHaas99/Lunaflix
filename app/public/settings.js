@@ -9,6 +9,7 @@ const pages = [
   ['prefBrowsing','filter','Browsing defaults'],
   ['prefLibrary','folder','Library & storage'],
   ['prefPosters','photo','Posters & dates'],
+  ['prefProviders','external','Online services'],
   ['prefPhone','phone','Phone access'],
   ['prefBackups','backup','Backups']
 ];
@@ -45,6 +46,7 @@ function connectPalette() {
 
 function connectTools() {
   const tools = {
+    '#openWatchlist':'plus','#openStats':'eye','#openHealth':'check',
     '#addMedia':'import', '#showImportJobs':'jobs', '#rescan':'refresh',
     '#organizeDirectors':'director', '#manageCollections':'library', '#displaySwitch':'series',
     '#fullscreenSwitch':'fullscreen', '.cast-link':'cast', '#smallLetterboxd a':'external'
@@ -84,6 +86,7 @@ export function connectSettings() {
       button.tabIndex = selected ? 0 : -1;
       document.getElementById(button.getAttribute('aria-controls')).classList.toggle('current', selected);
     }
+    if(tab.id==='prefProvidersTab')document.querySelector('#reloadProviders')?.click();
     body.scrollTop = 0;
   }
   for (const [id,symbol,name] of pages) {

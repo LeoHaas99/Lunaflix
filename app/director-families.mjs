@@ -78,6 +78,7 @@ export class DirectorFamilies {
    const id=personId.exec(key)?.[1];
    if(!id||!Number.isSafeInteger(Number(id)))continue;
    const cached=this.cache[id];
+   if(cached?.expires>now)this.cacheHit?.();
    if(online&&(!cached||now>=cached.expires))this.queue.add(id);
    if(shelf)shelves.set(shelf,shelves.has(shelf)&&shelves.get(shelf)!==id?null:id);
   }

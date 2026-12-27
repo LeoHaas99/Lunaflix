@@ -7,7 +7,7 @@ import {languageCode} from './public/audio.js';
 import {playbackColors} from './public/theme.js';
 const helper=fileURLToPath(new URL('./Show-Player.ps1',import.meta.url));
 // The hidden receiver can outlive the PowerShell launcher. Bind a single
-// local pipe to this viewer and title. Replies carry only a track kind and choice.
+// duplex pipe to this viewer and file. Never accept a path or a target ID from the player.
 export function playbackTracks(profiles,viewer,item){
  const original=languageCode(item.originalLanguage)||'und';
  if(!item.groupId||process.platform!=='win32')return original;
@@ -19,13 +19,31 @@ export function playbackTracks(profiles,viewer,item){
   clearTimeout(timeout);
   listener.close();
   socket.on('error',()=>socket.destroy());
-  let buffer='';
+  let buffer='',target=null,advanced=false;
+  if(item.markers)void item.markers(item,plan=>{
+   if(socket.destroyed)return;
+   target=plan.next;
+   socket.write([...(plan.intro||[0,0]),plan.credit||0,Number(!!plan.safe),target?.season||0,target?.episode||0,Number(viewer.experience?.autoplay===true)].join('|')+'\n');
+  }).catch(()=>{});
   socket.setEncoding('utf8');
   socket.on('data',chunk=>{
    const parts=(buffer+chunk).split('\n');
    buffer=parts.pop();
-   if(buffer.length>12)return socket.destroy(); // "subtitle:off"
+   if(buffer.length>64)return socket.destroy(); // "subtitle:off"
    for(const line of parts){
+    if(/^tick:\d{1,7}:\d{1,7}$/.test(line)){
+     const [,position,total]=line.split(':').map(Number);
+     try{if(position<=total&&total>0)item.sample?.(position,total);}catch{/* Keep transport controls available if saving fails. */}
+     continue;
+    }
+    if(/^next:(now|manual|[1-9]|1[0-5])$/.test(line)){
+     if(!advanced&&target){
+      advanced=true;
+      const delay=line==='next:now'?0:line==='next:manual'||!viewer.experience?.autoplay?null:Number(line.slice(5));
+      item.advance?.(target,delay).catch(()=>{});
+     }
+     continue;
+    }
     const match=/^(audio|subtitle):([a-z]{2,3})$/.exec(line);
     if(!match)return socket.destroy();
     try{profiles.setTrackLanguage(viewer,item,match[1],match[2]);}catch{socket.destroy();return;}

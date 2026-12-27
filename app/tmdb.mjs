@@ -96,7 +96,21 @@ export class Artwork {
  }
  status(){return {configured:!!this.get('tmdbCredential',null),...this.job,matched:Object.values(this.metadata).filter(m=>m.poster).length,unmatched:Object.values(this.metadata).filter(m=>m.status==='unmatched').length};}
  async credential(){if(!this.secret){const sealed=this.get('tmdbCredential',null);if(!sealed)throw Error('Add your TMDB Read Access Token in Settings.');this.secret=await vault('unprotect',sealed);}return this.secret;}
- async api(route,query={},credential){const key=credential||await this.credential();const url=new URL('https://api.themoviedb.org/3/'+route);for(const [k,v]of Object.entries(query))if(v)url.searchParams.set(k,v);for(let attempt=0;attempt<3;attempt++){await this.pacer.start();let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(20000)});}catch{throw Error('TMDB could not be reached. Check your connection and retry.');}if(response.status===429){this.pacer.backoff(response.headers.get('retry-after'));continue;}if(response.status===401||response.status===403)throw Error('TMDB rejected the token. Copy the API Read Access Token and try again.');if(!response.ok)throw Error('TMDB is temporarily unavailable. Please retry.');return response.json();}throw this.pacer.rateLimitError();}
+ // Desktop, TV and mobile can request the same resource during a refresh.
+ // Keep credential validation independent of any active library request.
+ pendingApi=new Map();
+ async api(route,query={},credential){
+  if(credential)return this.request(route,query,credential);
+  const key=JSON.stringify([route,Object.entries(query).sort(([a],[b])=>a.localeCompare(b))]);
+  if(this.pendingApi.has(key)){
+   this.cacheHit?.();
+   return structuredClone(await this.pendingApi.get(key));
+  }
+  const task=this.request(route,query).finally(()=>this.pendingApi.delete(key));
+  this.pendingApi.set(key,task);
+  return task;
+ }
+ async request(route,query,credential){const key=credential||await this.credential();const url=new URL('https://api.themoviedb.org/3/'+route);for(const [k,v]of Object.entries(query))if(v)url.searchParams.set(k,v);for(let attempt=0;attempt<3;attempt++){await this.pacer.start();let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(20000)});}catch(error){if(error.retryAt)throw error;throw Error('TMDB could not be reached. Check your connection and retry.');}if(response.status===429){this.pacer.backoff(response.headers.get('retry-after'));continue;}if(response.status===401||response.status===403)throw Error('TMDB rejected the token. Copy the API Read Access Token and try again.');if(!response.ok)throw Error('TMDB is temporarily unavailable. Please retry.');return response.json();}throw this.pacer.rateLimitError();}
  async saveToken(value){if(this.job.running)throw Error('Wait for the current cover download to finish.');const token=value.trim().replace(/^Bearer\s+/i,'');if(token.length<20||token.length>8000||/\s/.test(token))throw Error('Paste the complete API Read Access Token.');await this.api('configuration',{},token);const encrypted=await vault('protect',token);this.put('tmdbCredential',encrypted);this.secret=token;}
  async removeToken(){if(this.job.running)throw Error('Wait for cover downloads to finish.');this.put('tmdbCredential',null);this.secret=null;}
  async search(groupId,query){const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');const media=item.kind==='movie'?'movie':'tv';let results;const direct=String(query).trim().match(/^(?:https:\/\/(?:www\.)?themoviedb\.org\/(movie|tv)\/)?(\d+)(?:-[^/?#]*)?\/?$/);if(direct){if(direct[1]&&direct[1]!==media)throw Error('Choose a '+media+' match for this title.');results=[await this.api(media+'/'+direct[2])];}else{if(typeof query!=='string'||!query.trim()||query.length>250)throw Error('Enter a title or TMDB link.');results=(await this.api('search/'+media,{query:query.trim(),language:'en-US',include_adult:'false'})).results||[];}return Promise.all(results.slice(0,12).map(async r=>({id:r.id,title:r.title||r.name,year:(r.release_date||r.first_air_date||'').slice(0,4),overview:r.overview||'',poster:await this.image(r.poster_path,'poster',media+'-'+r.id)})));}

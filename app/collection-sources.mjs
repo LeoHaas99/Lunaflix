@@ -139,7 +139,7 @@ export class CollectionSources {
   const tv=media==='tv',k=key(source,media),shared=this.catalogues.get(k);
   if(shared){shared.clients.add(signal);const result=await shared.task;signal?.throwIfAborted();return result;}
   const cached=this.get(k,null);
-  if(!refresh&&cached&&this.now()-cached.saved<week)return {...cached,stale:false};
+  if(!refresh&&cached&&this.now()-cached.saved<week){this.art.cacheHit?.();return {...cached,stale:false};}
   const flight={clients:new Set([signal])};let pages;
   // A departing browser may share this studio's page requests with another open shelf.
   const checkWanted=()=>{

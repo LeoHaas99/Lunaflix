@@ -28,6 +28,7 @@ export function recommendations(art,get,put,now=Date.now){
  const pending=new Map(),retry=new Map();
  async function read(media,id){
   const key=`recommendations.${media}.${id}`,cached=get(key);
+  if(cached?.saved>now()-7*86400000)art.cacheHit?.();
   if(cached?.saved>now()-7*86400000||retry.get(key)>now()||!art.status().configured)return cached?.titles||[];
   if(!pending.has(key)){
    const request=art.api(`${media}/${id}/recommendations`,{language:'en-US'}).then(response=>{

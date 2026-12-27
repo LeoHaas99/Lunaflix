@@ -77,6 +77,17 @@ internal sealed class PlayerView {
         };
         Root.MouseRightButtonDown+=delegate{CloseTracks();player.Post(MpcSession.PlayerMenu);};
     }
+    public void EpisodeActions(Action accept,Action cancel){
+        Part<Button>("EpisodeAction").Click+=delegate{accept();};
+        Part<Button>("EpisodeCancel").Click+=delegate{cancel();};
+    }
+    public void ShowEpisode(string caption,bool alone){
+        var card=Part<Border>("EpisodeCard");
+        card.Visibility=caption==null||Interacting?Visibility.Collapsed:Visibility.Visible;
+        card.Margin=new Thickness(0,0,38,alone?42:152);
+        Part<Button>("EpisodeAction").Content=caption;
+        Part<Grid>("TopFade").Visibility=Part<Grid>("BottomFade").Visibility=alone?Visibility.Hidden:Visibility.Visible;
+    }
     void ApplyStyle(string style) {
         // Only the launcher's three video-safe RGB colors and text size cross
         // the process boundary. Older launchers use the default Forest colors.

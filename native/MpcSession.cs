@@ -172,6 +172,11 @@ internal sealed class MpcSession : IDisposable {
         }
         if(message!=CopyData || sender==IntPtr.Zero || data==IntPtr.Zero)return IntPtr.Zero;
         var packet=(Packet)Marshal.PtrToStructure(data,typeof(Packet));
+        if(packet.command.ToUInt64()==0x50000009 && sender==Target && packet.size==0){
+            Apply(0x50000009,"");
+            handled=true;
+            return new IntPtr(1);
+        }
         if(packet.size<2 || packet.size>1048576 || packet.size%2!=0 || packet.text==IntPtr.Zero)return IntPtr.Zero;
         var command=packet.command.ToUInt64();
         if(Target==IntPtr.Zero && command==Connect)Attach(sender);
@@ -180,8 +185,10 @@ internal sealed class MpcSession : IDisposable {
         handled=true;
         return new IntPtr(1);
     }
+    public event Action EndReached;
     internal void Apply(ulong command,string value) {
         switch(command) {
+            case 0x50000009: if(EndReached!=null)EndReached();break;
             case Disconnect: disconnected=true;CancelYield();break;
             case LoadState:
                 if(value!="2"){

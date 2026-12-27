@@ -158,8 +158,14 @@ export class Profiles {
   this.#commitProfile(p,{...p,states,prompts,watchedAt});
   return [...ids];
  }
- startTime(p,id,cache){const v=p.positions[id];if(!v)return 0;return v.completed||finished({...v,duration:cache[id]?.duration||v.duration})?0:v.position;}
+ startTime(p,id,cache){
+  const v=p.positions[id];
+  if(!v||v.completed||finished({...v,duration:cache[id]?.duration||v.duration}))return 0;
+  const rewind=p.experience?.smartResume!==false&&v.position>=120&&v.updated>0&&Date.now()-v.updated>=3*86400000;
+  return rewind?v.position-12:v.position;
+ }
  recordBrowserPlayback(p,item,position,duration,ended,stopped){
+  if(!item.sample)this.sample?.(p,item,position,duration,'browser',ended||stopped);
   this.#recordPlayback(p,item,position,duration,ended,stopped,Date.now(),this.rank());
   this.save();
  }
@@ -240,6 +246,7 @@ export class Profiles {
   for(const p of this.data.people){
    for(const map of [p.states,p.positions,p.watchedAt])if(map?.[old]){map[next]=map[old];delete map[old];}
    for(const e of p.prompts)if(e.id===old)e.id=next;
+   for(const k of Object.keys(p.editions||{}))if(p.editions[k]===old)p.editions[k]=next;
   }
   if(this.data.owners[old]){this.data.owners[next]=this.data.owners[old];delete this.data.owners[old];}
   for(const s of this.data.sessions)if(s.id===old){s.id=next;s.path=target;}

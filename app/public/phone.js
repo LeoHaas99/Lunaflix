@@ -1,4 +1,4 @@
-import {finished,nextEpisode} from './continue.js';
+import {finished,nextAvailable as nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
 import {languageCode,selectAudio} from './audio.js';

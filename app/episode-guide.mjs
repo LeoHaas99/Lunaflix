@@ -7,6 +7,7 @@ export function episodeGuide(art,get,put,now=Date.now) {
     if(match?.media!=='tv'||!Number.isSafeInteger(match.tmdbId)||match.tmdbId<1||
        !Number.isSafeInteger(season)||season<0)return {};
     const id=match.tmdbId,key=`episodes.${id}.${season}`,cached=get(key);
+    if(cached?.saved>now()-7*86400000)art.cacheHit?.();
     if(cached?.saved>now()-7*86400000||retry.get(key)>now()||!art.status().configured)
       return cached?.entries||{};
     if(pending.has(key))return pending.get(key);
@@ -19,6 +20,7 @@ export function episodeGuide(art,get,put,now=Date.now) {
           if(!Number.isSafeInteger(e?.episode_number)||e.episode_number<0||e.season_number!==season||
              (e.show_id!=null&&e.show_id!==id))continue;
           entries[e.episode_number]={
+            ...(/^\d{4}-\d\d-\d\d$/.test(e.air_date)?{airDate:e.air_date}:{}),
             title:typeof e.name==='string'?e.name.trim():'',
             summary:typeof e.overview==='string'?e.overview.trim():'',
             duration:Number.isFinite(e.runtime)&&e.runtime>0?e.runtime*60:0,

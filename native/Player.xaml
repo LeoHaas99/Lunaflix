@@ -177,6 +177,12 @@
     </Grid>
   </Grid>
 
+  <Border x:Name="EpisodeCard" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,38,152" CornerRadius="14" Visibility="Collapsed" Background="#F01A1D1F" BorderThickness="1" BorderBrush="#44FFFFFF" Padding="10,7">
+    <StackPanel Orientation="Horizontal">
+      <Button x:Name="EpisodeAction" Style="{StaticResource Track}" Foreground="{DynamicResource Accent}" FontSize="{DynamicResource LabelSize}" FontWeight="SemiBold"/>
+      <Button x:Name="EpisodeCancel" Style="{StaticResource Track}" Foreground="White" Content="Dismiss" FontSize="{DynamicResource LabelSize}"/>
+    </StackPanel>
+  </Border>
   <!-- Outside the lower fade so the preview can extend above it. -->
   <Border x:Name="Hint" Style="{StaticResource Hint}" VerticalAlignment="Bottom" Margin="0,0,0,128"
           Padding="0" IsHitTestVisible="False">

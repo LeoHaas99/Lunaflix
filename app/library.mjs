@@ -89,6 +89,12 @@ export async function backfillMovieDates(items){
  return missing.some(file=>file.addedAt);
 }
 
+export function numberRange(item){
+ if(item.kind!=='series'||item.episode==null||!item.relative)return;
+ const result=path.basename(item.relative).match(/S(\d{1,2})E(\d{1,3})(?:\s*[-+&_.]?\s*E|\s*-\s*)(\d{1,3})(?!\d|[pi]\b)/i);
+ if(result&&+result[1]===item.season&&+result[2]===item.episode&&+result[3]>item.episode&&+result[3]-item.episode<30)item.episodeEnd=+result[3];
+}
+
 export async function scanRoot(root,kind,skipFile=()=>false) {
  const items=[],errors=[];
  async function walk(dir) {
@@ -102,6 +108,7 @@ export async function scanRoot(root,kind,skipFile=()=>false) {
      const st=await fs.stat(full),item=parseFile(full,root,kind,st.size);
      if(!item)continue;
      if(kind==='movie'){item.mtimeMs=st.mtimeMs;item.addedAt=fileDate(st);}
+     else {item.mtimeMs=st.mtimeMs;numberRange(item);}
      items.push(item);
     } catch(e) {errors.push(`${full}: ${e.code}`);}
    }

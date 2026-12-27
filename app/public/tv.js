@@ -248,6 +248,18 @@ function cinemaHome(el,key){
  const left=key==='ArrowLeft',up=key==='ArrowUp',horizontal=left||key==='ArrowRight';
  const recent=el.closest('#recentShelf'),line=el.closest('.topbar,.feature-actions,#featurePicks,.section-head');
  const daily=el.closest('.daily-row'),row=el.closest('#grid,#recentGrid,.daily-row .continue-track');
+ const news=$('#libraryNews'),links=visible(news)?all(news):[];
+ if(links.includes(el)){
+  if(horizontal){
+   const next=links[links.indexOf(el)+(left?-1:1)];
+   if(next)focus(next);
+   else if(left)enterRail(el);
+  }else{
+   const dest=up?cards($('#grid')):cards($('#recentGrid'));
+   if(!focus(nearest(el,dest,key)||dest[0])&&up)focus($('#homeRows [aria-pressed=true]'))||focus($('#featureOpen'));
+  }
+  return true;
+ }
  const shelves=()=>[$('#grid'),$('#recentGrid'),...document.querySelectorAll('.daily-row')].filter(r=>visible(r)&&r.querySelector('.card'));
  const selected=$('#grid .continue-page:not([inert]) .featured')||cards()[0];
  const tab=$('#homeRows [aria-pressed=true]');
@@ -259,7 +271,8 @@ function cinemaHome(el,key){
    if(!stepAlongRow(el,row,left,change)&&left)enterRail(el);
   }else{
    const rows=shelves(),next=rows[rows.indexOf(daily||row)+(up?-1:1)];
-   if(next)focus(nearest(el,cards(next),key)||cards(next)[0]);
+   if(links.length&&((row.id==='grid'&&!up)||(row.id==='recentGrid'&&up)))focus(nearest(el,links,key)||links[0]);
+   else if(next)focus(nearest(el,cards(next),key)||cards(next)[0]);
    else if(up)focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
   }
   return true;
@@ -284,7 +297,7 @@ function cinemaHome(el,key){
   if(up){if(tv())enterRail(el);else focus(activeNav());}
   else focus(tab)||focus(selected)||focus(kind)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
  }else if(up)focus(recent?selected:$('#featureOpen'))||focus(activeNav());
- else focus(recent?$('#recentGrid .continue-page:not([inert]) .card'):selected)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
+ else focus(recent?$('#recentGrid .continue-page:not([inert]) .card'):selected)||focus(links[0])||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
  return true;
 }
 // A long filter list scrolls between a fixed heading and footer. Geometric

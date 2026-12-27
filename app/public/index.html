@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=lunaflix1"><link rel="alternate icon" href="/favicon.ico?v=lunaflix1"><link rel="apple-touch-icon" href="/icon-192.png?v=lunaflix1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#18221a"><title>Lunaflix — Your private cinema</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/tv.css"><link rel="stylesheet" href="/cinema.css"><link rel="stylesheet" href="/dialogs.css"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=lunaflix1"><link rel="alternate icon" href="/favicon.ico?v=lunaflix1"><link rel="apple-touch-icon" href="/icon-192.png?v=lunaflix1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#18221a"><title>Lunaflix — Your private cinema</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/tv.css"><link rel="stylesheet" href="/cinema.css"><link rel="stylesheet" href="/dialogs.css"><link rel="stylesheet" href="/library-tools.css"></head><body>
 <aside class="rail" aria-label="Sidebar">
  <a class="brand" href="/" aria-label="Lunaflix home"><img src="/lunaflix-logo.png?v=1" alt=""><span>Lunaflix</span></a>
  <div class="rail-caption">Library</div>
@@ -83,6 +83,7 @@
     <div id="gridViewport"><div id="grid" class="grid"></div></div><div id="empty" hidden>No titles here yet.</div>
     <div id="topActions" hidden><button type="button" id="backToTop" class="secondary" aria-keyshortcuts="Home PageUp"><span aria-hidden="true">↑</span> Back to top <kbd>CH+ / Home</kbd></button></div>
    </div>
+   <div id="libraryNews" hidden></div>
    <section id="recentShelf" class="cinema-only" aria-labelledby="recentHeading" hidden>
     <div class="section-head"><h2 id="recentHeading">Recently Added</h2>
      <div class="page-arrows"><button id="recentPrev" aria-label="Previous titles"><svg class="icon" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg></button><button id="recentNext" aria-label="Next titles"><svg class="icon" aria-hidden="true"><use href="/icons.svg#arrow"></use></svg></button></div>
@@ -141,6 +142,8 @@
 <dialog id="toolsDialog" class="panel-dialog" aria-labelledby="toolsHeading">
  <div class="panel-heading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2></div>
  <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia">Import from Downloads</button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
+ <div class="tool-label">My library</div>
+ <button id="openWatchlist">Watchlist</button><button id="openStats">Viewing statistics</button><button id="openHealth">Library health</button>
  <div class="tool-label">Organize</div><button id="organizeDirectors">File loose movies by director</button><button id="manageCollections">Manage collections</button>
  <div class="tool-label">Display</div><button id="displaySwitch"><span>TV layout</span></button><button id="fullscreenSwitch"><span>Enter fullscreen</span></button><a class="cast-link" href="ms-settings-connectabledevices:devicediscovery">Cast to a wireless display</a><div id="smallLetterboxd"><div class="tool-label">Letterboxd</div><a href="https://letterboxd.com/films/" target="_blank" rel="noopener noreferrer">Browse films <span>↗</span></a><a data-letterboxd-profile hidden target="_blank" rel="noopener noreferrer">My profile <span>↗</span></a></div></div></dialog>
 
@@ -161,6 +164,15 @@
    <div class="editor-actions"><button type="button" id="viewerKeep" class="secondary">Cancel</button><button type="button" id="viewerConfirm" class="primary">Delete profile</button></div>
   </section>
  </form></dialog>
+<dialog id="insights" aria-labelledby="insightTitle">
+ <header class="insight-head"><div><div id="insightKicker" class="eyebrow"></div><h2 id="insightTitle"></h2></div>
+ <button type="button" class="close" aria-label="Close">×</button></header>
+ <section id="insightBody"></section>
+</dialog>
+<dialog id="nextPrompt" class="cinema-panel" aria-labelledby="nextLabel">
+ <div class="eyebrow">UP NEXT</div><h2 id="nextLabel"></h2>
+ <div class="actions"><button class="primary" id="nextPlay">Play now</button><button class="secondary close-next" type="button">Cancel</button></div>
+</dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><button class="close" aria-label="Close settings">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div>
  <img class="cinema-only settings-art" alt="" hidden>
  <div class="settings-nav">
@@ -216,6 +228,23 @@
    <p class="muted" id="browseDefaultsMessage" role="status"></p>
   </form>
  </section>
+ <section id="prefProviders" class="tmdb-settings settings-page">
+  <h2>Online services</h2>
+  <p class="muted">Server requests today across all screens. Limits reset at midnight UTC. Cache hits count saved lookups. Browser images and embedded pages are separate.</p>
+  <div id="providerRows" aria-live="polite"></div>
+  <button type="button" class="secondary" id="reloadProviders">Refresh usage</button>
+  <div class="startup-settings">
+   <label><input type="checkbox" id="onlineSegments"> Check TheIntroDB during TV playback</label>
+   <small>Shares the public show ID, episode number and duration for matched shows. Local analysis works independently.</small>
+  </div>
+  <div id="serviceOptions" class="startup-settings">
+   <label><input type="checkbox" id="imdbEnable"> IMDb ratings for personal use</label>
+   <small>Uses IMDb’s non-commercial dataset. Downloads a compressed ratings file when needed, at most weekly.</small>
+   <label for="omdbKey">Optional OMDb key for awards and ratings</label>
+   <div class="actions"><input id="omdbKey" type="password" autocomplete="off" placeholder="Enter an API key"><button type="button" id="saveOmdb" class="secondary">Save</button><button type="button" class="secondary" id="removeOmdb">Remove</button></div>
+   <small id="serviceStatus" role="status"></small>
+  </div>
+ </section>
  <section id="prefPhone" class="tmdb-settings settings-page">
   <h2>Phone access</h2>
   <p class="muted">Open the HTTPS address on your phone, then choose Phone settings → Install Lunaflix Mobile.</p>
@@ -245,6 +274,11 @@
     <label><input type="checkbox" id="autoMarkEpisodes" aria-describedby="autoMarkEpisodesHint"> Automatically mark finished episodes as watched</label>
     <small id="autoMarkEpisodesHint">Applies to this profile on all devices. Movies still ask for confirmation.</small>
     <small id="autoMarkEpisodesError" role="alert" hidden></small>
+    <label><input type="checkbox" data-experience="autoplay"> Play the next episode automatically</label>
+    <small>15-second countdown on this profile. Back cancels. Skip Intro always needs a press.</small>
+    <label><input type="checkbox" data-experience="spoilers"> Hide unwatched episode summaries and stills</label>
+    <label><input type="checkbox" data-experience="smartResume"> Rewind 12 seconds after three days away</label>
+    <label><input type="checkbox" data-experience="dim"> Fade the library during player startup</label>
     <label><input type="checkbox" id="playerOverlay"> Use Lunaflix controls in fullscreen</label><small>Uses your saved theme and TV text size from the next video. Press OK to pause or play, Up to select Back to Lunaflix, or Down for playback controls. Move the pointer to show controls. Right-click for the MPC-BE menu.</small>
    </div>
    <p class="muted">On Movies, Series and Collections, Down from your profile or Up from the first poster row takes you to the view controls. Back takes you there from any poster. Use Left and Right to highlight a control, OK to choose it, and Down to return to the posters. Channel Up or Page Up returns to the top. During playback, Channel Down or Page Down closes MPC-BE and returns to Lunaflix.</p>

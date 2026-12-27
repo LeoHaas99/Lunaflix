@@ -26,6 +26,7 @@ export function titleLogos(art,get,put,now=Date.now){
  async function read(media,id){
   const key='logo.'+media+'.'+id;
   const cached=record(get,media,id,now());
+  if(cached?.saved>now()-lifetime)art.cacheHit?.();
   if(cached?.saved>now()-lifetime||retry.get(key)>now()||!art.status().configured)return cached?.logo||null;
   if(!pending.has(key)){
    const request=art.api(media+'/'+id+'/images',{include_image_language:'en,null'}).then(data=>{

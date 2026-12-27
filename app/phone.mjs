@@ -191,7 +191,7 @@ export function phoneBrowse(files,art,credits,links,collections){
  return {dates,names,shelves:[...directors.values(),...shelves]};
 }
 
-export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,movieDirectors=()=>({}),
+export function createPhoneServer({updates=checkUpdates,host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,movieDirectors=()=>({}),
  directorLinks=()=>({}),readDirectorFamilies,collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),readRecommendations,onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
@@ -334,7 +334,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    }
    if(!direct&&!req.headers.cookie?.split(';').some(value=>value.trim()===`${cookieName}=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
-   if(req.method==='GET'&&route==='/api/updates')return json(res,200,await checkUpdates());
+   if(req.method==='GET'&&route==='/api/updates')return json(res,200,await updates());
    if(req.method==='GET'&&route==='/api/home/categories'&&readHomeCategories)return json(res,200,readHomeCategories());
    if(req.method==='POST'&&route==='/api/card-logos'&&readCardLogos){
     const {ids}=await readJSON(req)||{};
@@ -347,8 +347,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const art=artwork(),files=catalogue(),credits=movieDirectors();
     const browse=phoneBrowse(files,art,credits,directorLinks(),collections());
     if(readDirectorFamilies)Object.assign(browse,readDirectorFamilies(credits));
-    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeTitle,edition,formatLabel,duration,addedAt,size,path:file})=>({
-     id,groupId,kind,title,year,season,episode,episodeTitle:kind==='series'?episodeTitle:undefined,edition,formatLabel,poster:art[groupId]?.poster,
+    const catalog=files.map(({id,groupId,kind,title,year,season,episode,episodeEnd,episodeTitle,edition,formatLabel,duration,addedAt,size,path:file})=>({
+     id,groupId,kind,title,year,season,episode,episodeEnd,episodeTitle:kind==='series'?episodeTitle:undefined,edition,formatLabel,poster:art[groupId]?.poster,
      backdrop:art[groupId]?.backdrop,duration:kind==='movie'?duration:undefined,addedAt,sourceBytes:size,
      seriesYear:kind==='series'?art[groupId]?.releaseDate?.slice(0,4):undefined,originalLanguage:art[groupId]?.originalLanguage,
      playable:Object.hasOwn(videoTypes,path.extname(file).toLowerCase()),
