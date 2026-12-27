@@ -16,6 +16,14 @@ self.addEventListener('fetch',event=>{
  const {request}=event;
  if(request.method!=='GET')return;
  const url=new URL(request.url);
+ // These names exist only in the device cache. Never fall through to
+ // the PC for a missing cover, even when home Wi-Fi is available.
+ if(request.destination==='image'&&url.origin===self.location.origin&&
+    /^\/saved-(poster|backdrop|still)\/[a-f0-9]{24}$/.test(url.pathname)){
+  event.respondWith(caches.open('lunaflix-saved-posters').then(async cache=>
+   await cache.match(url.pathname)||new Response(null,{status:404})));
+  return;
+ }
  if(shell&&url.origin===self.location.origin&&shell.paths.includes(url.pathname)){
   event.respondWith((async()=>{
    const cached=await (await caches.open(shell.name)).match(url.pathname);

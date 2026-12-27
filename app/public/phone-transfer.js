@@ -24,7 +24,7 @@ function pause(ms,signal,reconnect=false){
 async function prepare(job,signal,retry){
  const request=AbortSignal.any?AbortSignal.any([signal,AbortSignal.timeout(30000)]):signal;
  const response=await fetch('/video/'+job.file.id,{method:'POST',signal:request,headers:{'Content-Type':'application/json','X-Lunaflix-Profile':job.viewer||''},
-  body:JSON.stringify({hevc:false,quality:job.quality,retry})});
+  body:JSON.stringify({hevc:false,quality:job.quality,audio:job.audio,retry})});
  if(response.status>=500)throw new TypeError('PC unavailable.');
  if(!response.ok)throw Error('Could not prepare this title. Reconnect to your library and retry.');
  const result=await response.json();
@@ -73,7 +73,7 @@ async function schedule(manager,root,job,url,partial,size){
  // The subtitle bundle is part of the browser-owned transfer too. Its
  // size is unknown until extraction, so do not impose a video-only byte cap.
  requests.push(new Request(new URL(subtitleRequest(file.id),location.origin)));
- const record={file:offlineMetadata(file),poster:file.poster,token,parts,offset,etag:partial?.etag,size,state:'running'};
+ const record={file:offlineMetadata(file),poster:file.poster,backdrop:file.backdrop,token,parts,offset,etag:partial?.etag,size,state:'running'};
  try{
   await writeJSON(root,file.id+'.job',record);
   await manager.fetch(token,requests,{title:'Lunaflix · '+file.title});
@@ -131,6 +131,7 @@ async function follow(manager,root,job,record,url,signal,report){
 }
 
 async function transfer(job,conversion,signal,report,manager){
+ job={...job,file:{...job.file,quality:conversion?job.quality:'original'}};
  const {id}=job.file,root=await downloadFolder();
  const url='/video/'+id+(conversion?'?prepared=1&quality='+job.quality:'');
  const current=await manifest(root,id);

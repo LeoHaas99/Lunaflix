@@ -2,10 +2,11 @@ import {finished,nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
 import {languageCode,selectAudio} from './audio.js';
-import {phoneSettings,preferredSubtitle,subtitlePreferences} from './phone-settings.js';
+import {phoneSettings,preferredSubtitle,subtitlePreferences,languageName} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
-import {downloadFolder,readDownload,savedPosition,savePosition} from './phone-storage.js';
+import {downloadFolder,readDownload,savedPosition,savePosition,markDownload} from './phone-storage.js';
+import {offlineHistory} from './phone-offline.js';
 import {localSubtitles,showSubtitleImages} from './phone-subtitles.js';
 import {episodeList} from './phone-episodes.js';
 import {movieDetails} from './phone-movies.js';
@@ -32,16 +33,17 @@ $('reconnect').onclick=()=>location.reload();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
-const browse=phoneBrowse({openGroup,change,loadCategories:()=>api('/api/home/categories'),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
-const downloads=phoneDownloads({openGroup:playSaved,label,settings,canConvert:()=>conversion,notify,onSubtitles(id){
+const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversion,notify,onSubtitles(id){
  // An older download may already be playing when its first tracks arrive.
  if(active?.offline&&active.file.id===id&&!active.choices?.tracks.length){
   active.choices=null;
   void loadSubtitles(active);
  }
 }});
-const episodes=episodeList({play,change,api,handleError,downloads});
-const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,downloads});
+const browse=phoneBrowse({openGroup,openRelated,change,downloads,loadCategories:()=>api('/api/home/categories'),
+ loadRecommendations:id=>api('/api/recommendations/'+id),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
+const episodes=episodeList({play,change:mark,api,handleError,downloads});
+const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,openRelated,downloads});
 
 function element(tag, text, className) {
  const node = document.createElement(tag);
@@ -74,17 +76,19 @@ function handleError(error) {
  $('reconnect').hidden=!error.cause;
  $('status').textContent = error.message;
  if(error.status===401){
+  $('title-menu').close();
   if($('filter-dialog').open)$('filter-dialog').close();
   if($('missing-movie').open)$('missing-movie').close();
   $('surprise').hidden=true;
   document.body.classList.remove('at-home');
-  if(detail.open)detail.close();
+  if(detail.open&&!openedFiles?.[0].offline)detail.close();
   if(viewers.open)viewers.close();
   if($('settings').open)$('settings').close();
   $('library').hidden = profile.hidden = $('open-settings').hidden = true;
   $('offline-library').hidden=!downloads;
   if(!$('login'))$('status').textContent='';
   showLogin();
+  downloads?.connection();
  }
 }
 
@@ -163,15 +167,17 @@ function applyHistory(result){
   browse.start(library,conversion,loadedViewer,history);
   $('status').textContent='';
  }else browse.update(history);
- episodes.update(history);
- movies.update(history);
- if(openedFiles&&!directPlay)titleActions();
+ if(!openedFiles?.[0].offline){
+  episodes.update(history);
+  movies.update(history);
+  if(openedFiles&&!directPlay)titleActions();
+ }
  renderPrompts();
 }
 
 function notify(text){
  const toast=$('toast');
- (document.querySelector('dialog[open]')||document.querySelector('main')).append(toast);
+ (detail.open?detail:document.querySelector('dialog[open]')||document.querySelector('main')).append(toast);
  toast.textContent=text;
  toast.hidden=false;
  clearTimeout(toastTimer);
@@ -199,17 +205,34 @@ function change(button,body,route='/api/history'){
 }
 $('auto-mark').onchange=event=>change(event.target,{action:'autoMarkEpisodes',enabled:event.target.checked});
 
+function titleHistory(){
+ return openedFiles[0].offline?offlineHistory(openedFiles):history;
+}
+function mark(button,body){
+ if(!openedFiles[0].offline)return change(button,body);
+ for(const file of openedFiles){
+  if(body.action==='season'?(file.season??null)===body.season:body.id===file.groupId||body.id===file.id)
+   markDownload(file.id,body.watched);
+ }
+ const latest=titleHistory();
+ episodes.update(latest);
+ movies.update(latest);
+ titleActions();
+}
 function titleActions(){
- const group=library.byId.get(openedFiles[0].groupId);
- browse.favorite($('save-title'),group);
- const seen=isWatched(group,history),button=$('mark-title');
+ const {offline,groupId}=openedFiles[0];
+ const group=offline?{id:groupId,files:openedFiles}:library.byId.get(groupId);
+ $('save-title').hidden=!!offline;
+ if(!offline)browse.favorite($('save-title'),group);
+ const seen=isWatched(group,titleHistory()),button=$('mark-title');
  button.setAttribute('aria-pressed',String(seen));
  button.setAttribute('aria-label',seen?'Mark title unwatched':'Mark title watched');
  button.lastChild.textContent=seen?'Watched':'Mark watched';
- button.onclick=()=>change(button,{action:'watched',id:group.id,watched:!seen});
+ button.onclick=()=>mark(button,{action:'watched',id:group.id,watched:!seen});
 }
 function showTitle(files){
  openedFiles=files;
+ browse.titleLinks(files[0]);
  $('detail-caption').textContent=files[0].title;
  showSynopsis(false);
  const poster=$('detail-poster');
@@ -247,7 +270,7 @@ function renderPrompts(){
    };
    box.append(button);
   }
-  const inDetail=openedFiles?.[0].groupId===file.groupId&&!directPlay;
+  const inDetail=openedFiles?.[0].groupId===file.groupId&&!openedFiles[0].offline&&!directPlay;
   $(inDetail?'detail-prompts':'prompts').append(box);
  }
 }
@@ -273,7 +296,7 @@ function checkpoint(ended = false, stopped = false, leaving = false){
  const {file,viewer} = active;
  const position = ended ? video.duration : Math.min(video.currentTime,video.duration);
  if(active.offline){
-  savePosition(file.id,ended?0:position);
+  savePosition(file.id,ended?0:position,video.duration,ended);
   return;
  }
  const heartbeat=!ended&&!stopped&&!leaving;
@@ -305,6 +328,7 @@ function stopVideo(){
  video.replaceChildren();
  subtitles.replaceChildren();
  $('subtitle-picker').hidden=true;
+ $('audio-picker').hidden=true;
  $('quality-picker').hidden=true;
  $('stream-info').textContent='';
  $('quality-label').textContent=settings.quality==='auto'?'Auto':settings.quality==='original'?'Original':settings.quality+'p';
@@ -514,7 +538,19 @@ async function loadSubtitles(playback){
  try{
   playback.choices??=playback.offline?await localSubtitles(playback.file.id):await api(base,{viewer:playback.viewer});
   if(active!==playback)return;
-  const {tracks,hasImages}=playback.choices;
+  const {tracks,hasImages,audioLanguage,audioLanguages}=playback.choices;
+  if(!playback.offline&&conversion&&audioLanguages?.length>1){
+   const audio=$('play-audio');
+   audio.replaceChildren(...audioLanguages.map(code=>new Option(languageName(code),code)));
+   audio.value=playback.audioLanguage||audioLanguage||'';
+   audio.onchange=()=>{
+    if(active!==playback)return;
+    change(null,{action:'audio',id:playback.file.id,language:audio.value});
+    playback.audioSave=saveQueue;
+    void changePlayback(playback,{prepare:true});
+   };
+   $('audio-picker').hidden=false;
+  }
   status.textContent='';
   if(!tracks.length){
    if(hasImages)status.textContent='These subtitle images aren’t supported. Add a matching SRT or VTT file.';
@@ -570,7 +606,7 @@ async function play(file,{
  season.hidden=true;
  $('player').hidden=false;
  player.start();
- $('back-to-episodes').setAttribute('aria-label',file.offline?'Back to downloads':backToLibrary()?'Back to library':file.kind==='series'?'Back to episodes':'Back to movie');
+ $('back-to-episodes').setAttribute('aria-label',backToLibrary()?(file.offline?'Back to downloads':'Back to library'):file.kind==='series'?'Back to episodes':'Back to movie');
  $('playing-title').textContent=file.title;
  $('episode-info').textContent=file.kind==='series'?label(file):file.edition||file.year||'';
  const next=file.kind==='series'&&nextEpisode(openedFiles,file);
@@ -585,7 +621,7 @@ async function play(file,{
  $('playing-title').focus({preventScroll:true});
  if(file.offline){
   playback.offline=true;
-  playback.resume=savedPosition(file.id);
+  playback.resume=position??savedPosition(file.id);
   $('player-status').textContent='Opening download…';
   try{
    const local=await readDownload(await downloadFolder(),file.id);
@@ -600,6 +636,7 @@ async function play(file,{
   return;
  }
  const quality=settings.quality;
+ if(conversion&&!video.audioTracks&&history.states?.[file.groupId]?.audioLanguage)prepare=true;
  const fixed=quality!=='original'&&quality!=='auto';
  const direct=!prepare;
  if(conversion&&(fixed||(quality==='auto'&&navigator.connection?.saveData)))prepare=true;
@@ -757,7 +794,7 @@ function leavePlayer(){
 function showEpisodes(selected){
  $('files').hidden=false;
  const files=openedFiles.filter(file=>seasonKey(file)===season.value);
- episodes.render(files,history,conversion);
+ episodes.render(files,titleHistory(),!files[0].offline&&conversion);
  if(detail.open&&selected)episodes.focus(selected);
 }
 
@@ -766,14 +803,28 @@ season.onchange=()=>{
  $('files').scrollIntoView({block:'start'});
 };
 
-function playSaved(files,file){
- const local=files.filter(f=>!f.incomplete).map(f=>({...f,offline:true}));
- openGroup(local,local.find(f=>f.id===file.id));
+// A recommendation may lead from a movie to a series or vice versa.
+// Keep one dialog and restore the version, season and row on Back.
+const trail=[];
+function openRelated(files){
+ trail.push({files:openedFiles,choice:movies.choice,season:season.value,top:details.scrollTop,
+  related:$('related-movies').scrollLeft,suggestions:$('suggestion-cards').scrollLeft});
+ openGroup(files,null,{});
 }
-function openGroup(files,file){
- if(($('library').hidden&&!file?.offline)||detail.open||!files.length)return;
+$('previous-movie').onclick=()=>{
+ const previous=trail.pop();
+ if(previous)openGroup(previous.files,null,previous);
+};
+function openGroup(files,file,restore){
+ if(!files.length||($('library').hidden&&!files[0].offline)||detail.open&&!restore)return;
+ if(restore){movies.clear();episodes.clear();}
+ $('previous-movie').hidden=!trail.length;
  openedFiles=files;
  directPlay=!!file;
+ const offline=!!files[0].offline,latest=titleHistory();
+ detail.classList.toggle('offline',offline);
+ $('saved-file-info').hidden=$('remove-saved').hidden=!offline;
+ $('download-title').hidden=offline||!downloads;
  const series=files[0].kind==='series';
  detail.classList.toggle('series',series);
  $('season-bar').hidden=!series;
@@ -784,19 +835,23 @@ function openGroup(files,file){
  $('related').hidden=true;
  let selected;
  if(series){
-  selected=file||playbackTarget(library.byId.get(files[0].groupId),history,conversion)?.file;
+  selected=file||playbackTarget({kind:'series',files},latest,!offline&&conversion)?.file;
   const seasons=[...new Set(files.map(seasonKey))];
   season.replaceChildren(...seasons.map(key=>new Option(key===''?'Other episodes':key==='0'?'Specials':'Season '+key,key)));
-  season.value=seasonKey(selected||files.find(f=>f.season>0)||files[0]);
+  season.value=restore?.season??seasonKey(selected||files.find(f=>f.season>0)||files[0]);
   if(!file){
    showTitle(files);
    episodes.banner(files);
    showEpisodes();
   }
- }else if(!file)movies.render(files,groups,history,conversion);
- detail.showModal();
- details.scrollTop=0;
- if(selected&&!file)episodes.focus(selected);
+ }else if(!file)movies.render(files,offline?[]:groups,latest,!offline&&conversion,restore?.choice);
+ if(!detail.open)detail.showModal();
+ else $(trail.length?'previous-movie':'close').focus({preventScroll:true});
+ details.scrollTop=restore?.top||0;
+ if(restore?.files){
+  $('related-movies').scrollLeft=restore.related;
+  $('suggestion-cards').scrollLeft=restore.suggestions;
+ }else if(selected&&!file)episodes.focus(selected);
  if(file)void play(file);
 }
 
@@ -812,12 +867,18 @@ $('back-to-episodes').onclick=()=>{
   const target=complete&&nextEpisode(openedFiles,file)||file;
   season.value=seasonKey(target);
   showEpisodes(target);
- }else $('play-movie').focus({preventScroll:true});
+ }else{
+  if(file.offline)movies.update(titleHistory());
+  $('play-movie').focus({preventScroll:true});
+ }
+ if(file.offline)titleActions();
 };
 detail.addEventListener('cancel',event=>{
  if(!event.defaultPrevented&&active){event.preventDefault();$('back-to-episodes').click();}
+ else if(!event.defaultPrevented&&trail.length){event.preventDefault();$('previous-movie').click();}
 });
 detail.addEventListener('close',()=>{
+ trail.length=0;
  $('toast').hidden=true;
  episodes.clear();
  movies.clear();
@@ -869,8 +930,9 @@ async function start(){
   $('offline-library').hidden=true;
   $('status').textContent = '';
   $('library').hidden = profile.hidden = $('open-settings').hidden = false;
+  downloads?.connection();
   switchViewer();
-  if(!saved&&people.length>1)openViewers();
+  if(!saved&&people.length>1&&!$('downloads').open)openViewers();
  }catch(error){
   handleError(error);
   if(downloads&&error.status!==401)downloads.show();

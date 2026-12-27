@@ -257,6 +257,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
   catalogue:()=>Array(40).fill({...file,duration:9123,edition:'My cut',formatLabel:'4K · HDR10'}),
   artwork:()=>({film:{backdrop:movieBackdrop,overview:'A story.',releaseDate:'1999-01-01',originalLanguage:'ko'}}),
   movieDirectors:()=>({film:[director],second:[director],third:[{...director,key:'person:2'}]}),
+  readRecommendations:async item=>[{title:item.title+' 2',tmdbId:300}],
   publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
  server.listen(0,'127.0.0.1');
  await once(server,'listening');
@@ -264,13 +265,18 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  const base='http://127.0.0.1:'+server.address().port;
  const subs='/subtitles/'+file.id,poster='/artwork/movie-12-poster.jpg';
  const backdrop='/artwork/tv-14-backdrop.jpg',preview='/episode-preview/'+file.id;
+ const related='/api/recommendations/'+file.id;
+ assert.equal((await fetch(base+related)).status,401);
  for(const route of [subs,subs+'/offline',poster,url,'/api/profiles','/api/updates',backdrop,preview,movieBackdrop,movie])assert.equal((await fetch(base+route)).status,401);
  assert.match(await (await fetch(base+'/')).text(),/id="install-phone"/);
  const manifest=await (await fetch(base+'/manifest.webmanifest')).json();
  assert.equal(manifest.display,'standalone');
  assert.equal(manifest.start_url,'/');
  for(const icon of manifest.icons)assert.equal((await fetch(base+icon.src)).headers.get('content-type'),'image/png');
- for(const script of ['/phone-worker.js','/phone-subtitles.js','/updates.js','/movie-versions.js'])assert.match((await fetch(base+script)).headers.get('content-type'),/javascript/);
+ for(const script of ['/phone-worker.js','/phone-offline.js','/phone-subtitles.js','/updates.js','/movie-versions.js'])assert.match((await fetch(base+script)).headers.get('content-type'),/javascript/);
+ const shell=await (await fetch(base+'/phone-worker.js')).text();
+ assert.match(shell,/\/phone-downloads\.css/);
+ assert.match(shell,/\/phone-offline\.js/);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const get=(route,headers={})=>fetch(base+route,{headers:{cookie,...headers}});
@@ -287,6 +293,8 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  assert.deepEqual(await (await get(movie)).json(),{overview:'A story.',year:'1999',duration:9123,
   directors:['Director'],more:{name:'Director',ids:['second']}});
  assert.equal((await get('/api/movie/'+'d'.repeat(24))).status,404);
+ assert.deepEqual(await (await get(related)).json(),[{title:'Movie 2',tmdbId:300}]);
+ assert.equal((await get('/api/recommendations/'+'d'.repeat(24))).status,404);
  assert.deepEqual((await (await get('/api/profiles')).json()).profiles,viewers());
  assert.equal((await get('/api/catalogue',{'Accept-Encoding':'gzip;q=0'})).headers.get('content-encoding'),null);
  assert.deepEqual(Buffer.from(await (await get(url)).arrayBuffer()),photo);

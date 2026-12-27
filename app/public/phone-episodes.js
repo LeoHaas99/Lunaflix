@@ -63,7 +63,7 @@ function episodeRow(file,play,conversion,change){
  },update(history,summary,duration){
   title.textContent=named||number(file)||'Other episode';
   const saved=history.positions?.[file.id];
-  const runtime=saved?.duration||duration||this.guideDuration;
+  const runtime=saved?.duration||duration||this.guideDuration||file.duration;
   const current=file===summary.target;
   const resume=saved?.inProgress;
   const seen=watched(file,history);
@@ -187,8 +187,16 @@ export function episodeList({play,change,api,handleError,downloads}){
    $('season-name').textContent=season.hidden?season.selectedOptions[0].text:'';
    rows=files.map(file=>episodeRow(file,play,conversion,change));
    if(downloads)for(const row of rows)downloads.episode(row.item,row.file);
+   if(files[0].offline){
+    $('synopsis').textContent=files[0].overview||'';
+    for(const row of rows){
+     const {summary,duration,still,backdrop,poster}=row.file;
+     row.describe({summary,duration,still:still||backdrop||poster});
+    }
+   }
    update(latest);
    list.replaceChildren(...rows.map(r=>r.item));
+   if(files[0].offline)return;
    void guide(rows);
    if(!conversion||!('IntersectionObserver' in window))return;
    const byButton=new Map(rows.map(row=>[row.button,row]));

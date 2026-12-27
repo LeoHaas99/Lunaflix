@@ -1,0 +1,147 @@
+/* The installed app uses the same library at home and away. */
+#downloads {
+ width:min(100%,66rem); height:100dvh; max-height:100dvh; border-radius:0;
+ padding-bottom:var(--safe-bottom); background:var(--bg); scrollbar-width:thin;
+}
+.downloads-head {
+ display:flex; align-items:center; gap:.3rem; position:sticky; top:0; z-index:3;
+ padding:max(.65rem,env(safe-area-inset-top)) 0 .75rem; background:var(--bg);
+}
+.downloads-head>div { flex:1; }
+.downloads-head small { font-size:.78rem; }
+.downloads-head .secondary { padding:0; min-width:44px; }
+#downloads-title { font-size:1.35rem; outline:none; }
+#download-reconnect { font-size:.82rem; gap:.28rem; }
+#download-reconnect .icon { width:1rem; }
+#close-downloads { margin-right:-.5rem; }
+#downloads.offline #close-downloads { display:none; }
+#find-downloads[aria-expanded=true] { color:var(--highlight); }
+#download-search { width:100%; margin-bottom:.7rem; }
+#saved-feature {
+ position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column;
+ align-items:start; justify-content:flex-end; min-height:clamp(16rem,34svh,25rem);
+ padding:clamp(1.05rem,4.6vw,2.1rem); padding-top:4.75rem; border-radius:14px; color:#fff;
+ background:linear-gradient(135deg,var(--accent),var(--overlay-panel) 82%);
+}
+#saved-feature>img,#saved-feature::before {
+ position:absolute; inset:0; width:100%; height:100%; z-index:-2; object-fit:cover;
+}
+#saved-feature::before {
+ content:""; z-index:-1;
+ background:linear-gradient(0deg,#050912fa 1%,#050912ab 41%,transparent 91%),linear-gradient(75deg,#05091299,transparent 75%);
+}
+#saved-feature h3 {
+ max-width:26ch; text-wrap:balance; font-size:clamp(1.7rem,7.6vw,2.9rem); font-weight:760;
+ letter-spacing:-.042em; line-height:1.07; text-shadow:0 2px 12px #0008;
+}
+#saved-feature p { font-size:.88rem; color:#e8eaf0; margin-top:.42rem; font-weight:500; }
+.saved-kicker {
+ font-size:.68rem; letter-spacing:.115em; font-weight:750; text-transform:uppercase;
+ margin-bottom:.45rem; text-shadow:0 1px 4px #000b;
+}
+#saved-feature progress { margin-top:.6rem; border-radius:3px; max-width:22rem; }
+#saved-feature .actions { width:100%; max-width:22rem; margin-top:1rem; gap:.5rem; }
+#saved-feature .actions button { font-size:.94rem; border-radius:7px; }
+.saved-shuffle {
+ position:absolute; top:.4rem; right:.4rem; background:transparent; padding:.28rem;
+}
+.saved-shuffle .icon { width:2.2rem; height:2.2rem; padding:.48rem; border-radius:50%; background:#02071380; }
+#saved-tools { margin-top:.5rem; }
+#saved-tabs { gap:.65rem; }
+#saved-tools .result-line { font-size:.82rem; }
+#saved-count { margin-right:auto; }
+#manage-saved { font-size:inherit; padding-inline:.35rem; font-weight:580; }
+#manage-saved[aria-pressed=true] { color:var(--highlight); }
+#saved-selection { background:var(--bg); z-index:2; }
+#remove-selection { width:100%; }
+.selection-mark {
+ display:grid; place-items:center; position:absolute; top:.45rem; right:.45rem;
+ border-radius:100%; background:#0009; color:white; border:2px solid; width:1.65rem; height:1.65rem;
+}
+.selection-mark .icon { width:1.1rem; stroke-width:3; }
+.saved-card [aria-pressed=true] .cover { outline:2px solid var(--highlight); outline-offset:1px; }
+.saved-card [aria-pressed=true] .selection-mark { background:var(--highlight); color:var(--bg); border-color:var(--highlight); }
+#download-list {
+ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--poster)),1fr));
+ gap:1.15rem max(.55rem,1.1vw);
+}
+.saved-card { min-width:0; position:relative; container-type:inline-size; }
+.saved-card .card { text-align:left; }
+.saved-card .cover { border-radius:8px; background:linear-gradient(145deg,var(--accent),var(--panel)); }
+.saved-card .cover .fallback { color:white; text-shadow:0 1px 4px #000a; }
+.saved-card .cover::after {
+ content:""; position:absolute; inset:55% 0 0; background:linear-gradient(transparent,#0006); pointer-events:none;
+}
+.saved-card .cover progress { z-index:1; }
+.saved-card strong,.saved-card small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.saved-card strong { font-size:.85rem; line-height:1.3; font-weight:610; margin-top:.45rem; }
+.saved-card small { font-size:.74rem; font-weight:480; margin-top:.12rem; }
+.saved-play { position:absolute; top:calc(150cqw - 44px); right:0; width:44px; padding:0; background:none; }
+.saved-play .icon {
+ width:44px; height:44px; padding:.85rem;
+ color:white; background:radial-gradient(circle closest-side,#070a10bf 62%,#fffe 64%,#fffe 69%,transparent 72%);
+}
+#saved-empty h3 { color:var(--text); font-size:1.32rem; }
+#saved-empty p { margin:.6rem auto 1.25rem; }
+.saved-footer { display:grid; justify-items:start; gap:.5rem; border-top:1px solid var(--line); margin-top:1.6rem; padding-top:.7rem; }
+.saved-footer small,#saved-file-info,.episode-download-info { font-size:.8rem; }
+#saved-file-info { display:block; margin-top:.72rem; }
+.episode-download-info { grid-column:1/-1; margin-top:.4rem; }
+#detail.offline #title-actions { justify-content:space-between; gap:.5rem; }
+#remove-saved { color:var(--muted); }
+#sync-subtitles { color:var(--highlight); padding:0; font-size:.9rem; }
+#sync-subtitles .icon { width:1rem; }
+#sync-status:empty { display:none; }
+
+/* Transfer options and activity */
+#download-options .heading { justify-content:flex-start; }
+#download-cover { width:3rem; aspect-ratio:2/3; border-radius:4px; object-fit:cover; }
+#close-options { margin-left:auto; }
+#download-series .choices { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.25rem; }
+#download-series .choices button { font-size:clamp(.75rem,3.4vw,.9rem); }
+#download-choices { margin-top:.45rem; max-height:24dvh; overflow-y:auto; }
+#download-choices label { display:flex; align-items:center; gap:.65rem; min-height:44px; font-size:.88rem; }
+#download-choices input {
+ appearance:auto; -webkit-appearance:checkbox; accent-color:var(--highlight); height:1.15rem;
+ width:1.15rem; min-height:0; flex:none; padding:0;
+}
+#download-choices small { margin-left:auto; }
+#download-sound { display:flex; align-items:center; gap:.8rem; margin-top:.65rem; font-size:.93rem; font-weight:600; }
+#download-audio { flex:1; font-size:1rem; }
+#download-space { display:block; margin-top:.45rem; }
+#download-space.warning { font-weight:650; color:var(--text); }
+#open-downloads { position:relative; }
+#queue-badge {
+ position:absolute; left:calc(50% + .3rem); top:0; padding:.05rem .25rem; min-width:1.05rem;
+ background:var(--highlight); color:var(--bg); font-weight:700; font-size:.68rem; border-radius:1rem;
+}
+#download-queue:not(:empty) { padding:.35rem .8rem; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+#download-queue .heading { border-bottom:1px solid var(--line); }
+#download-queue .heading .icon { width:1rem; }
+#download-queue [aria-expanded=true] .icon { transform:rotate(180deg); }
+.download-row { display:flex; gap:.55rem; align-items:center; padding:.6rem 0; font-size:.88rem; }
+.download-row img { width:2.6rem; aspect-ratio:2/3; border-radius:4px; object-fit:cover; }
+.download-row div { flex:1; min-width:0; }
+.download-row small { display:block; font-size:.8rem; }
+.download-row strong { display:block; font-weight:620; }
+#download-queue button,.download-row button { padding:.2rem .35rem; font-size:.82rem; }
+#download-queue .secondary,.download-row .secondary { padding-inline:.08rem; color:var(--highlight); }
+#download-status:not(:empty) { margin:.6rem 0 .95rem; font-size:.85rem; color:var(--muted); }
+#download-awake { display:flex; align-items:center; gap:.6rem; min-height:48px; font-size:.9rem; }
+#download-awake input { appearance:auto; -webkit-appearance:checkbox; accent-color:var(--highlight); padding:0; }
+@media (max-width:23.6rem) {
+ #download-list { grid-template-columns:repeat(3,minmax(0,1fr)); }
+ [data-posters=large] #download-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .downloads-head img { display:none; }
+ #saved-feature .actions button { font-size:.83rem; }
+ #download-queue .download-row img { display:none; }
+}
+@media (min-width:39rem) {
+ #saved-feature { min-height:clamp(18rem,45vw,25rem); }
+ #download-list { grid-template-columns:repeat(auto-fill,minmax(calc(var(--poster) * 1.35),1fr)); }
+}
+@media (max-height:32rem) {
+ .downloads-head { position:static; }
+ #saved-feature { min-height:12rem; padding-block:1.35rem; }
+ #download-cover { width:1.9rem; }
+}

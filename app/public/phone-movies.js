@@ -18,11 +18,11 @@ export function versionName(file,files){
  return [label,'Version '+(same.indexOf(file)+1)].filter(Boolean).join(' · ');
 }
 
-export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}){
- const info=$('movie-info'),edition=$('edition'),primary=$('play-movie'),previous=$('previous-movie');
+export function movieDetails({api,handleError,play,makeCard,showTitle,openRelated,downloads}){
+ const info=$('movie-info'),edition=$('edition'),primary=$('play-movie');
  const progress=$('movie-progress'),bar=progress.querySelector('progress');
  const row=$('related-movies'),syncNavigation=rowNavigation(row,$('related-controls'));
- const stack=[],details=new WeakMap();
+ const details=new WeakMap();
  let groups,history,conversion,files,selected,file;
 
  function update(latest){
@@ -30,6 +30,7 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   history=latest;
   const target=selected||playbackTarget({kind:'movie',files},history,conversion)?.file||files[0];
   if(file!==target){
+   if(target.offline)details.set(target,target);
    if(file?.groupId!==target.groupId||details.has(target))describe(details.get(target));
    file=target;
    downloads?.title([file]);
@@ -59,7 +60,8 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   $('synopsis').textContent=data?.overview||'';
   const by=$('director');
   by.replaceChildren();
-  if(data?.directors.length){
+  const shelves=Array.from($('shelf-links').querySelectorAll('[data-type=director]'),button=>button.textContent);
+  if(data?.directors?.some(name=>!shelves.includes(name))){
    const names=document.createElement('strong');
    names.textContent=data.directors.join(', ');
    by.append('Directed by ',names);
@@ -71,10 +73,7 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   $('related-title').textContent=more?'More by '+more.name:'';
   row.replaceChildren(...related.map(group=>{
    const card=makeCard(group[0],group[0].year);
-   card.onclick=()=>{
-    stack.push({files,choice:selected,offset:row.scrollLeft,top:$('detail').querySelector('.detail-head').scrollTop});
-    show(group);
-   };
+   card.onclick=()=>openRelated(group);
    return card;
   }));
   row.scrollLeft=0;
@@ -101,7 +100,6 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   selected=choice;
   const {title,backdrop,poster}=files[0];
   $('title').textContent=title;
-  previous.hidden=!stack.length;
   const art=$('show-art');
   art.hidden=!(backdrop||poster);
   art.onerror=()=>{
@@ -113,7 +111,6 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
   edition.replaceChildren(...files.map(f=>new Option(versionName(f,files),f.id)));
   update(history);
   $('detail').querySelector('.detail-head').scrollTop=0;
-  if($('detail').open)(previous.hidden?$('close'):previous).focus({preventScroll:true});
  }
 
  edition.onchange=()=>{
@@ -123,26 +120,19 @@ export function movieDetails({api,handleError,play,makeCard,showTitle,downloads}
  // Only a manual selection should pin a version after a resume point is cleared.
  primary.onclick=()=>{void play(file);};
  $('restart-movie').onclick=()=>{void play(file,{position:0});};
- previous.append(glyph('arrow'));
- previous.onclick=()=>{
-  const {files,choice,offset,top}=stack.pop();
-  show(files,choice);
-  row.scrollLeft=offset;
-  $('detail').querySelector('.detail-head').scrollTop=top;
- };
  return {
   update,
-  render(group,library,latest,canConvert){
+  get choice(){return selected;},
+  render(group,library,latest,canConvert,choice){
    groups=library;
    history=latest;
    conversion=canConvert;
    info.hidden=false;
-   show(group);
+   show(group,choice);
   },
   clear(){
    file=selected=files=groups=history=undefined;
-   stack.length=0;
-   previous.hidden=info.hidden=true;
+   info.hidden=true;
    row.replaceChildren();
   },
  };

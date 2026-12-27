@@ -5,7 +5,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
- pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON} from '../app/public/phone-storage.js';
+ pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON,markDownload,
+ fetchExtras,saveExtras,savedExtras,removeArtwork} from '../app/public/phone-storage.js';
+import {offlineGroups,selectDownloads,offlineHistory} from '../app/public/phone-offline.js';
 import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
 import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
@@ -33,6 +35,8 @@ test('episode, season and full-show downloads skip saved and queued episodes bef
  assert.deepEqual(choose('season','1'),{selected:[files[1],files[2]],missing:[files[2]]});
  assert.deepEqual(choose('season','0').missing,[files[0]]);
  assert.deepEqual(choose('season','').missing,[files[5]]);
+ const custom=downloadSelection(files,'choose','2',null,new Set(['2']),new Set(['3']),new Set(['1','2','3','4']));
+ assert.deepEqual(custom.missing,[files[1],files[4]]);
  const {missing}=choose('show');
  assert.deepEqual(missing,[files[0],files[2],files[4],files[5]]);
  const probes=[];
@@ -92,9 +96,9 @@ test('offline shell serves only local static files and upgrades never evict save
   await done;
  }
  assert.deepEqual(removed,['lunaflix-shell-old']);
- function request(url,method='GET'){
+ function request(url,method='GET',destination=''){
   let response;
-  events.fetch({request:{url:new URL(url,origin).href,method,mode:url==='/'?'navigate':'cors'},
+  events.fetch({request:{url:new URL(url,origin).href,method,destination,mode:url==='/'?'navigate':'cors'},
    respondWith:result=>{response=result;}});
   return response;
  }
@@ -103,6 +107,13 @@ test('offline shell serves only local static files and upgrades never evict save
  for(const url of ['/api/catalogue','/api/login','/video/123','/artwork/movie-1-poster.jpg','https://other.test/phone.js'])
   assert.equal(request(url),undefined);
  assert.equal(request('/phone.js','POST'),undefined);
+ const poster='/saved-poster/'+'a'.repeat(24);
+ assert.equal(request(poster),undefined);
+ assert.equal(request('https://other.test'+poster,'GET','image'),undefined);
+ assert.equal(request('/saved-info/'+'a'.repeat(24),'GET','image'),undefined);
+ assert.equal((await request(poster,'GET','image')).status,404);
+ cached.push(poster);
+ assert.equal(await (await request(poster,'GET','image')).text(),poster);
 });
 
 // A small in-memory implementation of the asynchronous directory and
@@ -166,9 +177,9 @@ const video=(size=6,status=200)=>new Response(new ReadableStream({start(controll
 test('reloads retain download order and quality without saving cancelled jobs or catalogue records',t=>{
  storage(t);
  const other={...file,id:'b'.repeat(24)};
- assert.equal(saveQueue([{file,quality:'1080',viewer:'main'},{file:other,quality:'480'},
+ assert.equal(saveQueue([{file,quality:'1080',viewer:'main',audio:'de'},{file:other,quality:'480'},
   {file:{id:'c'.repeat(24)},quality:'720',cancelled:true}]),true);
- assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080',viewer:'main'},{id:other.id,quality:'480'}]);
+ assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080',viewer:'main',audio:'de'},{id:other.id,quality:'480'}]);
  saveQueue([]);
  assert.deepEqual(pendingDownloads(),[]);
 });
@@ -259,6 +270,80 @@ function subtitleCache(t){
  Object.defineProperty(globalThis,'caches',{configurable:true,value:{open:async()=>cache}});
  t.after(()=>{if(previous)Object.defineProperty(globalThis,'caches',previous);else delete globalThis.caches;});
 }
+
+test('an offline shelf groups only saved copies, searches episode and director names, and follows local progress',t=>{
+ storage(t);
+ const first={...file,episode:1,season:1,episodeTitle:'Départ',size:80,playable:true,downloadedAt:5};
+ const last={...first,episode:4,season:3,episodeTitle:'Return',size:90,id:'d'.repeat(24)};
+ const movie={kind:'movie',title:'A film',year:2002,directors:['Sören'],duration:7000,size:160,
+  id:'c'.repeat(24),groupId:'9'.repeat(24),downloadedAt:8,playable:true};
+ const list=[last,first,movie,{id:'e'.repeat(24),incomplete:true}];
+ localStorage.setItem('lunaflix-position-'+movie.id,'209.5');
+ savePosition(first.id,90,1200);
+ const groups=offlineGroups(list);
+ assert.equal(groups.length,2);
+ assert.equal(groups[0].size,170);
+ assert.deepEqual(groups[0].files.map(f=>f.id),[first.id,last.id]);
+ assert.ok(groups[0].files.every(f=>f.offline));
+ assert.equal(groups[0].entry.file.id,first.id);
+ assert.equal(selectDownloads(groups,'','depart','title')[0].id,first.groupId);
+ assert.equal(selectDownloads(groups,'movie','soren','title')[0].entry.position,209.5);
+ assert.equal(selectDownloads(groups,'','', 'recent')[0].id,movie.groupId);
+ assert.equal(selectDownloads(groups,'','', 'size')[0].id,first.groupId);
+ assert.equal(selectDownloads(groups,'progress','','watched').length,2);
+ markDownload(first.id,true);
+ assert.equal(savedPosition(first.id),90);
+ savePosition(first.id,0,1200,true);
+ const [show]=offlineGroups(list);
+ assert.equal(show.entry.file.id,last.id);
+ assert.ok(show.entry.nextUp);
+ assert.equal(offlineHistory([first]).states[first.id].watched,true);
+ assert.equal(offlineGroups([movie])[0].entry.duration,7000);
+});
+
+test('art and selective guide backfill preserve old video and progress, sharing covers until the last episode is deleted',async t=>{
+ storage(t);
+ subtitleCache(t);
+ await saveDownload(file,video(),new AbortController().signal);
+ savePosition(file.id,75);
+ const source={...file,poster:'/artwork/tv-12-poster.jpg',backdrop:'/artwork/tv-12-backdrop.jpg',seriesYear:'2020'};
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async url=>{
+  requests.push(url);
+  if(url.startsWith('/api/season/'))return Response.json({overview:'The show.',episodes:{
+   4:{title:'Return',summary:'Arrival.',duration:1800,still:'https://example.test/private.jpg'},
+   5:{title:'Unselected episode'}
+  }});
+  return new Response('image',{headers:{'Content-Type':'image/jpeg'}});
+ });
+ await saveExtras(await fetchExtras(source,true));
+ const extras=await savedExtras(file);
+ assert.deepEqual(extras,{overview:'The show.',seriesYear:'2020',episodeTitle:'Return',summary:'Arrival.',duration:1800,
+  poster:'/saved-poster/'+file.groupId,backdrop:'/saved-backdrop/'+file.groupId,still:'/saved-still/'+file.id});
+ assert.equal((await savedTitles())[0].size,6);
+ assert.equal(savedPosition(file.id),75);
+ requests.length=0;
+ assert.deepEqual(await fetchExtras(source,true),[]);
+ assert.deepEqual(requests,[]);
+ await deleteDownload(file.id);
+ assert.deepEqual(await savedExtras(file),{poster:extras.poster,backdrop:extras.backdrop});
+ await removeArtwork(file.groupId);
+ assert.deepEqual(await savedExtras(file),{});
+});
+
+test('movie backfill ignores unrelated URLs and never stores other recommendations or paths',async t=>{
+ storage(t);
+ subtitleCache(t);
+ const movie={...file,kind:'movie',poster:'https://example.test/movie-1-poster.jpg',backdrop:'/api/catalogue'};
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async url=>{
+  requests.push(url);
+  return Response.json({overview:'Film',year:2020,duration:7123,directors:['Lee'],more:{ids:['other']},path:'private'});
+ });
+ await saveExtras(await fetchExtras(movie,true));
+ assert.deepEqual(requests,['/api/movie/'+movie.id]);
+ assert.deepEqual(await savedExtras(movie),{overview:'Film',year:2020,duration:7123,directors:['Lee']});
+});
 
 function bundle(body,headers={}){
  const track={id:'b'.repeat(24),label:'English',language:'en',size:Buffer.byteLength(body)};

@@ -3,6 +3,10 @@ import {watchUpdates} from './updates.js';
 import {presets,applyColors,playbackColors} from './theme.js';
 import {languageCode} from './audio.js';
 
+export function languageName(code){
+ try{return new Intl.DisplayNames(['en'],{type:'language'}).of(code);}catch{return code.toUpperCase();}
+}
+
 export function setupInstall(win,button,help){
  const {navigator}=win;
  const standalone=win.matchMedia('(display-mode: standalone)');
@@ -96,14 +100,16 @@ export function phoneSettings(){
  for(const option of quality.options)playerQuality.append(option.cloneNode(true));
  let viewer,key,values={...defaults};
  const value=button=>button.dataset.theme||button.value;
- // Offline launches never receive a catalogue or load a viewer. Restore
- // just their playback preferences without requiring a library connection.
+ // Restore appearance and captions even when we launch away from home.
  try{
   const id=localStorage.getItem('lunaflix-phone-profile')||'main';
   const saved=JSON.parse(localStorage.getItem('lunaflix-phone-settings.'+id));
+  if(Object.hasOwn(themes,saved?.themes))values.themes=saved.themes;
+  if(['small','medium','large'].includes(saved?.posters))values.posters=saved.posters;
   if(typeof saved?.language==='string')values.language=saved.language;
-  if(['small','medium','large'].includes(saved?.captions))root.dataset.captions=values.captions=saved.captions;
+  if(['small','medium','large'].includes(saved?.captions))values.captions=saved.captions;
  }catch{}
+ apply();
 
  function apply(){
   for(const group of groups){

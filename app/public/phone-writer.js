@@ -1,4 +1,4 @@
-import {downloadFolder,resumeDownload,partialDownload,saveDownload,savePoster,withDownloadLock} from './phone-storage.js';
+import {downloadFolder,resumeDownload,partialDownload,saveDownload,fetchExtras,saveExtras,withDownloadLock} from './phone-storage.js';
 import {fetchSubtitles,saveSubtitles} from './phone-subtitles.js';
 
 // A dedicated worker keeps synchronous, resumable writes off the UI thread.
@@ -22,6 +22,7 @@ async function download({file,url}){
   const response=await fetch(url,{headers,signal:network.signal});
   if(response.status>=500)throw new TypeError('PC unavailable.');
   const subtitles=fetchSubtitles(file.id,null,network.signal).catch(()=>null);
+  const extras=fetchExtras(file,file.quality!=='original').catch(()=>[]);
   const saved=await saveDownload(file,response,signal,(bytes,size)=>{
    heartbeat();
    const percent=Math.floor(100*bytes/size);
@@ -29,9 +30,9 @@ async function download({file,url}){
    last=percent;
   },partial);
   clearTimeout(timer);
-  self.postMessage({status:'Saving subtitles…'});
+  self.postMessage({status:'Saving artwork and subtitles…'});
   timer=setTimeout(()=>network.abort(),900000);
-  await Promise.all([savePoster(file).catch(()=>{}),subtitles.then(response=>saveSubtitles(file.id,response)).catch(()=>{})]);
+  await Promise.all([extras.then(saveExtras).catch(()=>{}),subtitles.then(response=>saveSubtitles(file.id,response)).catch(()=>{})]);
   return saved;
  }finally{clearTimeout(timer);network.abort();}
 }

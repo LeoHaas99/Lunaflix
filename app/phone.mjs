@@ -67,6 +67,8 @@ const assets = {
  '/phone-background.js':['phone-background.js','text/javascript; charset=utf-8'],
  '/phone-transfer.js':['phone-transfer.js','text/javascript; charset=utf-8'],
  '/phone-downloads.js':['phone-downloads.js','text/javascript; charset=utf-8'],
+ '/phone-offline.js':['phone-offline.js','text/javascript; charset=utf-8'],
+ '/phone-downloads.css':['phone-downloads.css','text/css; charset=utf-8'],
  '/phone-subtitles.js':['phone-subtitles.js','text/javascript; charset=utf-8'],
  '/phone-storage.js':['phone-storage.js','text/javascript; charset=utf-8'],
  '/phone-writer.js':['phone-writer.js','text/javascript; charset=utf-8'],
@@ -178,7 +180,7 @@ export function phoneBrowse(files,art,credits,links,collections){
 }
 
 export function createPhoneServer({host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,movieDirectors=()=>({}),
- directorLinks=()=>({}),readDirectorFamilies,collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),onPreferences=()=>{},
+ directorLinks=()=>({}),readDirectorFamilies,collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),readRecommendations,onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
  if(direct&&!tls)throw Error('Direct home access requires HTTPS.');
@@ -190,20 +192,23 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
  const streams=phoneStreams(ffmpeg);
  let preparation, preparedReaders=0, subtitleReaders=0;
 
- async function playbackSource(item,viewer){
+ async function playbackSource(item,viewer,requested){
   const source=await probe(item.path);
   const language=artwork()[item.groupId]?.originalLanguage;
   const profile=viewer&&profiles?.list().some(p=>p.id===viewer)?profiles.get(viewer):null;
-  const preferred=profile?.states[item.groupId]?.audioLanguage;
+  const preferred=languageCode(requested)||profile?.states[item.groupId]?.audioLanguage;
   const index=audioIndex(source.streams,language,preferred);
   const audio=source.streams.filter(s=>s.codec_type==='audio');
-  return {...source,audioIndex:index,audioLanguage:languageCode(audio[index]?.tags?.language),audioCount:audio.length};
+  const languages=audio.map(s=>languageCode(s.tags?.language));
+  // Only advertise a language if the usual track selection can play it.
+  const audioLanguages=[...new Set(languages)].filter(code=>code&&languages[audioIndex(source.streams,language,code)]===code);
+  return {...source,audioIndex:index,audioLanguage:languages[index],audioCount:audio.length,audioLanguages};
  }
  // Existing prepared copies used the first audio track. Reuse them only if it still wins.
  const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality+
   (source.audioIndex?'|audio='+source.audioIndex:'');
- async function prepare(item,retry,hevc,subtitle,quality,viewer){
-  const source=await playbackSource(item,viewer);
+ async function prepare(item,retry,hevc,subtitle,quality,viewer,audio){
+  const source=await playbackSource(item,viewer,audio);
   const overlay=overlayIndex(source,subtitle);
   const {args,copyHEVC}=videoOptions(source.streams,hevc,overlay,quality,source.audioIndex);
   const key=preparationKey(source,copyHEVC,subtitle,quality);
@@ -337,12 +342,18 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(req.method==='GET'&&sizes&&ffmpeg){
     const item=items().find(f=>f.id===sizes[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const source=await playbackSource(item,req.headers['x-lunaflix-profile']);
+    const source=await playbackSource(item,req.headers['x-lunaflix-profile'],url.searchParams.get('audio'));
     const estimates=downloadSizes(source);
     const copy=await preparedCopy(preparedFile);
     const ready=copy&&Object.keys(estimates).find(q=>copy.matches(preparationKey(source,false,null,q)));
     if(ready)estimates[ready]=copy.size;
-    return json(res,200,{estimates,ready});
+    return json(res,200,{estimates,ready,audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
+   }
+   const related=/^\/api\/recommendations\/([a-f0-9]{24})$/.exec(route);
+   if(req.method==='GET'&&related&&readRecommendations){
+    const file=items().find(f=>f.id===related[1]);
+    if(!file)return json(res,404,{error:'Title unavailable.'});
+    return json(res,200,await readRecommendations(file));
    }
    const season=/^\/api\/season\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&season){
@@ -395,7 +406,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const source=subtitles[2]?await probe(item.path):await playbackSource(item,req.headers['x-lunaflix-profile']);
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
-    if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,
+    if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,audioLanguages:source.audioLanguages,
      tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
     if(subtitles[2]==='offline'){
      if(res.destroyed)return;
@@ -448,8 +459,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
    if(match&&req.method==='POST'&&ffmpeg){
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const {retry,hevc,subtitle,quality}=await readJSON(req);
-    const {state,copyHEVC,percent,seconds,minutes,audioLanguage}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality),req.headers['x-lunaflix-profile']);
+    const {retry,hevc,subtitle,quality,audio}=await readJSON(req);
+    const {state,copyHEVC,percent,seconds,minutes,audioLanguage}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality),req.headers['x-lunaflix-profile'],audio);
     return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes,audioLanguage});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){

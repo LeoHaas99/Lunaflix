@@ -8,6 +8,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-192.png">
   <link rel="stylesheet" href="/phone.css">
+  <link rel="stylesheet" href="/phone-downloads.css">
   <link rel="stylesheet" href="/phone-player.css">
   <script type="module" src="/phone.js"></script>
   <title>Lunaflix</title>
@@ -97,19 +98,23 @@
     <button id="offline-library" data-glyph="import" hidden>Open downloads</button>
     <dialog id="download-options" aria-labelledby="download-name">
       <div class="heading">
+        <img id="download-cover" alt="" hidden>
         <h2 id="download-name"></h2>
         <button id="close-options" class="close secondary" aria-label="Close download options">×</button>
       </div>
       <div id="download-series">
         <div class="choices" role="group" aria-label="What to download">
           <button data-scope="episode">Episode</button>
+          <button data-scope="choose">Select</button>
           <button data-scope="season">Season</button>
           <button data-scope="show">Full show</button>
         </div>
         <select id="download-season" aria-label="Season to download"></select>
         <select id="download-episode" aria-label="Episode to download"></select>
+        <div id="download-choices" hidden></div>
       </div>
       <p id="download-summary" role="status"></p>
+      <label id="download-sound" hidden>Audio <select id="download-audio"></select></label>
       <fieldset id="download-quality">
         <legend>Download quality</legend>
         <label><input type="radio" name="download-quality" value="1080">High <small>1080p</small><span></span></label>
@@ -117,30 +122,54 @@
         <label><input type="radio" name="download-quality" value="480">Compact <small>480p</small><span></span></label>
       </fieldset>
       <small id="download-note"></small>
+      <small id="download-space"></small>
       <div class="footer">
         <button id="download-confirm" class="primary" data-glyph="import">Download</button>
         <button id="view-downloads" class="secondary" hidden>View downloads</button>
       </div>
     </dialog>
     <dialog id="downloads" aria-labelledby="downloads-title">
-      <div id="offline-head" hidden>
+      <div class="downloads-head">
         <img src="/icon-192.png" width="38" height="38" alt="Lunaflix">
-        <span>Offline</span>
-        <button id="download-reconnect" class="secondary" data-glyph="refresh">Reconnect</button>
-      </div>
-      <div class="heading"><h2 id="downloads-title">Downloads</h2>
+        <div><h2 id="downloads-title" tabindex="-1" autofocus>Downloads</h2>
+          <small><span id="offline-head" hidden>Offline · </span><span id="downloads-size"></span></small>
+        </div>
+        <button id="find-downloads" class="secondary" data-glyph="search" aria-label="Search downloads" aria-expanded="false" aria-controls="download-search" hidden></button>
+        <button id="download-reconnect" class="secondary" data-glyph="refresh" hidden>Reconnect</button>
         <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
       </div>
-      <div class="heading">
-        <p id="downloads-size"></p>
-        <button id="sync-subtitles" class="secondary" hidden>Sync subtitles</button>
-      </div>
-      <small id="sync-status" role="status"></small>
-      <p id="download-status" role="status"></p>
-      <label id="download-awake" hidden><input type="checkbox"> Keep screen awake while downloading</label>
+      <input id="download-search" type="search" placeholder="Search titles, episodes or directors" aria-label="Search downloads" enterkeyhint="search" hidden>
       <div id="download-queue"></div>
+      <label id="download-awake" hidden><input type="checkbox"> Keep screen awake while downloading</label>
+      <p id="download-status" role="status"></p>
+      <section id="saved-feature" aria-label="Featured download" hidden></section>
+      <div id="saved-tools" hidden>
+        <div id="saved-tabs" class="tabs" role="group" aria-label="Filter downloads">
+          <button value="">All</button><button value="movie">Movies</button>
+          <button value="series">TV Shows</button><button value="progress">In progress</button>
+        </div>
+        <div class="heading result-line">
+          <span id="saved-count" role="status"></span>
+          <button id="manage-saved" class="secondary" aria-pressed="false">Manage</button>
+          <label class="sort-control" data-glyph="sort"><span id="saved-order-name"></span>
+            <select id="saved-order" aria-label="Sort downloads">
+              <option value="recent">Recently saved</option><option value="title">Title A–Z</option>
+              <option value="watched">Last watched</option><option value="size">Largest first</option>
+            </select>
+          </label>
+        </div>
+      </div>
       <div id="download-list"></div>
-      <small>Saved on this phone for anyone using the app. Titles stay here after playback until you delete them. Clearing app data removes them.</small>
+      <div id="saved-selection" class="footer" hidden>
+        <button id="remove-selection" disabled>Choose titles to delete</button>
+      </div>
+      <div id="saved-empty" class="empty" hidden><h3></h3><p></p><button id="saved-reset" hidden></button></div>
+      <div id="incomplete-downloads"></div>
+      <div class="saved-footer">
+        <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
+        <small id="sync-status" role="status"></small>
+        <small>Downloads and progress are shared on this phone. Clearing app data removes them.</small>
+      </div>
     </dialog>
     <section id="library" aria-label="Library" hidden>
       <p id="update-notice" role="status" hidden></p>
@@ -199,6 +228,7 @@
         </div>
         <div class="heading result-line">
           <span id="count" role="status"></span>
+          <button id="card-view" class="secondary" hidden></button>
           <button id="reshuffle" data-glyph="shuffle" aria-label="Shuffle again" hidden>Shuffle</button>
           <label class="sort-control" data-glyph="sort"><span id="order-name"></span><select id="order" aria-label="Sort by"></select></label>
         </div>
@@ -215,7 +245,7 @@
         <button data-view="all" data-glyph="library">Browse</button>
         <button data-view="search" data-glyph="search">Search</button>
         <button data-view="favorites" data-glyph="heart">Favorites</button>
-        <button id="open-downloads" data-glyph="import" hidden>Downloads</button>
+        <button id="open-downloads" data-glyph="import" hidden>Downloads<span id="queue-badge" hidden></span></button>
       </nav>
     </section>
     <dialog id="filter-dialog" aria-labelledby="filter-title">
@@ -248,6 +278,14 @@
         </div>
       </form>
     </dialog>
+    <dialog id="title-menu" aria-labelledby="menu-title">
+      <div class="menu-heading">
+        <img id="menu-poster" alt="" hidden>
+        <div><h2 id="menu-title"></h2><small id="menu-meta"></small></div>
+        <button class="close" aria-label="Close actions">×</button>
+      </div>
+      <div id="menu-options"></div>
+    </dialog>
     <dialog id="missing-movie" aria-labelledby="missing-title">
       <div class="heading">
         <small>Not in library</small>
@@ -262,7 +300,7 @@
     <dialog id="detail" aria-labelledby="title">
       <div class="detail-head">
         <div class="detail-nav">
-          <button id="previous-movie" class="close" aria-label="Previous movie" hidden></button>
+          <button id="previous-movie" class="close" data-glyph="arrow" aria-label="Previous title" hidden></button>
           <span id="detail-caption" aria-hidden="true"></span>
           <button id="close" class="close" type="button" aria-label="Close title">×</button>
         </div>
@@ -285,14 +323,17 @@
             <button id="restart-movie" class="secondary" hidden>Start over</button>
           </div>
           <button id="download-title" hidden></button>
+          <small id="saved-file-info" hidden></small>
           <div id="title-actions">
             <button id="save-title" data-glyph="heart">Favorite</button>
             <button id="mark-title" data-glyph="check">Watched</button>
+            <button id="remove-saved" hidden>Delete</button>
           </div>
           <div id="detail-prompts"></div>
           <p id="synopsis"></p>
           <button id="read-more" aria-expanded="false" aria-controls="synopsis" hidden>Read more</button>
           <div id="director"></div>
+          <div id="shelf-links"></div>
           <section id="related" aria-labelledby="related-title" hidden>
             <div class="row-heading">
               <h3 id="related-title"></h3>
@@ -311,6 +352,10 @@
           <button id="mark-season" data-glyph="check" aria-label="Mark season watched"></button>
         </div>
         <div id="files"></div>
+        <section id="suggestions" class="daily-categories" aria-labelledby="suggestions-title" hidden>
+          <h3 id="suggestions-title">You might also like</h3>
+          <div class="scroll-row wide" id="suggestion-cards"></div>
+        </section>
       </div>
       <section id="player" aria-labelledby="playing-title" hidden>
         <video id="video" controls playsinline hidden></video>
@@ -340,6 +385,7 @@
             </div>
             <div class="player-tools">
               <button id="speed-picker" data-icon="speed" aria-haspopup="dialog"><span id="speed-label">1× Speed</span></button>
+              <button id="audio-picker" data-icon="sound" aria-haspopup="dialog" hidden>Audio</button>
               <button id="subtitle-picker" data-icon="captions" aria-haspopup="dialog" hidden>Subtitles</button>
               <button id="quality-picker" data-icon="quality" aria-haspopup="dialog" aria-label="Video quality" hidden><span id="quality-label">Auto</span></button>
               <button id="episode-picker" data-icon="episodes" aria-haspopup="dialog" hidden>Episodes</button>
@@ -367,6 +413,7 @@
         <small id="subtitle-status" role="status"></small>
         <select id="play-quality" hidden></select>
         <select id="subtitles" hidden></select>
+        <select id="play-audio" hidden></select>
         <select id="speed" hidden>
           <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
           <option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option>

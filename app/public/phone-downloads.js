@@ -1,11 +1,11 @@
 import {glyph} from './avatar-presets.js';
 import {runDownload} from './phone-transfer.js';
 import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
-import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedPosition,loadPoster,removePoster,pendingDownloads,saveQueue} from './phone-storage.js';
+import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue} from './phone-storage.js';
+import {offlineLibrary,offlineGroups,bytes,savedFileInfo} from './phone-offline.js';
+import {languageName} from './phone-settings.js';
 
 const $=id=>document.getElementById(id);
-const bytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
-const order=(a,b)=>a.title.localeCompare(b.title)||(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0);
 const downloadQuality=value=>['480','720','1080'].includes(value)?value:value==='original'?'1080':'720';
 const seasonKey=file=>String(file.season??'');
 const direct=file=>file.playable&&!file.prepareFirst;
@@ -17,8 +17,9 @@ const node=(tag,text,cls)=>{
  return el;
 };
 
-export function downloadSelection(files,scope,season,episode,saved,jobs){
- const selected=files.filter(file=>scope==='show'||(scope==='season'?seasonKey(file)===season:file.id===episode));
+export function downloadSelection(files,scope,season,episode,saved,jobs,picked){
+ const selected=files.filter(file=>scope==='show'||(scope==='choose'?picked.has(file.id):
+  scope==='season'?seasonKey(file)===season:file.id===episode));
  return {selected,missing:selected.filter(file=>!saved.has(file.id)&&!jobs.has(file.id))};
 }
 
@@ -38,13 +39,26 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const sheet=$('download-options'),season=$('download-season'),episode=$('download-episode');
  const quality=$('download-quality'),confirm=$('download-confirm'),view=$('view-downloads');
  const choices=sheet.querySelectorAll('[data-scope]'),radios=quality.querySelectorAll('input');
- let files,scope,request;
+ const list=$('download-choices'),picked=new Set(),space=$('download-space');
+ const audio=$('download-audio');
+ let files,scope,request,sizes,free,chosenAudio;
  $('close-options').onclick=()=>sheet.close();
  sheet.onclose=()=>request?.abort();
  view.onclick=show;
+ function sizeNote(){
+  const size=sizes?.[quality.querySelector(':checked').value];
+  const warning=free!=null&&size>free;
+  space.classList.toggle('warning',warning);
+  space.textContent=free==null?'':(free>0?bytes(free):'0 MB')+' available to Lunaflix'+
+   (warning?' · This may not fit. Try a smaller download.':'');
+  confirm.lastChild.textContent='Download'+(size?' · '+bytes(size):'');
+ }
+ quality.onchange=sizeNote;
  async function estimate(missing){
   const controller=request=new AbortController();
-  const display=({sizes,ready}={})=>{
+  const display=({sizes:next,ready}={})=>{
+   sizes=next;
+   sizeNote();
    for(const input of radios){
     const size=sizes?.[input.value];
     const prefix=input.value===ready?'':'≈ ';
@@ -54,9 +68,17 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   };
   display();
   const result=await estimateDownload(missing,async id=>{
-   const response=await fetch('/api/download-sizes/'+id,{signal:controller.signal,headers:{'X-Lunaflix-Profile':$('profile').value}});
+   const response=await fetch('/api/download-sizes/'+id+(chosenAudio?'?audio='+chosenAudio:''),{signal:controller.signal,headers:{'X-Lunaflix-Profile':$('profile').value}});
    if(!response.ok)throw Error();
-   return response.json();
+   const result=await response.json();
+   if(!controller.signal.aborted){
+    const languages=result.audioLanguages||[];
+    if(!languages.includes(chosenAudio))chosenAudio=undefined;
+    audio.replaceChildren(...languages.map(code=>new Option(languageName(code),code)));
+    audio.value=result.audioLanguage||'';
+    $('download-sound').hidden=languages.length<2;
+   }
+   return result;
   }).catch(()=>({sizes:{}}));
   if(!controller.signal.aborted)display(result);
  }
@@ -66,24 +88,44 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   const series=files[0].kind==='series';
   season.hidden=scope==='show';
   episode.hidden=scope!=='episode';
+  list.hidden=scope!=='choose';
+  if(!list.hidden)list.replaceChildren(...files.filter(f=>seasonKey(f)===season.value).map(file=>{
+   const row=node('label'),input=node('input');
+   input.type='checkbox';
+   const state=saved.has(file.id)?'Saved':jobs.has(file.id)?'Queued':'';
+   input.disabled=!!state;
+   input.checked=!!state||picked.has(file.id);
+   input.onchange=()=>{
+    if(input.checked)picked.add(file.id);else picked.delete(file.id);
+    refresh();
+   };
+   row.append(input,node('span',label(file)),node('small',state));
+   return row;
+  }));
   for(const button of choices)button.setAttribute('aria-pressed',button.dataset.scope===scope);
-  const {selected,missing}=downloadSelection(files,scope,season.value,episode.value,saved,jobs);
+  const {selected,missing}=downloadSelection(files,scope,season.value,episode.value,saved,jobs,picked);
   const count=missing.length,convert=canConvert(),supported=convert||missing.every(direct);
   const skipped=selected.length-count;
   $('download-summary').textContent=series?
    (count?count+(count===1?' episode':' episodes')+' to download':'')+
    (skipped?(count?' · ':'')+skipped+' saved or queued':''):files[0].edition||'';
-  confirm.hidden=!count;
-  confirm.disabled=!supported;
+  if(scope==='choose'&&!selected.length)$('download-summary').textContent='Select episodes from one or more seasons.';
+  confirm.hidden=!count&&scope!=='choose';
+  confirm.disabled=!supported||!count;
   view.hidden=!skipped;
   quality.hidden=!convert||!count;
+  sizes=convert?null:{[quality.querySelector(':checked').value]:sourceBytes(missing)};
+  sizeNote();
   if(!quality.hidden)void estimate(missing);
+  else $('download-sound').hidden=true;
   $('download-note').textContent=!count?'':!supported?'Download unavailable for this format.':
    convert?'Sizes are estimates. Smaller videos keep their resolution.':
    'Original file'+(count>1?'s':'')+(sourceBytes(missing)?' · '+bytes(sourceBytes(missing)):'');
   confirm.onclick=()=>{
+   const choice=quality.querySelector(':checked').value;
+   if(convert)try{localStorage.setItem('lunaflix-download-quality.'+$('profile').value,choice);}catch{}
    sheet.close();
-   enqueue(missing,quality.querySelector(':checked').value);
+   enqueue(missing,choice,chosenAudio);
   };
  }
  function listEpisodes(id){
@@ -94,18 +136,35 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  for(const button of choices)button.onclick=()=>{scope=button.dataset.scope;refresh();};
  season.onchange=()=>{listEpisodes();refresh();};
  episode.onchange=refresh;
+ audio.onchange=()=>{chosenAudio=audio.value;refresh();};
  return {refresh,open(all,target){
   files=all;
+  chosenAudio=undefined;
+  audio.replaceChildren();
+  $('download-sound').hidden=true;
+  picked.clear();
+  if(target)picked.add(target.id);
   const series=files[0].kind==='series';
+  const cover=$('download-cover');
+  cover.hidden=!files[0].poster;
+  cover.onerror=()=>{cover.hidden=true;};
+  if(!cover.hidden)cover.src=files[0].poster;
   $('download-name').textContent=files[0].title;
   $('download-series').hidden=!series;
   scope=series?(target?'episode':'season'):'show';
   if(series){
-   season.replaceChildren(...Array.from($('season').options,option=>option.cloneNode(true)));
-   season.value=target?seasonKey(target):$('season').value;
+   const keys=[...new Set(files.map(seasonKey))];
+   season.replaceChildren(...keys.map(key=>new Option(key===''?'Other episodes':key==='0'?'Specials':'Season '+key,key)));
+   season.value=target?seasonKey(target):$('detail').open?$('season').value:keys[0];
    listEpisodes(target?.id);
   }
-  for(const input of radios)input.checked=input.value===downloadQuality(settings.quality);
+  let preferred;
+  try{preferred=localStorage.getItem('lunaflix-download-quality.'+$('profile').value);}catch{}
+  for(const input of radios)input.checked=input.value===downloadQuality(preferred||settings.quality);
+  free=null;
+  navigator.storage.estimate?.().then(({quota,usage})=>{
+   if(sheet.open&&Number.isFinite(quota-usage)){free=Math.max(0,quota-usage);sizeNote();}
+  }).catch(()=>{});
   sheet.showModal();
   refresh();
   sheet.scrollTop=0;
@@ -177,25 +236,34 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    $('download-status').textContent='This phone couldn’t keep the screen awake. Downloads will resume when you return.';
   }finally{keepAwake.disabled=false;}
  };
- let active,fault='',available=false;
- const posters=new Map();
+ let active,fault='',available=false,loading=true,expanded=false,paused=false;
+ const shelf=offlineLibrary(openGroup,remove);
+ const pauseKey='lunaflix-download-paused';
+ try{paused=pending.length>0&&localStorage.getItem(pauseKey)==='true';}catch{}
+ function setPaused(value){
+  paused=value;
+  try{localStorage.setItem(pauseKey,String(value));}catch{}
+ }
  $('download-reconnect').onclick=()=>location.reload();
- dialog.onclose=()=>{
-  for(const url of posters.values())URL.revokeObjectURL(url);
-  posters.clear();
- };
+ dialog.oncancel=event=>{if(dialog.classList.contains('offline'))event.preventDefault();};
  $('open-downloads').hidden=false;
  $('offline-library').hidden=false;
  $('close-downloads').onclick=()=>dialog.close();
  $('open-downloads').onclick=$('offline-library').onclick=show;
 
+ function connection(){
+  $('offline-head').hidden=!$('library').hidden||!!$('login');
+  $('download-reconnect').hidden=$('offline-head').hidden;
+  dialog.classList.toggle('offline',!$('offline-head').hidden);
+ }
  function show(){
+  connection();
+  if(dialog.open)return;
   $('download-options').close();
   if($('detail').open)$('detail').close();
-  $('offline-head').hidden=!$('library').hidden||!!$('login');
-  dialog.classList.toggle('offline',!$('offline-head').hidden);
+  shelf.reset();
   render();
-  if(!dialog.open)dialog.showModal();
+  dialog.showModal();dialog.scrollTop=0;
  }
  function control(text,action,cls){
   const button=node('button',text,cls);
@@ -212,7 +280,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   update();
  }
  function pump(){
-  if(active)return;
+  if(active||paused)return;
   const job=[...jobs.values()].find(entry=>!entry.error);
   if(!job)return;
   active=job;
@@ -222,7 +290,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   update();
   const finish=async({saved:file,error})=>{
    if(file){
-    file.subtitles=await subtitleInfo(file.id).catch(()=>null);
+    await hydrate(file);
     saved.set(file.id,file);
     if(!file.subtitles||file.subtitles.incomplete)syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
    }
@@ -259,28 +327,31 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   }catch{finish({error:'Downloads are unavailable. Reopen the app at home.'});}
  }
  function queueMessage(){
+  if(!active&&paused)return 'Queue paused. Resume when you’re on home Wi-Fi.';
+  if(!active)return 'Download stopped. Retry or cancel to continue the queue.';
   if(active?.background)return 'You can lock your phone. Stay on home Wi-Fi.'+
    (jobs.size>1?' Reopen Lunaflix to start the next item.':'');
   if(active?.status==='Reconnecting…')return 'Waiting for home Wi-Fi. Saved progress will be kept.';
   return 'Keep Lunaflix open on home Wi-Fi. Interrupted downloads resume here.';
  }
- function enqueue(files,quality){
+ function enqueue(files,quality,audio){
   if(!files.length||!available)return show();
   navigator.storage.persist?.().catch(()=>{});
-  for(const file of files)jobs.set(file.id,{file,quality,viewer:$('profile').value,status:'Queued'});
+  for(const file of files)jobs.set(file.id,{file,quality,audio,viewer:$('profile').value,status:'Queued'});
   const persisted=saveQueue(jobs.values());
-  if(active)update();else pump();
-  notify(persisted?'Added to Downloads.':'Keep Lunaflix open. This phone couldn’t save the queue.');
+  if(active||paused)update();else pump();
+  notify(persisted?(files.length===1?'Added to Downloads':files.length+' episodes queued'):'Keep Lunaflix open. This phone couldn’t save the queue.');
  }
  function describe(button){
   const files=actions.get(button);
-  if(!files)return;
+  if(!files||files[0].offline)return;
   const compact=button!==titleButton;
   const ready=files.filter(f=>saved.has(f.id)).length;
   const pending=files.map(f=>jobs.get(f.id)).filter(Boolean);
   const done=ready===files.length,waiting=ready+pending.length===files.length;
   const current=pending.includes(active)?active:pending[0];
-  const text=done?'Downloaded · View':current?.error?'Retry in Downloads':current?.status||'Download';
+  const text=done?'Downloaded · View':current?.error?'Retry in Downloads':current?.status||
+   (ready?'Download more · '+ready+' of '+files.length+' saved':'Download');
   const supported=waiting||canConvert()||files.some(direct);
   const description=!supported?'Download unavailable for this format':!available?
    (fault?'Offline storage unavailable':'Setting up downloads…'):text;
@@ -301,13 +372,21 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   for(const button of document.querySelectorAll('.download-episode'))describe(button);
  }
  function update(){
+  if(!jobs.size&&!pending.length&&paused)setPaused(false);
+  const badge=$('queue-badge');
+  badge.hidden=!jobs.size;
+  badge.textContent=jobs.size;
+  badge.setAttribute('aria-label',jobs.size+' downloads pending');
   syncAwake();
   refreshButtons();
   picker.refresh();
   if(dialog.open)render();
  }
  async function remove(files){
-  const title=files.length>1?files.length+' episodes of '+files[0].title:files[0].kind==='series'?label(files[0]):files[0].title;
+  const groups=new Set(files.map(f=>f.groupId||f.id));
+  const title=groups.size>1?files.length+' files across '+groups.size+' titles':
+   files.length>1?files.length+(files[0].kind==='series'?' episodes of ':' versions of ')+files[0].title:
+   files[0].kind==='series'?files[0].title+' · '+label(files[0]):files[0].title;
   if(!confirm('Delete '+title+' from this phone? Your PC library will stay unchanged.'))return;
   fault='';
   try{
@@ -319,52 +398,80 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     }
     saved.delete(file.id);
     if(file.groupId&&![...saved.values()].some(f=>f.groupId===file.groupId)){
-     await removePoster(file.groupId).catch(()=>{});
-     if(posters.has(file.groupId))URL.revokeObjectURL(posters.get(file.groupId));
-     posters.delete(file.groupId);
+     await removeArtwork(file.groupId).catch(()=>{});
     }
    }
   }catch{fault='Could not remove the download. Close playback and try again.';}
+  if($('detail').open)$('detail').close();
   update();
+  return !fault;
  }
- async function poster(heading,id){
-  if(!posters.has(id)){
-   const blob=await loadPoster(id);
-   if(!blob||!heading.isConnected||!dialog.open)return;
-   posters.set(id,URL.createObjectURL(blob));
+ async function hydrate(file){
+  const [tracks,extras]=await Promise.all([
+   subtitleInfo(file.id).catch(()=>null),savedExtras(file).catch(()=>({}))
+  ]);
+  Object.assign(file,extras,{subtitles:tracks});
+ }
+ async function fillMissingDetails(){
+  // Repair old copies one at a time, without blocking playback or the queue.
+  for(const file of [...saved.values()]){
+   const source=catalogue.get(file.id);
+   if(!source||file.incomplete||saved.get(file.id)!==file)continue;
+   if(!navigator.onLine)break;
+   try{
+    const parts=await fetchExtras(source,canConvert());
+    if(!parts.length)continue;
+    await navigator.locks.request('lunaflix-'+file.id,async()=>{
+     if(saved.get(file.id)!==file)return;
+     await readDownload(await downloadFolder(),file.id);
+     await saveExtras(parts);
+     Object.assign(file,await savedExtras(file));
+    });
+    if(dialog.open)render();
+   }catch{} // A lost connection or a deleted file can wait until next launch.
   }
-  const img=new Image();
-  img.src=posters.get(id);img.alt='';img.onerror=()=>img.remove();
-  heading.prepend(img);
  }
  function progress(status,job){
   status.textContent=job.status+(job.size?' of '+bytes(job.size):job.minutes?' · About '+job.minutes+' min left':'');
   const bar=status.nextElementSibling;
-  bar.hidden=job.percent==null;
-  if(!bar.hidden)bar.value=job.percent;
+  if(job.percent==null)bar.removeAttribute('value');
+  else bar.value=job.percent;
  }
- function render(){
-  const all=[...saved.values()].sort(order);
-  const total=all.reduce((sum,file)=>sum+(file.size||0)+(file.subtitles?.size||0),0);
-  sync.hidden=!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
-  if(!all.length)syncStatus.textContent='';
-  $('downloads-size').textContent=total?bytes(total)+' on this phone':'Watch movies and episodes without Wi-Fi.';
-  $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
-   jobs.size?queueMessage():all.length?'':'Choose Download on a movie or show to save it here.');
+ function prioritize(job){
+  const others=[...jobs.values()].filter(item=>item!==job&&item!==active);
+  jobs.clear();
+  for(const item of [active,job,...others])if(item)jobs.set(item.file.id,item);
+  saveQueue(jobs.values());
+  update();
+ }
+ function renderQueue(){
   queue.replaceChildren();
-  if(jobs.size>1){
-   const heading=node('div',null,'heading');
-   heading.append(node('h3',jobs.size+' in queue'),control('Cancel all',()=>{
-    if(!confirm('Cancel all unfinished downloads?'))return;
-    jobs.clear();
-    if(active)cancel(active);else{saveQueue([]);update();}
-   },'secondary'));
-   queue.append(heading);
+  if(!jobs.size)return;
+  if(jobs.size>1||paused){
+   const head=node('div',null,'heading');
+   const toggle=control(jobs.size+' in queue',()=>{expanded=!expanded;renderQueue();},'secondary');
+   toggle.append(glyph('chevron'));
+   toggle.setAttribute('aria-expanded',String(expanded));
+   const pause=control(paused?'Resume queue':active?'Pause after this':'Pause queue',()=>{
+    setPaused(!paused);
+    pump();update();
+   },'secondary');
+   head.append(toggle,pause);
+   queue.append(head);
   }
+  const next=[...jobs.values()][1];
   for(const job of jobs.values()){
+   if(job!==active&&!job.error&&!expanded&&jobs.size>1)continue;
    const row=node('div',null,'download-row'),info=node('div');
    const status=node('small',job.error||job.status);
-   info.append(node('strong',job.file.title+(job.file.kind==='series'?' · '+label(job.file):'')),status);
+   if(job.file.poster){
+    const poster=new Image();
+    poster.loading='lazy';poster.alt='';poster.src=job.file.poster;
+    poster.onerror=()=>poster.remove();
+    row.append(poster);
+   }
+   info.append(node('strong',job.file.title),
+    node('small',[job.file.kind==='series'?label(job.file):job.file.edition,canConvert()?job.quality+'p':'Original'].filter(Boolean).join(' · ')),status);
    if(active===job){
     status.id='current-download';
     const bar=node('progress');
@@ -374,51 +481,48 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     progress(status,job);
    }
    row.append(info);
-   if(job.error)row.append(control('Retry',()=>{job.error='';pump();update();}));
+   if(job.error)row.append(control('Retry',()=>{job.error='';setPaused(false);pump();update();}));
+   else if(job!==active&&active&&job!==next)
+    row.append(control('Next',()=>prioritize(job),'secondary'));
    row.append(control('Cancel',()=>{cancel(job);if(job.error)pump();},'secondary'));
    queue.append(row);
   }
-  const list=$('download-list');
-  list.replaceChildren();
-  const groups=new Map();
-  for(const file of all){
-   const id=file.groupId||file.id;
-   if(!groups.has(id))groups.set(id,[]);
-   groups.get(id).push(file);
-  }
-  for(const files of groups.values()){
-   const first=files[0],series=first.kind==='series';
-   const group=node('section'),heading=node('div',null,'heading');
-   heading.append(node('h3',first.title));
-   if(first.groupId)void poster(heading,first.groupId).catch(()=>{});
-   if(series&&files.length>1)heading.append(control('Delete show',()=>remove(files),'secondary'));
-   group.append(heading);
-   for(const file of files){
-    const row=node('div',null,'download-row');
-    const play=control('',()=>openGroup(files,file),'download-play');
-    play.disabled=!!file.incomplete;
-    const copy=node('span');
-    const position=savedPosition(file.id);
-    const count=file.subtitles?.count;
-    const captions=count?' · '+count+(count===1?' subtitle':' subtitles'):count===0?' · No subtitles':'';
-    copy.append(node('strong',series?label(file):file.edition||file.year||'Movie'),
-     node('small',file.incomplete?(pending.some(job=>job.id===file.id)?'Paused · Reconnect at home':'Remove and try again'):
-      (position?'Resume · ':'Play · ')+bytes(file.size)+captions));
-    play.append(glyph('play'),copy);
-    const del=control('Delete',()=>remove([file]),'secondary');
-    del.setAttribute('aria-label','Delete '+label(file));
-    row.append(play,del);
-    group.append(row);
-   }
-   list.append(group);
+  if(expanded&&jobs.size>1)queue.append(control('Cancel all',()=>{
+   if(!confirm('Cancel all unfinished downloads?'))return;
+   jobs.clear();
+   if(active)cancel(active);else{saveQueue([]);update();}
+  },'secondary'));
+ }
+ function render(){
+  const all=[...saved.values()];
+  const total=all.reduce((sum,file)=>sum+(file.size||0)+(file.subtitles?.size||0),0);
+  sync.hidden=!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
+  if(!all.length)syncStatus.textContent='';
+  $('downloads-size').textContent=total?bytes(total)+' saved':loading?'Loading…':'On this phone';
+  $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
+   jobs.size?queueMessage():'');
+  renderQueue();
+  shelf.render(all);
+  if(loading||(!all.length&&jobs.size))$('saved-empty').hidden=true;
+  const broken=$('incomplete-downloads');
+  broken.replaceChildren();
+  for(const file of all.filter(f=>f.incomplete)){
+   const row=node('div',null,'download-row');
+   const info=node('div');
+   info.append(node('strong',file.title),node('small',pending.some(job=>job.id===file.id)?
+    'Paused · Reconnect at home':'Remove and try again'));
+   row.append(info,control('Delete',()=>remove([file]),'secondary'));
+   broken.append(row);
   }
  }
  async function init(){
   try{
    for(const file of await savedTitles()){
-    if(!file.incomplete)file.subtitles=await subtitleInfo(file.id).catch(()=>null);
+    if(!file.incomplete)await hydrate(file);
     saved.set(file.id,file);
    }
+   loading=false;
+   if(dialog.open)render();
    // The browser may have completed an item after the window closed. Clear
    // it from the queue even on an offline launch, before it can be deleted.
    const unfinished=pending.filter(({id})=>!saved.has(id)||saved.get(id).incomplete);
@@ -430,12 +534,13 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    // On the first launch after an upgrade, ready can resolve to the previous
    // worker before the new shell finishes installing.
    const deadline=Date.now()+15000;
-   while(!navigator.serviceWorker.controller||!await caches.match('/phone-subtitles.js')){
+   while(!navigator.serviceWorker.controller||!await caches.match('/phone-offline.js')){
     if(Date.now()>=deadline)throw Error();
     await new Promise(resolve=>setTimeout(resolve,250));
    }
    available=true;
   }catch{fault='Offline storage is unavailable. Check free space and reopen the installed app on home Wi-Fi.';}
+  loading=false;
   update();
  }
  const initialized=init();
@@ -444,18 +549,48 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   if(!available)return;
   catalogue=new Map(items.map(file=>[file.id,file]));
   void syncSubtitles();
-  for(const {id,quality,viewer} of pending.splice(0)){
+  void fillMissingDetails();
+  for(const {id,quality,viewer,audio} of pending.splice(0)){
    const file=catalogue.get(id);
    if(!file||(saved.has(id)&&!saved.get(id).incomplete))continue;
    saved.delete(id);
-   jobs.set(id,{file,quality,viewer,status:'Queued'});
+   jobs.set(id,{file,quality,viewer,audio,status:'Queued'});
   }
   saveQueue(jobs.values());
-  if(jobs.size)pump();else update();
+  if(jobs.size&&!paused)pump();else update();
  }
- return {show,restore,refresh:update,title:files=>bind(titleButton,files),episode(row,file){
+ function title(files){
+  bind(titleButton,files);
+  const file=files[0];
+  if(!file.offline)return;
+  $('saved-file-info').textContent=file.kind==='movie'?savedFileInfo(file):
+   'On this phone · '+bytes(files.reduce((sum,f)=>sum+f.size,0));
+  const removeButton=$('remove-saved');
+  removeButton.textContent=files.length>1?'Delete show':'Delete download';
+  removeButton.onclick=()=>remove(files);
+ }
+ function quickAction(action,files,target){
+  const series=target.kind==='series';
+  const local=files.map(f=>saved.get(f.id)).filter(f=>f&&!f.incomplete);
+  if(local.length)action('play','Play download',()=>{
+   const [group]=offlineGroups(local);
+   openGroup(group.files,group.entry.file);
+  });
+  const candidates=series?files:[target];
+  if(candidates.some(f=>!saved.has(f.id)&&!jobs.has(f.id)&&(canConvert()||direct(f))))
+   action('import',local.length?'Download more':'Download',()=>picker.open(candidates,series?target:null));
+  else action('import','View downloads',show);
+ }
+ return {show,restore,connection,refresh:update,title,quickAction,episode(row,file){
   const button=node('button',null,'download-episode');
   row.querySelector('.mark-episode').after(button);
+  if(file.offline){
+   button.append(glyph('close'));
+   button.setAttribute('aria-label','Delete '+label(file));
+   button.onclick=()=>remove([file]);
+   row.append(node('small',savedFileInfo(file),'episode-download-info'));
+   return;
+  }
   bind(button,[file]);
  }};
 }

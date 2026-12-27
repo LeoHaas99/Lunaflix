@@ -22,7 +22,8 @@ export function pendingDownloads(){
 }
 
 export function saveQueue(jobs){
- const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality,viewer})=>({id:file?.id??id,quality,viewer}));
+ const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality,viewer,audio})=>
+  ({id:file?.id??id,quality,viewer,audio:/^[a-z]{2,3}$/.test(audio)?audio:undefined}));
  try{
   if(entries.length)localStorage.setItem(queueKey,JSON.stringify(entries));
   else localStorage.removeItem(queueKey);
@@ -31,25 +32,65 @@ export function saveQueue(jobs){
 }
 
 const artCache='lunaflix-saved-posters';
-const artKey=id=>'/saved-poster/'+id;
+const artKey=(kind,id)=>'/saved-'+kind+'/'+id;
+const artKinds=['poster','backdrop','still'];
+const artId=(file,kind)=>kind==='still'?file.id:file.groupId;
 
-// Only explicitly downloaded titles get artwork. One poster per show.
-export async function savePoster({poster,groupId}){
- if(!idPattern.test(groupId)||!/^\/artwork\/(movie|tv)-\d+-poster\.(jpg|png)$/.test(poster))return;
+// Small, replaceable extras live apart from the published video. Older
+// downloads can acquire these without rewriting title.json or the media.
+export async function savedExtras(file){
  const cache=await caches.open(artCache);
- if(await cache.match(artKey(groupId)))return;
- const response=await fetch(poster,{signal:AbortSignal.timeout(4000)});
- if(response.ok&&response.headers.get('Content-Type')?.startsWith('image/'))
-  await cache.put(artKey(groupId),response);
+ const data=await cache.match(artKey('info',file.id));
+ const result=data?await data.json():{};
+ for(const kind of artKinds){
+  const key=artKey(kind,artId(file,kind));
+  if(await cache.match(key))result[kind]=key;
+ }
+ return result;
 }
 
-export async function loadPoster(groupId){
- const response=await (await caches.open(artCache)).match(artKey(groupId));
- return response?.blob();
+// Save only the selected episode's entry, never the season guide, related
+// titles, network URLs or the viewer's catalogue. Artwork is shared by group.
+export async function fetchExtras(file,previews){
+ const {id,groupId,kind,episode}=file;
+ if(!idPattern.test(id)||!idPattern.test(groupId))return [];
+ const series=kind==='series',cache=await caches.open(artCache);
+ const parts=[];
+ async function image(type){
+  const key=artKey(type,artId(file,type));
+  const url=type==='still'?series&&previews&&'/episode-preview/'+id:file[type];
+  if(!url||type!=='still'&&!new RegExp('^/artwork/(movie|tv)-[0-9]+-'+type+'\\.(jpg|png)$').test(url))return;
+  if(await cache.match(key))return;
+  const response=await fetch(url,{signal:AbortSignal.timeout(6000)});
+  if(response.ok&&response.headers.get('Content-Type')?.startsWith('image/')){
+   const blob=await response.blob();
+   if(blob.size)parts.push([key,new Response(blob)]);
+  }
+ }
+ async function info(){
+  const key=artKey('info',id);
+  if(await cache.match(key))return;
+  const response=await fetch((series?'/api/season/':'/api/movie/')+id,{signal:AbortSignal.timeout(6000)});
+  if(!response.ok)return;
+  const data=await response.json(),entry=data.episodes?.[episode];
+  const details=series?{seriesYear:file.seriesYear,episodeTitle:entry?.title||file.episodeTitle,
+   summary:entry?.summary,duration:entry?.duration||file.duration}:
+   {year:data.year||file.year,directors:data.directors,duration:data.duration||file.duration};
+  parts.push([key,Response.json({...details,overview:data.overview})]);
+ }
+ await Promise.allSettled([info(),...artKinds.map(image)]);
+ return parts;
 }
 
-export async function removePoster(groupId){
- await (await caches.open(artCache)).delete(artKey(groupId));
+export async function saveExtras(parts){
+ if(!parts.length)return;
+ const cache=await caches.open(artCache);
+ await Promise.allSettled(parts.map(([key,data])=>cache.put(key,data)));
+}
+
+export async function removeArtwork(groupId){
+ const cache=await caches.open(artCache);
+ await Promise.all(['poster','backdrop'].map(kind=>cache.delete(artKey(kind,groupId))));
 }
 export async function downloadFolder(){
  const root=await navigator.storage.getDirectory();
@@ -74,8 +115,8 @@ export async function writeJSON(folder,name,value){
  }
 }
 
-export function offlineMetadata({id,groupId,kind,title,year,season,episode,episodeTitle,edition,audioLanguage}){
- return {id,groupId,kind,title,year,season,episode,episodeTitle,edition,audioLanguage};
+export function offlineMetadata({id,groupId,kind,title,year,seriesYear,season,episode,episodeTitle,edition,audioLanguage,duration,quality}){
+ return {id,groupId,kind,title,year,seriesYear,season,episode,episodeTitle,edition,audioLanguage,duration,quality};
 }
 
 export async function partialDownload(root,id){
@@ -149,16 +190,32 @@ export async function deleteDownload(id){
   const root=await downloadFolder();
   await root.removeEntry(id,{recursive:true});
   await deleteSubtitles(id).catch(()=>{});
+  if(globalThis.caches)await caches.open(artCache).then(cache=>Promise.all(['info','still'].map(kind=>cache.delete(artKey(kind,id))))).catch(()=>{});
  });
  try{localStorage.removeItem('lunaflix-position-'+id);}catch{}
 }
 
-export function savedPosition(id){
- try{return Number(localStorage.getItem('lunaflix-position-'+id))||0;}catch{return 0;}
+export function savedProgress(id){
+ try{
+  const entry=JSON.parse(localStorage.getItem('lunaflix-position-'+id));
+  // The first release saved only a number of seconds.
+  if(Number.isFinite(entry))return {position:entry};
+  if(Number.isFinite(entry?.position))return entry;
+ }catch{}
+ return {position:0};
 }
 
-export function savePosition(id,position){
- try{localStorage.setItem('lunaflix-position-'+id,String(position));}catch{}
+export const savedPosition=id=>savedProgress(id).position;
+
+export function savePosition(id,position,duration,completed=false){
+ const entry={position,duration,completed,updated:Date.now(),watched:completed||savedProgress(id).watched};
+ try{localStorage.setItem('lunaflix-position-'+id,JSON.stringify(entry));}catch{}
+}
+
+export function markDownload(id,watched){
+ const entry={...savedProgress(id),watched};
+ if(!watched)entry.completed=false;
+ try{localStorage.setItem('lunaflix-position-'+id,JSON.stringify(entry));}catch{}
 }
 
 async function writeFile(folder,name,source,size,signal,progress,offset=0){
@@ -217,7 +274,7 @@ export async function saveDownload(file,response,signal,progress,partial){
   if(offset)progress?.(offset,size);
   await writeFile(folder,'video.'+format,response.body,size,signal,progress,offset);
   signal.throwIfAborted();
-  const saved={...offlineMetadata(file),size,format,playable:true};
+  const saved={...offlineMetadata(file),size,format,playable:true,downloadedAt:Date.now()};
   await writeJSON(folder,'title.json',saved);
   await folder.removeEntry('partial.json').catch(()=>{});
   return saved;
