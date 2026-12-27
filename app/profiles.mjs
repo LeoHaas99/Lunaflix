@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {inProgress} from './progress.mjs';
 import {finished} from './watch-confirmations.mjs';
-import {languageCode} from './public/audio.js';
+import {languageCode,validTrack} from './public/audio.js';
 
 const key='viewerProfiles.v1', main='main';
 const blank=(id,name)=>({id,name,states:{},positions:{},prompts:[]});
@@ -94,18 +94,25 @@ export class Profiles {
   p.autoMarkEpisodes=enabled;
   try{this.save();}catch(error){p.autoMarkEpisodes=previous;throw error;}
  }
- setTrackLanguage(p,item,kind,value){
+ setTrackLanguage(p,item,kind,value,track){
   if(kind!=='audio'&&kind!=='subtitle')return false;
   const language=kind==='subtitle'&&value==='off'?'off':languageCode(value);
   if(!language||!item.groupId||!this.data.people.includes(p))return false;
-  const field=kind+'Language';
-  const previous=p.states[item.groupId];
-  if(previous?.[field]===language)return true;
-  p.states[item.groupId]={...previous,[field]:language};
-  try{this.save();}catch(error){
-   if(previous)p.states[item.groupId]=previous;else delete p.states[item.groupId];
-   throw error;
+  if(track!==undefined&&(!validTrack(track)||language==='off'||!item.id))return false;
+  // Share language across editions and episodes. Only this file can use
+  // its numbered choice, and only while that language is still preferred.
+  const field=kind+'Language',key=kind+'Track';
+  const previous=p.states[item.id]?.[key];
+  const unchanged=track?previous?.language===language&&previous.size===item.size&&
+    previous.number===track.number&&previous.count===track.count:!previous;
+  if(p.states[item.groupId]?.[field]===language&&unchanged)return true;
+  const states={...p.states,[item.groupId]:{...p.states[item.groupId],[field]:language}};
+  if(track||previous){
+   states[item.id]={...states[item.id]};
+   if(track)states[item.id][key]={language,number:track.number,count:track.count,size:item.size};
+   else delete states[item.id][key];
   }
+  this.#commitProfile(p,{...p,states});
   return true;
  }
  #applyWatched(p,id,watched,items,at=Date.now()){

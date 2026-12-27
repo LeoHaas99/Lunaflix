@@ -1,5 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Player,[Parameter(Mandatory=$true)][string]$Media,[switch]$Fullscreen,[long]$StartMilliseconds=-1,[ValidateSet('desktop','tv')][string]$OriginRole,
-      [switch]$Fade,[ValidatePattern('^[a-z]{2,3}(-[a-z]{2,3}-[a-z]{2,3}-[a-f0-9]{32})?$')][string]$Tracks='und',
+      [switch]$Fade,[ValidatePattern('^[a-z]{2,3}((-[a-z]{2,3}(\.[1-9][0-9]{0,3}\.[1-9][0-9]{0,3})?){2}-[a-f0-9]{32})?$')][string]$Tracks='und',
       [ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$OverlayTitle,
       [ValidatePattern('^([0-9a-fA-F]{6}-){3}(desktop|large|extra)$')][string]$OverlayStyle)
 $ErrorActionPreference = 'Stop'

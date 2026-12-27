@@ -433,11 +433,11 @@ internal static class PlayerChecks {
             session.Apply(subtitles,list);
             Check(changes==1&&saved=="off","MPC-BE shortcut to disable subtitles");
             session.Apply(subtitles,list+"|2");
-            Check(changes==2&&saved=="en","MPC-BE shortcut to enable English");
+            Check(changes==2&&saved=="en.2.2","MPC-BE shortcut to enable full English");
             session.Apply(loading,"1");session.Apply(now,"|||episode2.mkv|3600");
             session.Apply(subtitles,"Italian|-1");
             session.UpdateSubtitles("en");
-            Check(changes==2&&saved=="en","missing English leaves the preference intact");
+            Check(changes==2&&saved=="en.2.2","missing English leaves the preference intact");
             session.SelectTrack(false,-1);
             Check(changes==3&&saved=="off","explicit Off even when already off");
             session.Apply(subtitles,"Italian|0");
@@ -445,6 +445,44 @@ internal static class PlayerChecks {
             session.Apply(subtitles,"-2");
             Check(changes==4,"empty list on close is not a choice");
         }
+    }
+    static void CheckDuplicateTracks(){
+        const ulong now=0x50000003,audio=0x50000005,subs=0x50000004;
+        const string captions="English|English|Spanish|Spanish|English|";
+        const string mixes="English, Stereo|Indonesian|English, Surround|";
+        string sound=null,subtitle=null;
+        int changes=0;
+        using(var session=new MpcSession("Lunaflix.Tracks."+Guid.NewGuid())){
+            session.AudioChanged=choice=>{sound=choice;changes++;};
+            session.SubtitleChanged=choice=>{subtitle=choice;changes++;};
+            session.Apply(now,"|||movie.mkv|9028");
+            session.Apply(audio,mixes+"0");
+            session.Apply(subs,captions+"0");
+            session.InitialAudio("id","en");
+            session.UpdateSubtitles("en");
+            Check(changes==0,"opening a film with older language preferences is not a change");
+            session.Apply(audio,mixes+"2");
+            session.Apply(subs,captions+"1");
+            session.Apply(subs,captions+"1");
+            Check(sound=="en.2.2"&&subtitle=="en.2.3"&&changes==2,"same-language menu changes, ignoring refreshes");
+            session.SelectTrack(true,2);
+            session.SelectTrack(false,1);
+            Check(changes==4,"an explicit click on either active track counts once");
+        }
+        using(var session=new MpcSession("Lunaflix.Tracks."+Guid.NewGuid())){
+            session.Apply(now,"|||movie.mkv|9028");
+            session.Apply(audio,mixes+"0");
+            session.Apply(subs,captions+"0");
+            Check(session.InitialAudio("id",sound)==2,"restore the second English mix over the original");
+            Check(session.UpdateSubtitles(subtitle)==1,"restore the second of three identical English captions");
+            Check(session.UpdateSubtitles(subtitle)==null,"apply the exact choice only once");
+        }
+        Check(MpcSession.Tracks.Parse("Spanish|English|English|English|0").PreferredSubtitle(subtitle)==2,"ignore unrelated language positions");
+        Check(MpcSession.Tracks.Parse("English|English, Forced|0").PreferredSubtitle(subtitle)==0,"changed list falls back to full English");
+        Check(MpcSession.Tracks.Parse("English|English, Forced|0").PreferredSubtitle("en.2.2")==1,"explicit forced captions win");
+        Check(MpcSession.Tracks.Parse("Spanish|0").PreferredSubtitle(subtitle)==-1,"missing language stays off");
+        Check(MpcSession.Tracks.Parse("English|English commentary|0").PreferredAudio("id",sound)==1,"explicit commentary wins");
+        Check(MpcSession.Tracks.Parse("English|Indonesian|1").PreferredAudio("id",sound)==0,"missing mix falls back to language");
     }
     static void CheckAutomaticSubtitles(){
         const ulong now=0x50000003,audio=0x50000005,subtitles=0x50000004,loading=0x50000001;
@@ -520,6 +558,7 @@ internal static class PlayerChecks {
             CheckRepeat();
             CheckAudio();
             CheckSubtitles();
+            CheckDuplicateTracks();
             CheckAutomaticSubtitles();
             CheckRtxPause();
             CheckMoonlight();
@@ -553,6 +592,7 @@ internal static class PlayerChecks {
                 Check(session.Sound.Selected==1 && session.Captions.Selected==-1,"active tracks");
                 Check(session.Captions.Names[0]=="English | SDH","track escaping");
 
+                session.Apply(0x50000004,"English|English|-1");
                 var streamed=new PlayerView(session,"Moonlight","03060c-080f1c-7fa5d8-extra",true);
                 streamed.Update();
                 Move(streamed,RemoteKey.Down,"Toggle");
@@ -563,6 +603,9 @@ internal static class PlayerChecks {
                 Check(streamed.Interacting&&((Button)streamed.Root.FindName("Advanced")).Visibility==Visibility.Collapsed,
                     "Moonlight keeps the audio and subtitle picker without opening a focus-stealing desktop dialog");
                 Check(((StackPanel)streamed.Root.FindName("AudioList")).Children.Count==2,"Moonlight audio choices");
+                var captions=(StackPanel)streamed.Root.FindName("SubtitleList");
+                Check(System.Windows.Automation.AutomationProperties.GetName(captions.Children[2])=="English (2)",
+                    "the second identically named subtitle is distinguishable in the picker");
                 Move(streamed,RemoteKey.Down,"Settings");
                 Check(!streamed.Interacting,"Moonlight can leave the bottom of the track list");
                 var pointer=new PlayerView(session,"Local");

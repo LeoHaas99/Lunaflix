@@ -22,7 +22,7 @@ import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
 import {collectionLinkTypes} from './public/collection-links.js';
-import {languageCode} from './public/audio.js';
+import {languageCode,savedTrack} from './public/audio.js';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -209,12 +209,14 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
   const language=artwork()[item.groupId]?.originalLanguage;
   const profile=viewer&&profiles?.list().some(p=>p.id===viewer)?profiles.get(viewer):null;
   const preferred=languageCode(requested)||profile?.states[item.groupId]?.audioLanguage;
-  const index=audioIndex(source.streams,language,preferred);
+  const track=savedTrack(profile?.states,item,'audio');
+  const index=audioIndex(source.streams,language,preferred,track?.language===preferred?track:undefined);
   const audio=source.streams.filter(s=>s.codec_type==='audio');
   const languages=audio.map(s=>languageCode(s.tags?.language));
   // Only advertise a language if the usual track selection can play it.
   const audioLanguages=[...new Set(languages)].filter(code=>code&&languages[audioIndex(source.streams,language,code)]===code);
-  return {...source,audioIndex:index,audioLanguage:languages[index],audioCount:audio.length,audioLanguages};
+  const audioTracks=audio.map((s,i)=>({language:languages[i],label:s.tags?.title?.trim().slice(0,100)}));
+  return {...source,audioIndex:index,audioLanguage:languages[index],audioCount:audio.length,audioLanguages,audioTracks};
  }
  // Existing prepared copies used the first audio track. Reuse them only if it still wins.
  const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality+
@@ -425,6 +427,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
     if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,audioLanguages:source.audioLanguages,
+     audioTracks:source.audioTracks,audioIndex:source.audioIndex,
      tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
     if(subtitles[2]==='offline'){
      if(res.destroyed)return;
@@ -557,10 +560,10 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      onPreferences(profile);
     }else if(req.method==='POST'){
      const library=items();
-     const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled,language}=await readJSON(req);
+     const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled,language,track}=await readJSON(req);
      if(action==='audio'||action==='subtitle'){
       const item=library.find(f=>f.id===id);
-      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language)||!profiles.setTrackLanguage(profile,item,action,language))
+      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language)||!profiles.setTrackLanguage(profile,item,action,language,track))
        return json(res,400,{error:'Choose a valid track for a movie or episode.'});
      }else if(action==='watched'){
       if(typeof id!=='string'||typeof watched!=='boolean'||!library.some(f=>f.id===id||f.groupId===id))return json(res,400,{error:'Choose a title and watched status.'});

@@ -63,9 +63,38 @@ internal sealed class MpcSession : IDisposable {
             var sidecar=Regex.Match(Names[index],@"\.(?:srt|vtt|ssa|ass|sub|idx|sup|smi)(?:\s+\[([^\]]+)\]|$)",RegexOptions.IgnoreCase);
             return sidecar.Success?LanguageName(sidecar.Groups[1].Value):Language(index);
         }
+        // "en.2.3" means the second of three English tracks in this file.
+        // Count even identical labels, without relying on absolute MPC indexes.
+        internal string Choice(bool audio){
+            Func<int,string> language=audio?(Func<int,string>)Language:SubtitleLanguage;
+            string code=language(Selected);
+            if(code==null||code=="off")return code;
+            int number=0,count=0;
+            for(int i=0;i<Names.Length;i++){
+                if(language(i)!=code)continue;
+                count++;
+                if(i==Selected)number=count;
+            }
+            return count>1?string.Format(CultureInfo.InvariantCulture,"{0}.{1}.{2}",code,number,count):code;
+        }
+        int ExactTrack(ref string preferred,Func<int,string> language){
+            if(string.IsNullOrEmpty(preferred))return -1;
+            var parts=preferred.Split('.');
+            preferred=parts[0];
+            int number,count;
+            if(parts.Length!=3||!int.TryParse(parts[1],out number)||!int.TryParse(parts[2],out count))return -1;
+            int found=-1,matches=0;
+            for(int i=0;i<Names.Length;i++){
+                if(language(i)==preferred&&++matches==number)found=i;
+            }
+            // Added/removed tracks invalidate the number, never the language.
+            return matches==count?found:-1;
+        }
         internal int? PreferredSubtitle(string preferred){
             if(string.IsNullOrEmpty(preferred)||preferred=="und")return null;
             if(preferred=="off")return -1;
+            int exact=ExactTrack(ref preferred,SubtitleLanguage);
+            if(exact>=0)return exact;
             // If this file lacks the requested language, leave captions off.
             int best=-1,priority=0;
             for(int i=0;i<Names.Length;i++){
@@ -77,6 +106,8 @@ internal sealed class MpcSession : IDisposable {
         }
         internal int PreferredAudio(string original,string preferred=null){
             if(Names.Length<2||Selected<0||Selected>=Names.Length)return -1;
+            int exact=ExactTrack(ref preferred,Language);
+            if(exact>=0)return exact==Selected?-1:exact;
             int best=Selected,priority=0;
             for(int i=0;i<Names.Length;i++){
                 if(Regex.IsMatch(Names[i],@"\b(commentary|kommentar|audiokommentar|audio description|audiodeskription)\b",RegexOptions.IgnoreCase))continue;
@@ -215,11 +246,7 @@ internal sealed class MpcSession : IDisposable {
             case Audio:
                 var before=Sound;
                 Sound=Tracks.Parse(value);
-                if(audioChosen&&AudioChanged!=null&&before.Selected!=Sound.Selected&&
-                   before.Names.Length==Sound.Names.Length&&before.Language(before.Selected)!=Sound.Language(Sound.Selected)){
-                    var language=Sound.Language(Sound.Selected);
-                    if(language!=null)AudioChanged(language);
-                }
+                if(audioChosen&&before.Selected!=Sound.Selected&&before.Names.Length==Sound.Names.Length)ReportAudio();
                 break;
             case Subtitles:
                 var previous=Captions;
@@ -325,10 +352,14 @@ internal sealed class MpcSession : IDisposable {
         subtitleChosen=true;
         return index;
     }
+    void ReportAudio(){
+        var choice=Sound.Choice(true);
+        if(choice!=null&&AudioChanged!=null)AudioChanged(choice);
+    }
     void ReportSubtitle(){
         subtitleAudioIndex=subtitleBeforeAuto=null;
-        var language=Captions.SubtitleLanguage(Captions.Selected);
-        if(language!=null&&SubtitleChanged!=null)SubtitleChanged(language);
+        var choice=Captions.Choice(false);
+        if(choice!=null&&SubtitleChanged!=null)SubtitleChanged(choice);
     }
     public void CheckTracks(){
         if(!Loaded)return;
@@ -337,14 +368,16 @@ internal sealed class MpcSession : IDisposable {
         if(Captions.Names.Length>0)Send(GetSubtitles);
     }
     public void SelectTrack(bool audio,int index) {
-        if(audio){
-            audioChosen=true;
-            Send(SetAudio,index.ToString(CultureInfo.InvariantCulture));
-            if(AudioChanged!=null)Send(GetAudio);
-            return;
-        }
         // An explicit choice counts even when the player already had it
         // selected. Suppress duplicate notifications during the round trip.
+        if(audio){
+            audioChosen=false;
+            Send(SetAudio,index.ToString(CultureInfo.InvariantCulture));
+            if(AudioChanged!=null)Send(GetAudio);
+            audioChosen=true;
+            if(Sound.Selected==index)ReportAudio();
+            return;
+        }
         subtitleChosen=false;
         Send(SetSubtitle,index.ToString(CultureInfo.InvariantCulture));
         Send(GetSubtitles);

@@ -98,6 +98,45 @@ test('resuming a movie after a restart restores audio, subtitles off and positio
  assert.match(playbackTracks(saved,saved.get(x.other.id),film),/^en-und-und-/);
  assert.match(playbackTracks(saved,saved.get(),{...film,groupId:'other'}),/^en-und-und-/);
 });
+test('duplicate tracks survive a player and server restart for just that viewer and file',{skip:process.platform!=='win32'},async()=>{
+ const x=fixture(),film={...items[0],originalLanguage:'id'};
+ const save=async(profiles,choices)=>{
+  const args=playbackTracks(profiles,profiles.get(),film);
+  const pipe=connect('\\\\.\\pipe\\Lunaflix.Tracks.'+args.split('-')[3]);
+  await once(pipe,'connect');
+  pipe.end(choices);
+  await once(pipe,'close');
+  return args;
+ };
+ x.first.states.film.subtitleLanguage='en';
+ x.first.states.f={lastPlayed:'yesterday'};
+ await save(x.profiles,'audio:en.1.2\nsubtitle:en.2.3\naudio:en.2.2\n');
+ const saved=new Profiles(x.get,x.put);
+ const launch=(viewer,file)=>playbackTracks(saved,viewer,{...film,...file});
+ assert.match(launch(saved.get()),/^id-en\.2\.2-en\.2\.3-/);
+ assert.match(launch(saved.get(x.other.id)),/^id-und-und-/);
+ assert.match(launch(saved.get(),{id:'extended'}),/^id-en-en-/);
+ assert.match(launch(saved.get(),{size:2}),/^id-en-en-/);
+ assert.equal(saved.get().states.f.lastPlayed,'yesterday');
+ assert.equal(saved.get().states.film.watched,true);
+ await save(saved,'subtitle:off\n');
+ assert.match(launch(saved.get()),/^id-en\.2\.2-off-/);
+ assert.equal(saved.get().states.f.subtitleTrack,undefined);
+ await save(saved,'subtitle:en.1.3\n');
+ assert.match(launch(saved.get()),/^id-en\.2\.2-en\.1\.3-/);
+});
+test('track numbers are validated and a failed save preserves both choices',()=>{
+ const {profiles,first}=fixture(),item=items[1];
+ const save=track=>profiles.setTrackLanguage(first,item,'audio','eng',track);
+ assert.equal(save({number:2,count:2}),true);
+ for(const track of [null,{number:0,count:2},{number:3,count:2},{number:'1',count:2},{number:1,count:10000}]){
+  assert.equal(save(track),false);
+ }
+ const before=structuredClone(first.states);
+ profiles.put=()=>{throw Error('write failed');};
+ assert.throws(()=>save({number:1,count:2}),/write failed/);
+ assert.deepEqual(first.states,before);
+});
 test('subtitle choices survive watched updates, unknown languages and failed writes',()=>{
  const x=fixture(),item=items[1];
  x.profiles.setTrackLanguage(x.first,item,'subtitle','off');

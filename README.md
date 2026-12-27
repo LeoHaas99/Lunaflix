@@ -50,6 +50,8 @@ When you switch audio languages, your profile remembers your choice for that mov
 
 Choose a subtitle language or **Off** during playback to override this rule. Your profile remembers that choice separately from audio for each movie or show, even when track numbers change. Lunaflix prefers full subtitles over forced ones in the chosen language. If it can’t find your chosen language, subtitles stay off for that file and your choice carries forward.
 
+**Multiple tracks in one language.** If you pick the second English subtitle track or a different English audio mix, your profile remembers each selection when you resume or replay that file. The player numbers repeated names, such as **English (2)**. A manual selection takes priority even for forced subtitles or commentary. Other editions and episodes use your language preferences until you choose specific tracks there.
+
 **Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the timeline to seek, use the curved arrows to jump 10 seconds, or open the gear for audio tracks, subtitles and MPC-BE settings. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
 
 Hover over the timeline to see a frame and timestamp without interrupting playback. Click or release a drag to seek. Double-clicking the picture keeps Lunaflix playback fullscreen. Previews use the configured FFmpeg or ffmpeg.exe on PATH and keep up to 32 images in memory for the current video. If a preview is unavailable, the timestamp still works.

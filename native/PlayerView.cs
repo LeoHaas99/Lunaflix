@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -316,10 +317,15 @@ internal sealed class PlayerView {
         list.Children.Clear();
         Part<ScrollViewer>(kind+"Scroll").ScrollToHome();
         if(!audio)AddRow(list,"Off",tracks.Selected==-1,delegate{player.SelectTrack(false,-1);});
+        var seen=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
         for(int i=0;i<tracks.Names.Length;i++){
             int index=i;
             string name=tracks.Names[i].Trim();
             if(name=="")name=kind+" "+(index+1);
+            int count;
+            seen.TryGetValue(name,out count);
+            seen[name]=++count;
+            if(count>1)name+=" ("+count+")";
             AddRow(list,name,index==tracks.Selected,delegate{player.SelectTrack(audio,index);});
         }
         if(tracks.Names.Length==0 || tracks.Selected>=tracks.Names.Length){

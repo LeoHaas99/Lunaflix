@@ -7,10 +7,10 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
 import {audioIndex,episodePreviews,overlayIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
-import {selectAudio} from '../app/public/audio.js';
+import {selectAudio,trackNumber,savedTrack} from '../app/public/audio.js';
 import {seasonSummary} from '../app/public/phone-episodes.js';
 import {movieRuntime,versionName} from '../app/public/phone-movies.js';
-import {preferredSubtitle,subtitlePreferences} from '../app/public/phone-settings.js';
+import {audioOptions,preferredSubtitle,subtitlePreferences} from '../app/public/phone-settings.js';
 import {playbackTime} from '../app/public/phone-player.js';
 import {ProfilePictures} from '../app/profile-pictures.mjs';
 import {continueFor,nextEpisode} from '../app/public/continue.js';
@@ -112,6 +112,35 @@ test('direct playback keeps the current English or German track unless the origi
  list.dispatchEvent(new Event('change'));
  assert.deepEqual(choices,['ko']);
  selectAudio(undefined,'ko');
+});
+
+test('duplicate phone mixes remain selectable in converted video and direct playback',()=>{
+ const tracks=[{language:'en',enabled:true},{language:'de'},{language:'en',label:'Commentary'}];
+ const options=audioOptions({audioLanguages:['en','de'],audioTracks:tracks});
+ assert.deepEqual(options.map(o=>o.name),['English (1)','German','English (2) · Commentary']);
+ assert.deepEqual(options[2].track,{number:2,count:2});
+ const streams=tracks.map(tags=>({codec_type:'audio',tags,disposition:{comment:!!tags.label}}));
+ assert.equal(audioIndex(streams,'de','en',options[2].track),2);
+ assert.equal(audioIndex(streams.slice(0,2),'de','en',options[2].track),0);
+ const list=Object.assign(new EventTarget(),tracks,{length:tracks.length});
+ const changes=[];
+ const stop=selectAudio(list,'de','en',(...args)=>changes.push(args),options[2].track);
+ assert.equal(tracks[2].enabled,true);
+ list.dispatchEvent(new Event('change'));
+ tracks[2].enabled=false;tracks[0].enabled=true;
+ list.dispatchEvent(new Event('change'));
+ list.dispatchEvent(new Event('change'));
+ stop();
+ assert.deepEqual(changes,[['en',{number:1,count:2}]]);
+});
+
+test('phone subtitles restore the second English PGS track and fall back after a layout change',()=>{
+ const tracks=['en','en','es','es','en'].map(language=>({language,overlay:true}));
+ const choice=trackNumber(tracks,tracks[1]);
+ assert.deepEqual(choice,{number:2,count:3});
+ assert.equal(preferredSubtitle(tracks,'en','id',choice),tracks[1]);
+ assert.equal(preferredSubtitle(tracks.slice(0,2),'en','id',choice),tracks[0]);
+ assert.equal(preferredSubtitle(tracks,'off','id',choice),null);
 });
 
 test('phone preparation copies compatible video and stereo audio with a fallback for HEVC',()=>{
@@ -229,6 +258,13 @@ test('phone subtitle choices override defaults immediately and downloads keep a 
  assert.equal(subtitlePreferences().language('guest',local,{},'de'),'it');
  assert.equal(prefs.language('guest',next,state,'de'),'en');
  assert.equal(prefs.language('main',local,{},'de'),'de');
+ const track={number:2,count:3};
+ prefs.choose('guest',first,'en',saving,track);
+ assert.deepEqual(prefs.track('guest',first,state,'en'),track);
+ assert.equal(prefs.track('guest',next,state,'en'),undefined);
+ await saving;
+ assert.deepEqual(subtitlePreferences().track('guest',{...first,offline:true},{},'en'),track);
+ assert.equal(prefs.track('main',{...first,offline:true},{},'en'),undefined);
 });
 
 test('mobile artwork, profile photos and subtitles require login and stay scoped to the library',async t=>{
@@ -419,6 +455,12 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal(profiles.get().states.show,undefined);
  assert.equal(profiles.get(guest.id).states.film.audioLanguage,'de');
  assert.equal(profiles.get(guest.id).states.show.audioLanguage,'it');
+ const track={number:2,count:3};
+ const selection={action:'subtitle',id:episode.id,language:'en',track};
+ assert.equal((await post('/api/history',{...selection,track:{number:4,count:3}},headers)).status,400);
+ const result=await (await post('/api/history',selection,headers)).json();
+ assert.deepEqual(savedTrack(result.states,episode,'subtitle'),{...track,language:'en'});
+ assert.equal(savedTrack(result.states,nextEpisode,'subtitle'),undefined);
  const {items}=await (await fetch(base+'/api/catalogue',{headers})).json();
  assert.equal(items[0].path,undefined);
  assert.equal((await fetch(base+'/api/movie/'+episode.id,{headers})).status,404);

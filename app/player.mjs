@@ -3,7 +3,7 @@ import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {languageCode} from './public/audio.js';
+import {languageCode,savedTrack} from './public/audio.js';
 import {playbackColors} from './public/theme.js';
 const helper=fileURLToPath(new URL('./Show-Player.ps1',import.meta.url));
 // Pair each outgoing player with its own window, viewer and TV room.
@@ -39,8 +39,12 @@ export function playbackTracks(profiles,viewer,item){
  const original=languageCode(item.originalLanguage)||'und';
  if(!item.groupId||process.platform!=='win32')return original;
  const state=viewer.states[item.groupId];
- const audio=languageCode(state?.audioLanguage)||'und';
- const subtitle=state?.subtitleLanguage==='off'?'off':languageCode(state?.subtitleLanguage)||'und';
+ function preference(kind){
+  const value=state?.[kind+'Language'];
+  if(kind==='subtitle'&&value==='off')return 'off';
+  const language=languageCode(value)||'und',track=savedTrack(viewer.states,item,kind);
+  return track?language+'.'+track.number+'.'+track.count:language;
+ }
  const channel=randomBytes(16).toString('hex');
  const listener=createServer(socket=>{
   clearTimeout(timeout);
@@ -56,7 +60,7 @@ export function playbackTracks(profiles,viewer,item){
   socket.on('data',chunk=>{
    const parts=(buffer+chunk).split('\n');
    buffer=parts.pop();
-   if(buffer.length>64)return socket.destroy(); // "subtitle:off"
+   if(buffer.length>64)return socket.destroy();
    for(const line of parts){
     if(/^tick:\d{1,7}:\d{1,7}$/.test(line)){
      const [,position,total]=line.split(':').map(Number);
@@ -75,9 +79,10 @@ export function playbackTracks(profiles,viewer,item){
      }
      continue;
     }
-    const match=/^(audio|subtitle):([a-z]{2,3})$/.exec(line);
+    const match=/^(audio|subtitle):([a-z]{2,3})(?:\.([1-9]\d{0,3})\.([1-9]\d{0,3}))?$/.exec(line);
     if(!match)return socket.destroy();
-    try{profiles.setTrackLanguage(viewer,item,match[1],match[2]);}catch{socket.destroy();return;}
+    const choice=match[3]?{number:Number(match[3]),count:Number(match[4])}:undefined;
+    try{profiles.setTrackLanguage(viewer,item,match[1],match[2],choice);}catch{socket.destroy();return;}
    }
   });
  });
@@ -85,7 +90,7 @@ export function playbackTracks(profiles,viewer,item){
  const timeout=setTimeout(()=>listener.close(),30000).unref();
  listener.on('error',()=>clearTimeout(timeout));
  listener.listen('\\\\.\\pipe\\Lunaflix.Tracks.'+channel).unref();
- return [original,audio,subtitle,channel].join('-');
+ return [original,preference('audio'),preference('subtitle'),channel].join('-');
 }
 export function playbackTitle(item) {
  const title=item.title||path.win32.parse(item.path).name;

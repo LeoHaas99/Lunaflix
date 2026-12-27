@@ -141,7 +141,7 @@ test('desktop player pipe handles track changes, progress and a single next requ
  t.after(()=>socket.destroy());
  const [plan]=await once(socket,'data');
  assert.equal(String(plan),'18|88|800|1|1|2|1\n');
- socket.end('audio:en\nsubtitle:off\ntick:45:900\ntick:999:900\nnext:9\nnext:now\n');
+ socket.end('audio:en.2.3\nsubtitle:off\ntick:45:900\ntick:999:900\nnext:9\nnext:now\n');
  await once(socket,'close');
- assert.deepEqual(events,[['audio','en'],['subtitle','off'],[45,900],['2',9]]);
+ assert.deepEqual(events,[['audio','en',{number:2,count:3}],['subtitle','off',undefined],[45,900],['2',9]]);
 });

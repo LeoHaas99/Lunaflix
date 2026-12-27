@@ -1,7 +1,7 @@
 import {glyph} from './avatar-presets.js';
 import {watchUpdates} from './updates.js';
 import {presets,applyColors,playbackColors} from './theme.js';
-import {languageCode} from './audio.js';
+import {languageCode,numberedTrack,savedTrack,trackNumber} from './audio.js';
 
 export function languageName(code){
  try{return new Intl.DisplayNames(['en'],{type:'language'}).of(code);}catch{return code.toUpperCase();}
@@ -41,7 +41,20 @@ export function setupInstall(win,button,help){
  };
 }
 
-export function preferredSubtitle(tracks,language,audioLanguage){
+export function audioOptions({audioLanguages=[],audioTracks=audioLanguages.map(language=>({language}))}){
+ const options=[];
+ for(const [index,audio] of audioTracks.entries()){
+  const {language,label}=audio;
+  if(!language)continue;
+  const track=trackNumber(audioTracks,audio);
+  if(!track&&!audioLanguages.includes(language))continue;
+  const name=languageName(language)+(track?' ('+track.number+')'+(label?' · '+label:''):'');
+  options.push({index,name,language,track});
+ }
+ return options;
+}
+
+export function preferredSubtitle(tracks,language,audioLanguage,choice){
  if(!language||language==='off')return null;
  if(language==='auto'){
   const audio=languageCode(audioLanguage);
@@ -49,6 +62,8 @@ export function preferredSubtitle(tracks,language,audioLanguage){
   language='en';
  }
  const matches=tracks.filter(t=>t.language===language);
+ const exact=numberedTrack(matches,choice);
+ if(exact)return exact;
  const full=matches.filter(t=>!/\bforced\b/i.test(t.label));
  return full.find(t=>!t.overlay)||full[0]||matches[0]||null;
 }
@@ -62,12 +77,15 @@ export function subtitlePreferences(){
   return 'lunaflix-subtitles.'+(viewer||'main')+'.'+groupId;
  }
  return {
-  choose(viewer,file,language,saving){
+  choose(viewer,file,language,saving,track){
    const id=key(viewer,file.groupId);
-   try{localStorage.setItem(id,language);}catch{}
+   try{
+    localStorage.setItem(id,language);
+    localStorage.setItem(id+'.'+file.id,JSON.stringify({language,track}));
+   }catch{}
    if(!saving)return;
    // Next episode can start before the server acknowledges this change.
-   const choice={language};
+   const choice={language,track,file:file.id};
    pending.set(id,choice);
    saving.then(()=>{if(pending.get(id)===choice)pending.delete(id);});
   },
@@ -76,6 +94,18 @@ export function subtitlePreferences(){
    let choice=pending.get(id)?.language;
    if(file.offline)try{choice??=localStorage.getItem(id);}catch{}
    return choice??states?.[file.groupId]?.subtitleLanguage??fallback;
+  },
+  track(viewer,file,states,language){
+   const id=key(viewer,file.groupId),choice=pending.get(id);
+   if(choice)return choice.file===file.id?choice.track:undefined;
+   if(file.offline){
+    try{
+     const saved=JSON.parse(localStorage.getItem(id+'.'+file.id));
+     if(saved?.language===language)return saved.track;
+    }catch{}
+    return;
+   }
+   return savedTrack(states,file,'subtitle');
   },
  };
 }

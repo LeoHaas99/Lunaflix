@@ -129,11 +129,11 @@ export function scaleVideo({width,height}){
  return `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
 }
 
-export function audioIndex(streams,originalLanguage,preference){
+export function audioIndex(streams,originalLanguage,preference,choice){
  const tracks=streams.filter(s=>s.codec_type==='audio').map(({tags,disposition:d})=>({
   language:tags?.language,label:tags?.title,enabled:d?.default,original:d?.original,special:d?.comment||d?.visual_impaired
  }));
- return preferredAudio(tracks,originalLanguage,preference);
+ return preferredAudio(tracks,originalLanguage,preference,choice);
 }
 
 export function videoOptions(streams,hevc,overlay,quality='auto',audioIndex=0){

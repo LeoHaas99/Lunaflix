@@ -1,8 +1,8 @@
 import {finished,nextAvailable as nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
-import {languageCode,selectAudio} from './audio.js';
-import {phoneSettings,preferredSubtitle,subtitlePreferences,languageName} from './phone-settings.js';
+import {languageCode,selectAudio,trackNumber,savedTrack} from './audio.js';
+import {phoneSettings,preferredSubtitle,subtitlePreferences,audioOptions} from './phone-settings.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition,markDownload} from './phone-storage.js';
@@ -553,8 +553,9 @@ subtitles.onchange=()=>{
  const subtitle=active.choices.tracks.find(t=>t.id===subtitles.value)||null;
  const language=subtitle?languageCode(subtitle.language):'off';
  if(language){
-  if(!active.offline)change(null,{action:'subtitle',id:active.file.id,language});
-  subtitlePrefs.choose(active.viewer,active.file,language,active.offline?null:saveQueue);
+  const track=trackNumber(active.choices.tracks,subtitle);
+  if(!active.offline)change(null,{action:'subtitle',id:active.file.id,language,track});
+  subtitlePrefs.choose(active.viewer,active.file,language,active.offline?null:saveQueue,track);
  }
  applySubtitle(active,subtitle);
 };
@@ -566,14 +567,16 @@ async function loadSubtitles(playback){
  try{
   playback.choices??=playback.offline?await localSubtitles(playback.file.id):await api(base,{viewer:playback.viewer});
   if(active!==playback)return;
-  const {tracks,hasImages,audioLanguage,audioLanguages}=playback.choices;
-  if(!playback.offline&&conversion&&audioLanguages?.length>1){
+  const {tracks,hasImages,audioLanguage,audioIndex}=playback.choices;
+  const options=!playback.offline&&conversion?audioOptions(playback.choices):[];
+  if(options.length>1){
    const audio=$('play-audio');
-   audio.replaceChildren(...audioLanguages.map(code=>new Option(languageName(code),code)));
-   audio.value=playback.audioLanguage||audioLanguage||'';
+   audio.replaceChildren(...options.map(({name,index})=>new Option(name,index)));
+   audio.value=playback.audioIndex??audioIndex??options.find(o=>o.language===(playback.audioLanguage||audioLanguage))?.index??'';
    audio.onchange=()=>{
     if(active!==playback)return;
-    change(null,{action:'audio',id:playback.file.id,language:audio.value});
+    const {language,track}=options[audio.selectedIndex];
+    change(null,{action:'audio',id:playback.file.id,language,track});
     playback.audioSave=saveQueue;
     void changePlayback(playback,{prepare:true});
    };
@@ -589,7 +592,7 @@ async function loadSubtitles(playback){
    subtitles.append(new Option(track.label,track.id));
    if(!playback.offline&&!track.overlay&&!playback.subtitle?.overlay)appendSubtitle(playback,track,base+'/'+track.id+'.vtt');
   }
-  if(playback.offline&&!playback.followAudio)selectSavedSubtitle(playback,preferredSubtitle(tracks,playback.subtitleLanguage));
+  if(playback.offline&&!playback.followAudio)selectSavedSubtitle(playback,preferredSubtitle(tracks,playback.subtitleLanguage,null,playback.subtitleTrack));
   $('subtitle-picker').hidden=false;
   syncSubtitles();
   followAudio(playback);
@@ -628,6 +631,7 @@ async function play(file,{
  const entry = history.positions?.[file.id];
  const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused,managed};
  playback.subtitleLanguage=subtitlePrefs.language(playback.viewer,file,history.states,settings.language);
+ playback.subtitleTrack=subtitlePrefs.track(playback.viewer,file,history.states,playback.subtitleLanguage);
  playback.followAudio=subtitle===undefined&&playback.subtitleLanguage==='auto';
  episodes.clear();
  $('files').hidden=true;
@@ -673,7 +677,7 @@ async function play(file,{
   $('player-status').textContent='Checking for subtitles…';
   try{
    playback.choices??=await api('/subtitles/'+file.id,{viewer:playback.viewer});
-   subtitle=preferredSubtitle(playback.choices.tracks,playback.subtitleLanguage,playback.choices.audioLanguage);
+   subtitle=preferredSubtitle(playback.choices.tracks,playback.subtitleLanguage,playback.choices.audioLanguage,playback.subtitleTrack);
   }catch(error){
    if(error.status===401){handleError(error);return;}
   }
@@ -750,16 +754,19 @@ video.addEventListener('loadedmetadata',()=>{
  if(active&&!active.prepare){
   const playback=active,{file}=playback;
   playback.stopAudio?.();
-  playback.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,history.states?.[file.groupId]?.audioLanguage,language=>{
+  playback.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,history.states?.[file.groupId]?.audioLanguage,(language,track)=>{
    if(active!==playback)return;
    if(!playback.offline){
-    change(null,{action:'audio',id:file.id,language});
+    change(null,{action:'audio',id:file.id,language,track});
     playback.audioSave=saveQueue;
    }
    playback.audioLanguage=language;
    followAudio(playback);
-  });
-  playback.audioLanguage=languageCode(Array.from(video.audioTracks||[]).find(track=>track.enabled)?.language);
+  },savedTrack(history.states,file,'audio'));
+  const tracks=Array.from(video.audioTracks||[]);
+  const index=tracks.findIndex(track=>track.enabled);
+  if(index>=0)playback.audioIndex=index;
+  playback.audioLanguage=languageCode(tracks[index]?.language);
   followAudio(playback);
  }
  showResolution();
