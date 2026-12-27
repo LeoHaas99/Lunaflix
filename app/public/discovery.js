@@ -1,6 +1,10 @@
 import {titleInfo} from './title-info.js';
 import {missingTitle} from './director-filmography.js';
 import {localAirDate} from './collection-seasons.js';
+import {actorControls,actorTitles} from './actor-shelf.js';
+import {searchKey} from './search.js';
+import {shelfReturn} from './library-pages.js';
+import {runtimeSort} from './release-dates.js';
 
 const $=s=>document.querySelector(s);
 const image=url=>typeof url==='string'&&/^([/]artwork[/]|https:\/\/image\.tmdb\.org\/t\/p\/)/.test(url);
@@ -12,15 +16,8 @@ export function available(entry,groups,artwork){
 export function bucket(entry,owned,today=localAirDate()){
  return owned?'Available':entry.releaseDate>today?'Upcoming':'Missing';
 }
-// Prefer prominent roles in released films. Narrowing to TV or choosing
-// a performer with only TV credits uses the same rule for shows.
-export function highlights(titles,today=localAirDate()){
- const released=titles.filter(t=>t.releaseDate&&t.releaseDate<=today);
- const films=released.filter(t=>t.media!=='tv');
- const ranked=films.length?films:released.length?released:titles;
- return [...ranked].sort((a,b)=>(b.prominence||0)-(a.prominence||0)).slice(0,14);
-}
-export function discovery({api,esc,toast,detail,open,button,library,groups,renderCatalogue}){
+export {highlights} from './actor-shelf.js';
+export function discovery({api,esc,toast,detail,open,button,library,groups,renderCatalogue,watched}){
  const watchlist=()=>library().experience?.watchlist||[];
  const owns=entry=>available(entry,groups(),library().artwork);
  const fresh=f=>f.addedAt>Date.now()-14*86400000&&!library().states[f.id]?.watched;
@@ -43,7 +40,6 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
    library().experience.watchlist=list;
    update();
    if($('#insights').dataset.page==='watchlist')$('#insightBody').firstChild?.dispatchEvent(new Event('redisplay'));
-   if(!$('#libraryNews').hidden)news(true);
    toast(before?'Removed from watchlist.':'Added to watchlist.');
   });
   b.classList.add('watch-toggle');
@@ -55,14 +51,11 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
   if(g.missing&&!tmdbId)return;
   toggle(container,{media,tmdbId,groupId:g.missing?undefined:g.id,key:tmdbId?media+':'+tmdbId:'local:'+g.id});
  }
- function renderTitles(container,entries){
-  const titles=entries.map(entry=>{
-   const title=owns(entry)||missingTitle(entry,entry.media==='tv'?'series':'movie');
-   return entry.role?{...title,role:entry.role}:title;
-  });
-  renderCatalogue(container,titles);
+ function titleFor(entry){
+  const title=owns(entry)||missingTitle(entry,entry.media==='tv'?'series':'movie');
+  return entry.role?{...title,role:entry.role}:title;
  }
- function shelf(root,titles,labels,filter){
+ function shelf(root,titles,labels,select,toolbar){
   const query=$('#shelfSearch'),tabs=document.createElement('div'),results=document.createElement('section');
   tabs.className='watch-switch shelf-switch';
   tabs.setAttribute('role','group');tabs.setAttribute('aria-label','View titles');
@@ -74,35 +67,44 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
    tab.classList.remove('secondary');
    return tab;
   });
-  function draw(){
-   const term=query.value.trim().toLowerCase();
-   const list=titles().filter(t=>!term||[t.title,t.originalTitle,t.role].some(s=>s?.toLowerCase().includes(term)));
-   const entries=filter(list,current);
+  const options=toolbar?.(tabs,draw);
+  let states,sort;
+  function draw(preserve=false){
+   states=library().states;
+   const term=searchKey(query.value.trim());
+   const list=titles().filter(t=>!term||[t.title,t.originalTitle,t.role].some(s=>s&&searchKey(s).includes(term)));
+   const settings=options?.(current);
+   sort=settings?.sort;
+   const entries=select(list,current,settings);
    controls.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===current)));
    $('#insightKicker').textContent=entries.length+(entries.length===1?' title':' titles');
-   renderTitles(results,entries);
-   results.scrollTop=0;
+   const top=preserve?results.scrollTop:0;
+   const restore=preserve?shelfReturn(document.activeElement):null;
+   renderCatalogue(results,entries,sort);
+   results.scrollTop=top;
+   restore?.()?.focus({preventScroll:true});
   }
-  query.oninput=draw;
-  root.addEventListener('redisplay',draw);
+  query.oninput=()=>draw();
+  root.addEventListener('redisplay',()=>draw());
+  root.addEventListener('librarychange',e=>{
+   if(states!==library().states||e.detail==='durations'&&runtimeSort(sort))draw(true);
+  });
   draw();
  }
  $('#openWatchlist').onclick=()=>{
   const root=open('Watchlist');
   const statuses=['All','Available','Missing','Upcoming'];
   shelf(root,watchlist,['All','In library','Not in library','Upcoming'],(list,i)=>
-   i?list.filter(t=>bucket(t,owns(t))===statuses[i]):list);
+   (i?list.filter(t=>bucket(t,owns(t))===statuses[i]):list).map(titleFor));
  };
  function news(show){
   const bar=$('#libraryNews');
-  const arrived=show?watchlist().filter(e=>e.missingWhenSaved&&owns(e)&&!library().states[owns(e).id]?.watched):[];
   const active=show?groups().filter(g=>g.kind==='series'&&g.files.some(f=>fresh(f))&&g.files.some(f=>library().playback?.positions?.[f.id]||library().states[f.id]?.watched)):[];
-  bar.hidden=!arrived.length&&!active.length;
+  bar.hidden=!active.length;
   if(bar.hidden)return;
-  const signature=JSON.stringify([library().profile.id,arrived.map(identity),active.map(g=>g.id)]);
+  const signature=JSON.stringify([library().profile.id,active.map(g=>g.id)]);
   if(bar.dataset.signature===signature)return;
   bar.dataset.signature=signature;bar.replaceChildren();
-  for(const entry of arrived.slice(0,3))button(bar,'Now available · '+entry.title,()=>jump(owns(entry)));
   for(const g of active.slice(0,3))button(bar,'New episodes · '+g.title,()=>jump(g));
  }
  async function actor(person,from){
@@ -111,12 +113,19 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
   const {titles}=await api('actor',{id:person.id}).catch(()=>({}));
   if(!root.isConnected)return;
   if(!titles){root.textContent='Credits unavailable. Try again when TMDB is connected.';return;}
-  shelf(root,()=>titles,['Highlights','All'],(list,i)=>{
-   if(i===1)return list;
-   const roles=list.filter(t=>!t.appearance);
-   return highlights(roles.length?roles:list);
-  });
+  let source;
+  const cards=new Map();
+  function resolve(entry){
+   if(source!==groups()){source=groups();cards.clear();}
+   if(!cards.has(entry))cards.set(entry,titleFor(entry));
+   return cards.get(entry);
+  }
+  shelf(root,()=>titles,['Highlights','All'],(list,i,options)=>actorTitles(list,options,resolve,watched),actorControls);
+ }
+ function refreshActor(change){
+  const page=$('#insights');
+  if(!page.hidden&&page.dataset.page==='actor')$('#insightBody').firstChild?.dispatchEvent(new CustomEvent('librarychange',{detail:change}));
  }
  const attachTitle=titleInfo({api,esc,button,watch,actor,image});
- return {watch,attachTitle,news,fresh};
+ return {watch,attachTitle,news,fresh,refreshActor};
 }

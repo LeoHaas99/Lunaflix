@@ -36,7 +36,7 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
 let startupBusy=false;
-const tools=libraryTools({post,esc,toast,load,detail,renderCatalogue,library:()=>library,groups:()=>groups});
+const tools=libraryTools({post,esc,toast,load,detail,renderCatalogue,watched,library:()=>library,groups:()=>groups});
 const playerOverlay=$('#playerOverlay');
 playerOverlay.onchange=async()=>{
  playerOverlay.disabled=true;
@@ -140,8 +140,10 @@ function libraryCard(g,{home=false,row,mixed=false,linked=false,lengthOrder,show
  const action=progress?(progress.nextUp?'Play next episode of':'Resume'):'Open';
  return `<button class="card" data-id="${esc(g.id)}"${playAttr} aria-label="${action} ${esc(g.title)}${g.seriesId?', '+seasonName(g.season):''}${(g.seriesId||g.kind==='movie')&&watched(g)?', watched':''}">${poster(g)}<h3>${esc(g.title)}</h3><p>${esc(meta)}</p>${progress?progressMarkup(progress):''}</button>`;
 }
-function renderCatalogue(container,titles){
- container.innerHTML='<div class="grid discovery-grid">'+titles.map(g=>libraryCard(g)).join('')+'</div>';
+function renderCatalogue(container,titles,sort){
+ const lengthOrder=runtimeSort(sort)?sort:null;
+ if(lengthOrder)readMovieDurations(titles);
+ container.innerHTML='<div class="grid discovery-grid">'+titles.map(g=>libraryCard(g,{lengthOrder})).join('')+'</div>';
  if(!titles.length){
   container.innerHTML='<p class="empty-report">No titles here.</p>';
   return;
@@ -227,6 +229,7 @@ function readMovieDurations(list){
  }).catch(error=>toast(error.message)).finally(()=>{
   for(const file of batch)checkedDurations.add(file);
   readingDurations=false;
+  tools.refreshActor('durations');
   if(view==='movie'&&runtimeSort($('#sort').value))render();
  });
  return true;
@@ -399,6 +402,7 @@ function render(){
  const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
  browse.enter(saved?'favorites':browseView(view,movieLayout),folderOverview);
  creditObserver?.disconnect();creditData.clear();cardLogos.reset();
+ tools.refreshActor();
  try{
   const mixed=view==='collections',home=view==='home',movie=view==='movie';
   if(mixed&&openedCollectionId&&!openCollection()){openedCollectionId=null;$('#search').value=collectionOverviewQuery;}

@@ -37,7 +37,7 @@ html[data-screen=tv][data-look=cinema] .rail #libraryNav button{min-height:max(3
 .insight-head .eyebrow,#insights .health-row span{color:var(--accent);font-size:.75em;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
 .insight-head h1{font:650 2.4em/1.15 "Segoe UI",sans-serif;letter-spacing:-.035em;margin:.08em 0 0;overflow-wrap:anywhere}
 #insightBody{min-height:12em;overflow-wrap:anywhere}
-#insights :is(input,select){font:inherit;font-size:.94em;color:inherit;background:var(--bg);border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:.48em;padding:.63em .8em;max-width:100%}
+#insights :is(input,select):where(:not(.select-control select,[type=checkbox])){font:inherit;font-size:.94em;color:inherit;background:var(--bg);border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:.48em;padding:.63em .8em;max-width:100%}
 #insights input[maxlength]{width:4em}
 /* Keep the heading and the view switch on one line, outside the scrolling cards. */
 #insights:is([data-page=watchlist],[data-page=actor]){
@@ -58,6 +58,40 @@ html[data-screen=tv][data-look=cinema] .rail #libraryNav button{min-height:max(3
   .shelf-switch{gap:.85em;font-size:.9em}
   #insightKicker{display:none}
  }
+}
+#insights[data-page=actor]{
+ grid-template-rows:auto auto minmax(0,1fr);
+ .actor-toolbar,#actorFilters{display:flex;align-items:center;gap:.78em;margin-inline:.35em}
+ .actor-toolbar .shelf-switch{margin-right:.2em}
+ .select-control{margin:0}
+ .header-button{min-height:2.35em;padding:.38em 1.08em;font-weight:550;border:0;border-radius:var(--action-corner,6px);background:color-mix(in srgb,var(--text) 10%,transparent)}
+ .header-button[aria-expanded=true],.header-button:has(b:not([hidden])){box-shadow:inset 0 -2px var(--focus-color,var(--accent))}
+ .header-button b,#actorFilters button{color:var(--focus-color,var(--accent))}
+ #actorFilters{grid-column:1/-1;grid-row:2;justify-content:flex-end;flex-wrap:wrap;gap:.65em 1em;padding:.15em 0 .85em}
+ #actorFilters label{display:inline-flex;gap:.42em;align-items:center;white-space:nowrap}
+ #actorFilters input{width:1.05em;height:1.05em;accent-color:var(--accent);margin:0}
+ #actorFilters button{min-height:2.35em;font-weight:600;border-radius:var(--action-corner,6px)}
+ .shelf-results{grid-row:3}
+}
+html[data-look=cinema] #insights .actor-toolbar select{padding-left:2.4em}
+@media(max-width:900px){
+ #insights[data-page=actor] #insightKicker{display:none}
+ #insights[data-page=actor] #actorFilters{justify-content:flex-start}
+}
+@media(max-width:740px){
+ #insights[data-page=actor]{
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);
+  .actor-toolbar{margin-bottom:.55em;gap:.6em}
+  .actor-toolbar .shelf-switch{margin-right:auto}
+  #actorFilters{grid-row:3}
+  .shelf-results{grid-row:4}
+ }
+}
+@media(max-width:680px){
+ html[data-look=cinema] #insights .actor-toolbar select{padding-left:.7em}
+ #insights[data-page=actor] .actor-toolbar{flex-wrap:wrap}
+ #insights[data-page=actor] .header-button{padding-inline:.65em}
+ #insights[data-page=actor] .header-button span{display:none}
 }
 @media(max-width:540px){
  #insights[data-page=watchlist]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}

@@ -3,12 +3,12 @@ import {discovery} from './discovery.js';
 import {reports} from './insights.js';
 const $=selector=>document.querySelector(selector);
 const format=n=>Number(n).toLocaleString();
-export function libraryTools({post,esc,toast,load,detail,library,groups,renderCatalogue}){
+export function libraryTools({post,esc,toast,load,detail,library,groups,renderCatalogue,watched}){
  const usage=$('#providerRows');
  const pages=libraryPages({library,detail});
  const {open}=pages;
  const api=(route,arg)=>post('insights/'+route,arg);
- const context={api,esc,toast,detail,open,button,library,groups,renderCatalogue,load};
+ const context={api,esc,toast,detail,open,button,library,groups,renderCatalogue,watched,load};
  const explore=discovery(context);
  reports(context);
  $('#reloadProviders').onclick=async()=>{

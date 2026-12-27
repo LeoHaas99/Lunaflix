@@ -1,4 +1,5 @@
 import {landscapePageSize} from './cinema.js';
+import {pageControl,shelfReturn} from './library-pages.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const controls = 'button:not(:disabled),a[href],summary,select:not(:disabled),input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),[tabindex="0"]';
@@ -43,7 +44,7 @@ export function resetCataloguePosition(){
  $('#catalogueScroll').scrollTop=0;lastMain=null;railReturn=null;verticalFrom=null;
 }
 function toTop(){
- if(visible($('#insights'))&&!topDialog()){($('#insights .shelf-results')||$('#insights')).scrollTop=0;return focus($('#insightBack'),false);}
+ if(visible($('#insights'))&&!topDialog()){($('#insights .shelf-results')||$('#insights')).scrollTop=0;return focus(pageControl(),false);}
  if(topDialog()||!$('#cardMenu')?.hidden)return false;
  resetCataloguePosition();
  if(tv()&&cinema()&&catalogue())railReturn=describe(viewControl());
@@ -356,7 +357,7 @@ function arrows(key){
  const page=$('#insights');
  if(page&&!page.hidden){
   if(el.closest('aside')){
-   if(key==='ArrowRight')return focus($('#insightBack'));
+   if(key==='ArrowRight')return focus(pageControl());
   }else{
    const controls=[...all(page),...all($('.topbar'))];
    if(!focus(nearest(el,controls,key))&&key==='ArrowLeft'&&tv())enterRail(el);
@@ -400,7 +401,12 @@ function arrows(key){
 }
 function back(){
  if(topDialog()||!$('#cardMenu')?.hidden)return false; // Native dialog cancel, including its existing handlers.
- if(visible($('#insights'))){$('#insightBack').click();return true;}
+ if(visible($('#insights'))){
+  const filters=$('#insights .actor-toolbar [aria-expanded=true]');
+  if(filters){filters.click();focus(filters,false);}
+  else $('#insightBack').click();
+  return true;
+ }
  if(catalogue()&&document.activeElement.closest('#catalogueScroll')){focus(viewControl(),false);verticalFrom=null;}
  else if(visible($('#allCollections'))&&!document.activeElement.closest('aside')){$('#allCollections').click();}
  else if(visible($('#folderBack'))&&!document.activeElement.closest('aside')){$('#folderBack').click();}
@@ -425,7 +431,11 @@ export function connectTV(redraw){
   const el=e.target,d=el.closest('dialog[open]');
   if(!d&&el.closest('.topbar')){lastHeader=el;window.scrollTo({top:0,left:0,behavior:'instant'});}
   if(editor!==el)editor=null;if(nativeSelect!==el)nativeSelect=null;
-  if(d&&!stack.includes(d)){const prev=e.relatedTarget||lastFocused;opener.set(d,{el:prev,selector:describe(prev)});stack.push(d);}
+  if(d&&!stack.includes(d)){
+   const prev=e.relatedTarget||lastFocused;
+   opener.set(d,{el:prev,selector:describe(prev),shelf:shelfReturn(prev)});
+   stack.push(d);
+  }
   const mark=describe(el);if(el.closest('#grid,#dailyCategories')&&mark)lastMain=mark;
   lastFocused=el;
  });
@@ -449,6 +459,7 @@ export function connectTV(redraw){
     return;
    }
    if(document.activeElement?.closest('dialog[open]')&&scope!==document&&scope.contains(document.activeElement)&&!scope.contains(prev.el))return;
+   if(scope===document&&prev.shelf&&focus(prev.shelf()))return;
    focus((visible(prev.el)&&prev.el)||(prev.selector&&scope.querySelector(prev.selector))||(scope===document?mainFirst():destination(scope)),false);
   });
  }

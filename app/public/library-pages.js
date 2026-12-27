@@ -1,5 +1,23 @@
 const $=s=>document.querySelector(s);
 
+export function pageControl(){
+ return $('#insightBack:not([hidden])')||$('#insights .shelf-switch [aria-pressed=true]');
+}
+
+// A watched filter can remove the opener while its details are still open.
+// Remember its slot as well as its ID, scoped to the shelf it came from.
+export function shelfReturn(card){
+ const shelf=card?.closest('.shelf-results');
+ if(!shelf||!card.matches('.card'))return;
+ const index=Array.prototype.indexOf.call(card.parentNode.children,card);
+ return ()=>{
+  if(!shelf.isConnected)return;
+  const cards=shelf.querySelectorAll('.card');
+  return shelf.querySelector('.card[data-id="'+CSS.escape(card.dataset.id)+'"]')||
+   cards[Math.min(index,cards.length-1)]||$('#insights .shelf-switch [aria-pressed=true]');
+ };
+}
+
 // Library pages share the regular navigation. Moving from a title to an
 // actor's credits keeps the originating page, filters and scroll position.
 export function libraryPages({library,detail}){
@@ -15,6 +33,7 @@ export function libraryPages({library,detail}){
  let viewer,returnTo,previousY=0;
  function display(name,kicker,kind){
   title.textContent=name;label.textContent=kicker;page.dataset.page=kind;
+  back.hidden=kind==='watchlist';
   main.dataset.page=kind;
   main.classList.add('reading-page');
   page.hidden=false;
@@ -64,7 +83,7 @@ export function libraryPages({library,detail}){
   }else setSearch(null);
   body.replaceChildren(root);display(name,kicker,kind);
   page.scrollTop=0;window.scrollTo({top:0,behavior:'instant'});
-  requestAnimationFrame(()=>{if(root.isConnected&&!$('dialog[open]'))back.focus({preventScroll:true});});
+  requestAnimationFrame(()=>{if(root.isConnected&&!$('dialog[open]'))pageControl()?.focus({preventScroll:true});});
   return root;
  }
  back.onclick=()=>{
@@ -72,6 +91,12 @@ export function libraryPages({library,detail}){
   if(last?.prev){
    const {name,kicker,kind,root,top,query}=last.prev;
    display(name,kicker,kind);body.replaceChildren(root);setSearch(query);scroller().scrollTop=top;
+   if(kind==='actor'||kind==='watchlist'){
+    root.dispatchEvent(new Event('librarychange'));
+    // Reopening details should also restore its original return target.
+    const card=root.querySelector('.card[data-id="'+CSS.escape(last.from.id)+'"]');
+    (card||pageControl())?.focus({preventScroll:true});
+   }
   }else leave(true);
   if(last?.from){
    detail(last.from.id);
