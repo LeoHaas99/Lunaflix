@@ -120,6 +120,66 @@ const local={launcher:'desktop'};
 const movie={id:'a',path:'movie.mkv'};
 const other={id:'b',path:'other.mkv'};
 const viewer=(id,resume=0)=>({id,resume,positions:{},states:{}});
+test('desktop toolbar and Settings share Dual TV actions and follow the host with Settings closed',async t=>{
+ const {tv,send,connection,exit}=setup();
+ const elements=new Map();
+ function control(selector){
+  if(!elements.has(selector))elements.set(selector,{
+   dataset:{},classList:{toggle(){}},setAttribute(key,value){this[key]=value;},querySelector:control
+  });
+  return elements.get(selector);
+ }
+ globalThis.location=new URL('http://localhost/?launcher=desktop');
+ globalThis.document=Object.assign(new EventTarget(),{querySelector:control,documentElement:{dataset:{screen:'desktop'}}});
+ globalThis.window=new EventTarget();
+ globalThis.MutationObserver=class{observe(){}};
+ t.after(()=>{delete globalThis.location;delete globalThis.document;delete globalThis.window;delete globalThis.MutationObserver;});
+ let refresh,offline=false,reads=0;
+ t.mock.method(globalThis,'setInterval',fn=>{refresh=fn;});
+ t.mock.method(globalThis,'fetch',async url=>{
+  assert.equal(url,'/api/dual-tv');reads++;
+  return offline?Response.error():Response.json(tv.status());
+ });
+ const errors=[];
+ const {connectDualTV}=await import('../app/public/dual-tv.js');
+ connectDualTV(async(route,{enabled})=>{
+  assert.equal(route,'dual-tv');
+  if(enabled)await tv.enable();else tv.disable();
+  return tv.status();
+ },message=>errors.push(message));
+ const toggle=control('#dualQuickToggle'),status=control('#dualQuickStatus'),button=control('#dualToggle');
+ await nextTurn();
+ assert.equal(toggle['aria-label'],'Start Dual TV');
+ assert.equal(status.dataset.state,'off');
+ await toggle.onclick();
+ assert.ok(toggle.disabled&&button.disabled);
+ assert.equal(status.dataset.state,'pending');
+ send({event:'ready',rate:120});await refresh();
+ assert.equal(status.dataset.state,'ready');
+ assert.match(status.title,/120 Hz/);
+ assert.equal(toggle.title,'End Dual TV');
+ assert.equal(toggle.title,button.textContent);
+ connection(true);await refresh();
+ assert.equal(status.dataset.state,'connected');
+ await toggle.onclick();
+ assert.match(errors[0],/disconnect Moonlight/);
+ connection(false);await button.onclick();
+ assert.ok(toggle.disabled);
+ exit();await refresh();
+ assert.equal(toggle.title,'Start Dual TV');
+ offline=true;await refresh();
+ assert.ok(toggle.disabled);
+ assert.equal(status.dataset.state,'error');
+ offline=false;await refresh();
+ assert.equal(toggle.disabled,false);
+ const before=reads;
+ document.documentElement.dataset.screen='tv';
+ window.dispatchEvent(new Event('lunaflix-display'));
+ await refresh();
+ assert.equal(control('#dualControls').hidden,true);
+ assert.equal(reads,before);
+});
+
 test('Dual TV lets the overlay handle episode endings while movies still exit automatically',async()=>{
  const {tv,start,sent,event,connection}=setup();
  await start();connection(true);

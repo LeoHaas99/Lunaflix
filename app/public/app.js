@@ -31,7 +31,7 @@ import {connectCategories,categoryTitles,connectCardLogos} from './home-categori
 watchUpdates();
 const appearance=createAppearance(post);
 const openSettings=connectSettings();
-connectDualTV(post);
+connectDualTV(post,toast);
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
@@ -963,14 +963,15 @@ $('#closeApp').onclick=()=>{
  window.close();
  setTimeout(()=>{toast('Your browser blocked closing this window. Close this tab manually.');},500);
 };
-$('#settings').onclick=()=>{
+$('#settings').onclick=$('#dualQuickStatus').onclick=e=>{
+ if(!library)return;
  refreshStorage();browse.open();appearance.open();showBackupStatus();
  for(const [key,value] of Object.entries(library.settings)){
   const input=$('#settingsForm').elements[key];
   if(input.type==='checkbox')input.checked=value;else input.value=value;
  }
  showArtworkStatus();$('#tmdbToken').value='';
- openSettings();
+ openSettings(e.currentTarget.id==='dualQuickStatus'?$('#dualTV'):null);
 };
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await post('settings',{movies:f.movies.value,series:f.series.value,player:f.player.value,fullscreen:f.fullscreen.checked});$('#settingsDialog').close();await post('scan');await load();toast('Settings saved');}catch(e){toast(e.message);}};
 $('#phoneAccess').onclick=async()=>{

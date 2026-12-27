@@ -29,6 +29,17 @@
   <div class="crumb" id="catalogueHeading"><span class="crumb-dash" aria-hidden="true"></span><span id="sectionLabel">HOME</span><span id="sectionLocation" hidden></span><span id="catalogueCount" hidden></span></div>
   <label class="search"><svg class="icon" aria-hidden="true"><use href="/icons.svg#search"></use></svg><input id="search" type="search" placeholder="Search library" aria-label="Search library"><kbd>/</kbd></label>
   <button id="activeImports" class="header-button" hidden>Imports <span></span></button>
+  <div id="dualControls" role="group" aria-label="Dual TV" hidden>
+   <button type="button" class="header-button" id="dualQuickToggle" aria-label="Checking Dual TV" disabled>
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+     <path d="M2 14V5a1.5 1.5 0 0 1 1.5-1.5H17"/><rect x="6" y="7.5" width="16" height="12" rx="1.7"/>
+     <path class="start" fill="currentColor" stroke="none" d="M12 10.4v6.2l5-3.1Z"/><rect class="end" x="11.5" y="11" width="5" height="5" rx=".6" fill="currentColor" stroke="none"/>
+    </svg>
+   </button>
+   <button type="button" class="header-button" id="dualQuickStatus" aria-label="Dual TV status" aria-haspopup="dialog" aria-controls="settingsDialog">
+    <svg class="icon" aria-hidden="true"><use href="/icons.svg#jobs"></use></svg>
+   </button>
+  </div>
   <button id="libraryTools" aria-label="Library tools" title="Library tools" class="header-button" aria-haspopup="dialog" aria-controls="toolsDialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#tools"></use></svg><span>Library tools</span></button>
   <button id="chooseProfile" class="profile-chip" aria-haspopup="dialog" aria-controls="profilesDialog" aria-label="Switch profile"><span id="chipAvatar"></span><span id="chipName">Profile</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button>
  </header>

@@ -111,15 +111,17 @@ export function connectSettings() {
   const orient = () => tabs.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
   narrow.addEventListener('change',orient);
   orient();
-  return () => {
+  return target => {
     const source = $('#featureImage:not([hidden])') || $('#filterArt:not([hidden])');
     art.hidden = !source?.getAttribute('src');
     if (!art.hidden) art.src = source.src;
     syncPalette();
-    activate(tabs.firstElementChild);
+    const page = target?.closest('.settings-page');
+    activate(page ? document.getElementById(page.id + 'Tab') : tabs.firstElementChild);
     dialog.showModal();
     dialog.scrollTop = 0;
     tabs.scrollLeft = 0;
     tabs.parentElement.scrollTop = 0;
+    target?.scrollIntoView({block:'center'});
   };
 }

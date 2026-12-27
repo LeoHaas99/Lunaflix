@@ -1020,10 +1020,13 @@ html[data-look=cinema] {
 @media(max-width:1400px) {
   html[data-look=cinema][data-screen=desktop] {--shelf-page:7;--scenes:4;--still-height:clamp(120px,9.5vw,152px)}
 }
+@media(max-width:1250px) {
+  html[data-look=cinema] .topbar:has(#activeImports:not([hidden])) #libraryNav {gap:.65em;margin-left:0}
+}
 @media(max-width:1200px) {
   html[data-look=cinema] {
     .topbar #libraryNav {gap:1.15em;margin-left:.7em}
-    .topbar:has(#activeImports:not([hidden])) .brand span {display:none}
+    .topbar:has(#activeImports:not([hidden]),#dualControls:not([hidden])) .brand span {display:none}
     .topbar .search:is(:focus-within,:has(input:not(:placeholder-shown))) {width:15vw}
     #catalogueToolbar {gap:.55em}
     #catalogueToolbar :is(.header-button,.secondary) {padding-inline:.63em}
@@ -1064,13 +1067,17 @@ html[data-look=cinema] {
     #details .detail-backdrop {min-height:320px}
   }
 }
+@media(max-width:760px) {
+  html[data-look=cinema][data-screen] {
+    --nav-height:94px;
+    .topbar #libraryNav {order:10;flex-basis:100%;justify-content:space-around}
+    main>.topbar,main:not([data-section=home])>.topbar {flex-wrap:wrap;gap:.3em!important}
+  }
+}
 @media(max-width:680px) {
   html[data-look=cinema][data-screen] {
-    --shelf-page:2;--scenes:2;
-    --nav-height:94px;--cinema-title:7vw;
+    --shelf-page:2;--scenes:2;--cinema-title:7vw;
     .feature-poster {display:none}
-    .topbar #libraryNav {order:10;flex-basis:100%;justify-content:space-around}
-    .topbar {flex-wrap:wrap;gap:.3em!important}
     #catalogueToolbar .filters {flex-basis:100%;margin:0}
     #catalogueToolbar .filters .watch-switch {margin-right:auto}
     #catalogueToolbar .filters :is(button,select) {font-size:12px}
