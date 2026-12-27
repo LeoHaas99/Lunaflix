@@ -5,8 +5,6 @@ export const limits = {
  images: ['TMDB artwork',300,3000],
  wikidata: ['Wikidata',2000,300],
  intro: ['TheIntroDB',1000,1000],
- omdb: ['OMDb',1500,100],
- imdb: ['IMDb ratings',60000,2],
  github: ['GitHub updates',60000,36]
 };
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));

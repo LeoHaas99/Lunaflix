@@ -9,7 +9,7 @@ const tvLaunch = url.searchParams.get('layout') === 'tv';
 const tv = () => root.dataset.screen === 'tv';
 const visible = el => !!el && !!el.getClientRects().length && !el.closest('[inert],[hidden]') && !el.disabled && (!el.closest('details:not([open])') || el.matches('summary'));
 const all = el => [...el.querySelectorAll(controls)].filter(visible);
-const activeNav = () => (cinema()?$('#navDirectors.active'):$('.rail #favoriteList [aria-current=page]'))||$('nav [data-view].active');
+const activeNav = () => $('#libraryNav button[aria-current="page"]:is(#navStats,#openWatchlist)')||(cinema()?$('#navDirectors.active'):$('.rail #favoriteList [aria-current=page]'))||$('nav [data-view].active');
 const cards = (grid=$('#grid')) => [...grid.querySelectorAll('.card,.folder-card')].filter(visible);
 let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
 let editor=null, nativeSelect=null, lastKey=0;
@@ -43,6 +43,7 @@ export function resetCataloguePosition(){
  $('#catalogueScroll').scrollTop=0;lastMain=null;railReturn=null;verticalFrom=null;
 }
 function toTop(){
+ if(visible($('#insights'))&&!topDialog()){$('#insights').scrollTop=0;return focus($('#insightBack'),false);}
  if(topDialog()||!$('#cardMenu')?.hidden)return false;
  resetCataloguePosition();
  if(tv()&&cinema()&&catalogue())railReturn=describe(viewControl());
@@ -185,12 +186,12 @@ function seasonArrows(el,key){
  const active=single&&browser.querySelector('.season-block:not(.season-missing,[hidden])');
  const tools=single&&active.querySelector('.season-more');
  if(key==='ArrowDown'&&el.id==='titleMoreOptions'&&!el.parentElement.open){
-  return focus($('#episodeSeason')||$('.one-season .season-block:not([hidden]) .season-more'));
+  return focus($('#details .cast-member'))||focus($('#episodeSeason')||$('.one-season .season-block:not([hidden]) .season-more'));
  }
  if(el===picker){
   if(key==='ArrowDown')return focus(single?firstEpisode(active):browser.querySelector('.season-toggle,.season-search'));
   if(key==='ArrowRight'&&single)return focus(tools);
-  if(key==='ArrowUp')return focus($('#titleMoreOptions')||$('#details .actions .play'));
+  if(key==='ArrowUp')return focus($('#details .cast-member'))||focus($('#titleMoreOptions')||$('#details .actions .play'));
   return false;
  }
  const block=el.closest('.season-block');if(!block)return false;
@@ -334,6 +335,17 @@ function arrows(key){
  if(menu&&!menu.hidden)return false; // The title menu already has keyboard handling.
  if(cinema()&&dialog?.id==='filterDialog'&&dialog.contains(el)){filterArrows(dialog,el,key);return true;}
  if(cinema()&&dialog?.id==='settingsDialog'&&dialog.contains(el)){settingsArrows(dialog,el,key);return true;}
+ if(dialog?.id==='details'&&el.matches('.cast-member')&&(key==='ArrowLeft'||key==='ArrowRight')){
+  const left=key==='ArrowLeft';
+  if(!focus(left?el.previousElementSibling:el.nextElementSibling)){
+   const step=el.closest('.cast-section').querySelector(left?'.cast-head [aria-label^=Previous]':'.cast-head [aria-label^=Next]');
+   if(visible(step)){
+    step.click();
+    focus($('#details .cast-member:'+(left?'last':'first')+'-child'));
+   }
+  }
+  return true;
+ }
  const related=dialog?.id==='details'&&el.matches('.card')&&el.closest('.related');
  if(related&&(key==='ArrowLeft'||key==='ArrowRight')){
   const left=key==='ArrowLeft',buttons=related.querySelector('.page-arrows');
@@ -341,6 +353,16 @@ function arrows(key){
   return true;
  }
  if(dialog){if(!dialog.contains(el))focus(destination(dialog));else if(dialog.id!=='details'||!seasonArrows(el,key))focus(nearest(el,all(dialog),key));return true;}
+ const page=$('#insights');
+ if(page&&!page.hidden){
+  if(el.closest('aside')){
+   if(key==='ArrowRight')return focus($('#insightBack'));
+  }else{
+   const controls=[...all(page),...all($('.topbar'))];
+   if(!focus(nearest(el,controls,key))&&key==='ArrowLeft'&&tv())enterRail(el);
+   return true;
+  }
+ }
  if(el.closest('aside')){
   const row=el.closest('.favorite-row');
   if(row&&key==='ArrowRight'&&el===row.firstElementChild)return focus(row.lastElementChild);
@@ -378,6 +400,7 @@ function arrows(key){
 }
 function back(){
  if(topDialog()||!$('#cardMenu')?.hidden)return false; // Native dialog cancel, including its existing handlers.
+ if(visible($('#insights'))){$('#insightBack').click();return true;}
  if(catalogue()&&document.activeElement.closest('#catalogueScroll')){focus(viewControl(),false);verticalFrom=null;}
  else if(visible($('#allCollections'))&&!document.activeElement.closest('aside')){$('#allCollections').click();}
  else if(visible($('#folderBack'))&&!document.activeElement.closest('aside')){$('#folderBack').click();}

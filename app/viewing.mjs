@@ -46,12 +46,12 @@ export function viewingLog(save,now=Date.now){
  };
 }
 
-export function statistics(p,groups,metadata,extra,year,month,diary=[],source='all'){
+export function statistics(p,groups,metadata,extra,year,month,diary=[]){
  const prefix=String(year)+(month?'-'+String(month).padStart(2,'0'):'');
  const totals={},calendar={},titles=new Map(),types={movie:0,series:0};
  const shelf=new Map(),rankings={directors:new Map(),actors:new Map(),genres:new Map(),decades:new Map()};
  const increment=(map,key,n)=>{if(key)map.set(key,(map.get(key)||0)+n);};
- const playback=source==='diary'?{}:p.viewingDays||{};
+ const playback=p.viewingDays||{};
  for(const [date,records] of Object.entries(playback)){
   if(!date.startsWith(prefix))continue;
   for(const [id,record] of Object.entries(records)){
@@ -65,11 +65,11 @@ export function statistics(p,groups,metadata,extra,year,month,diary=[],source='a
  // measured samples for the first same-day viewing of the same movie.
  const summary={total:diary.length,entries:[],days:{},estimated:0,overlaps:0,unknown:0};
  const counted=new Set();
- if(source!=='playback')for(const entry of diary){
+ for(const entry of diary){
   const {date,id,title,duration}=entry;
   if(!date.startsWith(prefix))continue;
   const key=date+'|'+id;
-  const overlap=!!playback[date]?.[id]&&!counted.has(key);
+  const overlap=entry.overlapped!==false&&!!playback[date]?.[id]&&!counted.has(key);
   counted.add(key);
   const seconds=overlap?0:duration;
   if(overlap)summary.overlaps++;

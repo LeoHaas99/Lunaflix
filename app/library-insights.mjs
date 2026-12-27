@@ -1,8 +1,9 @@
+import {watchlistImport} from './watchlist-import.mjs';
 import {missingEpisodes} from './public/continue.js';
 import {localAirDate,missingAiredSeasons} from './public/collection-seasons.js';
 import {statistics} from './viewing.mjs';
 import {diaryImport,diaryKey,resolveDiary} from './letterboxd-diary.mjs';
-import {creditMovies,creditSeries} from './director-filmography.mjs';
+import {creditMovies,creditSeries,matchFilmLibrary,matchSeriesLibrary} from './director-filmography.mjs';
 import {languageCode} from './public/audio.js';
 
 const day=86400000;
@@ -101,8 +102,11 @@ export function completedFilmographies(p,groups,metadata,get,today=localAirDate(
 }
 
 export function insights({art,provider,info,get,put,profiles,groups,items,guide,collections,homeMovies=()=>[]}){
+ const importList=watchlistImport({profiles,groups,homeMovies,art,provider});
  const present=()=>new Map(groups().map(g=>[g.id,g]));
  async function updateList(p,arg){
+  const replacing=arg.replaceKey;
+  if(replacing&&(arg.profile!==p.id||arg.remove||!p.watchlist?.some(w=>w.key===replacing&&w.uri&&!w.tmdbId&&!w.groupId)))throw Error('This entry has changed. Reopen the watchlist.');
   const local=present().get(arg.id);
   const media=arg.media==='tv'?'tv':'movie';
   let entry;
@@ -123,13 +127,22 @@ export function insights({art,provider,info,get,put,profiles,groups,items,guide,
   }
   if(!entry)throw Error('Unable to verify this watchlist title.');
   const before=p.watchlist;
-  const list=(before||[]).filter(w=>w.key!==entry.key&&(!entry.groupId||entry.groupId!==w.groupId));
-  if(!arg.remove)list.unshift({...entry,saved:Date.now()});
+  const same=w=>w.key===entry.key||entry.groupId&&entry.groupId===w.groupId;
+  let list;
+  if(replacing){
+   if(!before.some(w=>w.key===replacing))throw Error('The selected title has already changed.');
+   const exists=before.some(same);
+   list=before.flatMap(w=>w.key!==replacing?[w]:exists?[]:[{...w,...entry,title:w.title}]);
+  }else{
+   list=(before||[]).filter(w=>!same(w));
+   if(!arg.remove)list.unshift({...entry,saved:Date.now()});
+  }
   p.watchlist=list;
   try{profiles.save();}catch(e){p.watchlist=before;throw e;}
   return list;
  }
  return async (route,arg,p)=>{
+  if(route==='watch-import'||route==='watch-match')return importList(route,arg,p);
   if(route==='watchlist')return updateList(p,arg);
   if(route==='search'){
    const query=String(arg.query||'').trim().slice(0,150);
@@ -143,7 +156,7 @@ export function insights({art,provider,info,get,put,profiles,groups,items,guide,
    const metadata=art.metadata,library=groups();
    const entries=get(diaryKey(p.id))?.entries||[];
    const diary=resolveDiary(entries,library,metadata,homeMovies,p);
-   const result=statistics(p,library,metadata,g=>info.cached(metadata[g.id]),Number(arg.year),Number(arg.month),diary,arg.source);
+   const result=statistics(p,library,metadata,g=>info.cached(metadata[g.id]),Number(arg.year),Number(arg.month),diary);
    result.filmographies=completedFilmographies(p,library,metadata,get);
    return result;
   }
@@ -163,16 +176,22 @@ export function insights({art,provider,info,get,put,profiles,groups,items,guide,
    }
    return {ok:true};
   }
-  if(route==='actor')return {titles:await info.actor(arg.id)};
-  if(route==='services')return info.configure(arg);
+  if(route==='actor'){
+   const credits=await info.actor(arg.id);
+   if(!credits)return {titles:null};
+   // Resolve the current viewer's collection on each visit, outside the
+   // shared TMDB cache. New files can match without refreshing credits.
+   const files=items(),metadata=art.metadata;
+   const films=matchFilmLibrary(credits.filter(t=>t.media!=='tv'),files,metadata);
+   const series=matchSeriesLibrary(credits.filter(t=>t.media==='tv'),files,metadata);
+   return {titles:credits.map(t=>({...t,groupId:(t.media==='tv'?series:films).byTmdbId.get(t.tmdbId)}))};
+  }
+  if(route==='watch-items')return {list:p.watchlist||[]};
   const file=items().find(f=>f.id===arg.id);
   if(!file)throw Error('This file is unavailable.');
+  if(route==='file')return info.technical(file);
   const meta=art.metadata[file.groupId]||{};
-  if(route==='awards')return info.ratingsAndAwards(meta);
-  if(route==='info'){
-   const [facts,technical]=await Promise.all([info.facts(meta.media,meta.tmdbId),info.technical(file)]);
-   return {facts,technical};
-  }
+  if(route==='info')return {facts:await info.facts(meta.media,meta.tmdbId)};
   throw Error('Unknown library tool.');
  };
 }

@@ -131,7 +131,7 @@ function directorData(){
 const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
-const info=filmInfo({art,provider,get,put,data,probe:formats.probe});
+const info=filmInfo({art,provider,get,put,probe:formats.probe});
 const tools=insights({art,provider,info,get,put,profiles,
  homeMovies:function*(){
   for(const row of db.prepare("SELECT value FROM kv WHERE key GLOB 'home.[0-9]*'").iterate())yield JSON.parse(row.value);
@@ -278,7 +278,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && url.pathname==='/api/version') return json(res,200,{version:appVersion});
   if(req.method==='GET' && url.pathname==='/api/updates') return json(res,200,await checkUpdates());
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-src https://embed.letterboxd.com; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org/t/p/; frame-src 'none'; frame-ancestors 'none'");
   if(req.method==='GET' && url.pathname==='/api/playback-events'){
    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive'});res.write(': connected\n\n');playbackClients.add(res);res.on('close',()=>playbackClients.delete(res));return;
   }
@@ -338,7 +338,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='POST') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token) return json(res,403,{error:'Invalid session'});
    const limit=['/api/import/jobs','/api/import/inbox-cleanup','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
-   const bodyLimit=url.pathname==='/api/insights/diary'?8*1024*1024:limit;
+   const bodyLimit=['/api/insights/diary','/api/insights/watch-import'].includes(url.pathname)?8*1024*1024:limit;
    const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>bodyLimit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    const roomKey=req.headers['x-lunaflix-room'];
@@ -573,10 +573,9 @@ const server=http.createServer(async(req,res)=>{
    }
    if(url.pathname==='/api/open-external') {
     const link=URL.parse(arg?.url);
-    const trailer=link?.hostname==='www.youtube.com'&&link.pathname==='/watch'&&/^\?v=[\w-]{11}$/.test(link.search);
-    const catalogueSite=['letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link?.hostname);
+    const catalogueSite=['boxd.it','letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link?.hostname);
     const filmSearch=link?.hostname==='thepiratebay.org'&&link.pathname==='/search.php'&&link.searchParams.get('q')?.trim();
-    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||filmSearch||trailer))return json(res,400,{error:'This external link is not supported.'});
+    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||filmSearch))return json(res,400,{error:'This external link is not supported.'});
     const candidates=[path.join(process.env.ProgramFiles||'C:\\Program Files','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env.LOCALAPPDATA||'','BraveSoftware','Brave-Browser','Application','brave.exe')];
     const brave=candidates.find(p=>fs.existsSync(p));if(!brave)throw Error('Brave was not found. Install Brave to open external links.');
     await new Promise((resolve,reject)=>{
@@ -744,7 +743,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
-  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js','diary.js'])assets['/'+name]=name;
+  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js','diary.js','title-info.js','library-pages.js'])assets['/'+name]=name;
   assets['/director-links.js']='director-links.js';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';

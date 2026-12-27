@@ -10,6 +10,8 @@
   <button data-view="collections" aria-label="Collections" title="Collections"><svg class="icon" aria-hidden="true"><use href="/icons.svg#library"></use></svg><span>Collections</span><b id="collectionCount"></b></button>
   <button class="cinema-only" id="navDirectors" aria-label="Directors" title="Directors"><svg class="icon" aria-hidden="true"><use href="/icons.svg#director"></use></svg><span>Directors</span></button>
   <button class="cinema-only" id="openFavorites" data-view="favorites" aria-label="Favorites" title="Favorites"><svg class="icon" aria-hidden="true"><use href="/icons.svg#heart"></use></svg><span>Favorites</span></button>
+  <button id="openWatchlist" title="Watchlist" aria-label="Watchlist"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 11h10M4 17h6m4 0 2.5 2.5L22 13"/></svg><span>Watchlist</span></button>
+  <button id="navStats" title="Viewing statistics" aria-label="Viewing statistics"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7" stroke-width="2.6"/></svg><span>Statistics</span></button>
  </nav>
  <section id="favoriteSection" aria-labelledby="favoriteHeading" hidden>
   <h2 id="favoriteHeading" class="rail-caption">Favorites</h2>
@@ -31,6 +33,13 @@
   <button id="chooseProfile" class="profile-chip" aria-haspopup="dialog" aria-controls="profilesDialog" aria-label="Switch profile"><span id="chipAvatar"></span><span id="chipName">Profile</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button>
  </header>
  <p id="update-notice" role="status" hidden></p>
+ <section id="insights" aria-labelledby="insightTitle" hidden>
+  <div class="insight-head">
+   <button type="button" id="insightBack" title="Back" aria-label="Back"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+   <div><div id="insightKicker" class="eyebrow"></div><h1 id="insightTitle"></h1></div>
+  </div>
+  <div id="insightBody"></div>
+ </section>
  <div class="content-stage">
   <section class="hero feature" aria-labelledby="featureTitle">
    <div class="feature-art" aria-hidden="true"><div class="feature-orbit"></div><img id="featureImage" alt="" hidden></div>
@@ -143,7 +152,7 @@
  <div class="panel-heading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2></div>
  <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia">Import from Downloads</button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
  <div class="tool-label">My library</div>
- <button id="openWatchlist">Watchlist</button><button id="openStats">Viewing statistics</button><button id="openHealth">Library health</button>
+ <button id="openStats">Viewing statistics</button><button id="openHealth">Library health</button>
  <div class="tool-label">Organize</div><button id="organizeDirectors">File loose movies by director</button><button id="manageCollections">Manage collections</button>
  <div class="tool-label">Display</div><button id="displaySwitch"><span>TV layout</span></button><button id="fullscreenSwitch"><span>Enter fullscreen</span></button><a class="cast-link" href="ms-settings-connectabledevices:devicediscovery">Cast to a wireless display</a><div id="smallLetterboxd"><div class="tool-label">Letterboxd</div><a href="https://letterboxd.com/films/" target="_blank" rel="noopener noreferrer">Browse films <span>↗</span></a><a data-letterboxd-profile hidden target="_blank" rel="noopener noreferrer">My profile <span>↗</span></a></div></div></dialog>
 
@@ -164,11 +173,6 @@
    <div class="editor-actions"><button type="button" id="viewerKeep" class="secondary">Cancel</button><button type="button" id="viewerConfirm" class="primary">Delete profile</button></div>
   </section>
  </form></dialog>
-<dialog id="insights" aria-labelledby="insightTitle">
- <header class="insight-head"><div><div id="insightKicker" class="eyebrow"></div><h2 id="insightTitle"></h2></div>
- <button type="button" class="close" aria-label="Close">×</button></header>
- <section id="insightBody"></section>
-</dialog>
 <dialog id="nextPrompt" class="cinema-panel" aria-labelledby="nextLabel">
  <div class="eyebrow">UP NEXT</div><h2 id="nextLabel"></h2>
  <div class="actions"><button class="primary" id="nextPlay">Play now</button><button class="secondary close-next" type="button">Cancel</button></div>
@@ -236,13 +240,6 @@
   <div class="startup-settings">
    <label><input type="checkbox" id="onlineSegments"> Check TheIntroDB during TV playback</label>
    <small>Shares the public show ID, episode number and duration for matched shows. Local analysis works independently.</small>
-  </div>
-  <div id="serviceOptions" class="startup-settings">
-   <label><input type="checkbox" id="imdbEnable"> IMDb ratings for personal use</label>
-   <small>Uses IMDb’s non-commercial dataset. Downloads a compressed ratings file when needed, at most weekly.</small>
-   <label for="omdbKey">Optional OMDb key for awards and ratings</label>
-   <div class="actions"><input id="omdbKey" type="password" autocomplete="off" placeholder="Enter an API key"><button type="button" id="saveOmdb" class="secondary">Save</button><button type="button" class="secondary" id="removeOmdb">Remove</button></div>
-   <small id="serviceStatus" role="status"></small>
   </div>
  </section>
  <section id="prefPhone" class="tmdb-settings settings-page">

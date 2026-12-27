@@ -1,40 +1,18 @@
+import {libraryPages} from './library-pages.js';
 import {discovery} from './discovery.js';
 import {reports} from './insights.js';
 const $=selector=>document.querySelector(selector);
 const format=n=>Number(n).toLocaleString();
-export function libraryTools({post,esc,toast,load,detail,library,groups,showMissingDetails}){
+export function libraryTools({post,esc,toast,load,detail,library,groups,showMissingDetails,poster}){
  const usage=$('#providerRows');
- const dialog=$('#insights'),body=$('#insightBody');
- function open(title,kicker=library().profile.name){
-  if($('#toolsDialog').open)$('#toolsDialog').close();
-  $('#insightTitle').textContent=title;
-  $('#insightKicker').textContent=kicker;
-  const root=document.createElement('div');
-  body.replaceChildren(root);
-  if(!dialog.open)dialog.showModal();
-  dialog.scrollTop=0;
-  return root;
- }
+ const pages=libraryPages({library,detail});
+ const {open}=pages;
  const api=(route,arg)=>post('insights/'+route,arg);
- const context={api,esc,toast,detail,open,dialog,button,library,groups,showMissingDetails,load};
+ const context={api,esc,toast,detail,open,button,library,groups,showMissingDetails,poster,load};
  const explore=discovery(context);
  reports(context);
- async function service(options){
-  try{
-   const state=await api('services',options);
-   $('#imdbEnable').checked=state.imdb;
-   $('#omdbKey').placeholder=state.omdb?'Key saved · enter to replace':'Enter an API key';
-   $('#removeOmdb').disabled=!state.omdb;
-   $('#serviceStatus').textContent=options?'Saved. Changes apply when you open a title.':'';
-   $('#omdbKey').value='';
-  }catch(e){$('#serviceStatus').textContent=e.message;}
- }
- $('#imdbEnable').onchange=e=>service({imdb:e.target.checked});
- $('#saveOmdb').onclick=()=>service({omdb:$('#omdbKey').value});
- $('#removeOmdb').onclick=()=>service({omdb:''});
  $('#reloadProviders').onclick=async()=>{
   try{
-   void service();
    const {rows}=await post('providers');
    usage.innerHTML=rows.map(({name,budget,requests,hits,retryAt,interval})=>
     `<div class="provider-row"><div><strong>${esc(name)}</strong><small>${retryAt?'Paused until '+esc(new Date(retryAt).toLocaleString()):'Ready · '+(interval<1000?(1000/interval).toFixed(1).replace(/\.0$/,'')+' per second':'1 every '+interval/1000+'s')}</small></div>
@@ -59,8 +37,7 @@ export function libraryTools({post,esc,toast,load,detail,library,groups,showMiss
   };
  }
  function sync(lib){
-  if(library()?.profile?.id!==dialog.dataset.profile&&dialog.open)dialog.close();
-  dialog.dataset.profile=lib.profile.id;
+  pages.sync(lib.profile.id);
   for(const box of document.querySelectorAll('[data-experience]'))if(!box.disabled)box.checked=!!lib.experience?.[box.dataset.experience];
   if(!$('#onlineSegments').disabled)$('#onlineSegments').checked=lib.onlineSegments;
   for(const f of lib.items)f.preferred=lib.experience?.editions?.[f.groupId]===f.id;
@@ -76,11 +53,14 @@ export function libraryTools({post,esc,toast,load,detail,library,groups,showMiss
  }
  function button(container,label,click){
   const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;
-  b.onclick=async()=>{b.disabled=true;try{await click(b);}catch(error){toast(error.message);}finally{b.disabled=false;}};
+  b.onclick=async()=>{
+   if(b.hasAttribute('aria-busy'))return;
+   b.setAttribute('aria-busy','true');
+   try{await click(b);}catch(error){toast(error.message);}finally{b.removeAttribute('aria-busy');}
+  };
   container.append(b);return b;
  }
  function attach(content,g,p){
-  explore.attachTitle(content,g,p);
   const options=content.querySelector('.title-options > div:last-child');
   if(p&&options)button(options,dismissLabel(g,p),()=>dismiss(g,p));
   if(p&&!options)button(content.querySelector('.actions'),dismissLabel(g,p),()=>dismiss(g,p));
@@ -93,6 +73,7 @@ export function libraryTools({post,esc,toast,load,detail,library,groups,showMiss
     });
    }
   }
+  explore.attachTitle(content,g,p);
  }
  return {sync,attach,dismiss,dismissLabel,...explore};
 }

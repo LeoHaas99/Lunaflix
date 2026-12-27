@@ -7,7 +7,7 @@ const filmKey=({title,year})=>String(year)+'|'+title.normalize('NFKC').toLowerCa
 const matchKey=(name,year)=>year+'|'+name.normalize('NFKD').toLowerCase().replaceAll('&','and').replace(/[^\p{L}\p{N}]/gu,'');
 const limit=20000;
 
-function* csvRows(value){
+export function* csvRows(value){
  const text=value.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
  let cells=[],cell='',quoted=false,closed=false;
  for(let i=0;i<=text.length;i++){
@@ -17,7 +17,7 @@ function* csvRows(value){
    else if(text[i+1]==='"'){cell+='"';i++;}
    else{quoted=false;closed=true;}
   }else if(c===','||c==='\n'){
-   if(cells.length>60)throw Error('Too many columns. Choose diary.csv.');
+   if(cells.length>60)throw Error('Too many columns in this CSV.');
    cells.push(cell.trim());cell='';closed=false;
    if(c==='\n'){
     if(cells.some(Boolean))yield cells;
@@ -25,7 +25,7 @@ function* csvRows(value){
    }
   }else if(c==='"'&&!cell&&!closed)quoted=true;
   else if(!closed&&c!=='"')cell+=c;
-  else if(c.trim())throw Error('Invalid CSV quoting. Choose the original diary.csv.');
+  else if(c.trim())throw Error('Invalid CSV quoting. Choose the original export.');
  }
  if(quoted)throw Error('Incomplete CSV. Check the last line and try again.');
 }
@@ -47,6 +47,10 @@ export function parseDiary(csv){
   }
   const entry={date,title,year,rating:score?rating:null,rewatch:/^(yes|true|1)$/i.test(value('rewatch'))};
   if(uri.length<512&&/^https:\/\/(?:boxd\.it\/[a-z0-9]+|letterboxd\.com\/(?:[\w-]+\/)?film\/[\w-]+(?:\/\d+)?)\/?$/i.test(uri))entry.uri=uri;
+  // Optional explicit matches for alternative cuts and TV specials.
+  const match=Number(value('tmdb id')),seconds=Number(value('runtime seconds'));
+  if(Number.isSafeInteger(match)&&match>0)entry.tmdbId=match;
+  if(Number.isSafeInteger(seconds)&&seconds>0&&seconds<=86400)entry.runtime=seconds;
   for(const flag of ['liked','reviewed'])if(headers.includes(flag))entry[flag]=/^(yes|true|1)$/i.test(value(flag));
   entries.push(entry);
   if(entries.length>limit)throw Error('The diary can contain up to '+limit+' entries.');
@@ -98,8 +102,12 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
   const preferred=g.files.find(f=>f.id===profile.editions?.[g.id]);
   const file=preferred?.duration?preferred:g.files.find(f=>f.duration>0);
   const duration=file?.duration||g.files.map(f=>profile.positions?.[f.id]?.duration).find(d=>d>0);
-  catalogue.set(g.id,{groupId:g.id,duration:Math.round(duration)||0});
-  for(const name of [g.title,meta?.title,...g.files.map(f=>f.title)])register(name,year,g.id);
+  catalogue.set(g.id,{groupId:g.id,tmdbId:meta?.tmdbId,duration:Math.round(duration)||0});
+  for(const name of [g.title,meta?.title,...g.files.map(f=>f.title)]){
+   register(name,year,g.id);
+   // Festival and theatrical release years can differ.
+   if(g.year&&Math.abs(Number(g.year)-Number(year))<=2)register(name,g.year,g.id);
+  }
   if(meta?.tmdbId){
    const ids=byTmdb.get(meta.tmdbId)||[];
    ids.push(g.id);byTmdb.set(meta.tmdbId,ids);
@@ -112,7 +120,7 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
   const year=m.releaseDate?.slice(0,4);
   const ids=byTmdb.get(m.tmdbId)||['tmdb:'+m.tmdbId];
   for(const id of ids){
-   const record=catalogue.get(id)||{};
+   const record=catalogue.get(id)||{tmdbId:m.tmdbId};
    if(!record.duration&&runtime>0)record.duration=Math.round(runtime*60);
    catalogue.set(id,record);
    register(m.title,year||years.get(id),id);
@@ -121,9 +129,12 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
  }
  return entries.map(entry=>{
   const ids=titles.get(matchKey(entry.title,entry.year));
-  const id=ids?.size===1?[...ids][0]:null;
+  const matched=byTmdb.get(entry.tmdbId);
+  const explicit=matched?.length===1?matched[0]:'tmdb:'+entry.tmdbId;
+  const id=entry.tmdbId?explicit:ids?.size===1?[...ids][0]:null;
   const movie=catalogue.get(id);
-  return {...entry,id:id||'diary:'+filmKey(entry),groupId:movie?.groupId,duration:movie?.duration||0};
+  return {...entry,id:id||'diary:'+filmKey(entry),groupId:movie?.groupId,
+   tmdbId:movie?.tmdbId||entry.tmdbId,duration:entry.runtime||movie?.duration||0};
  });
 }
 
@@ -137,7 +148,13 @@ export function diaryImport({get,put,groups,metadata,homeMovies},p,arg){
   matched:resolved.filter(e=>e.groupId).length,timed:resolved.filter(e=>e.duration).length};
  if(arg.save===true){
   if(arg.revision!==prior.revision)throw Error('The diary changed on another screen. Preview the import again.');
-  put(key,{entries,revision:prior.revision+1});
+  // Freeze historical estimates at import. Later playback that day is a new
+  // viewing, even if an edition changes or leaves the library.
+  const snapshot=resolved.map(({id,groupId,duration,...row})=>({
+   ...row,runtime:duration||undefined,
+   overlapped:row.overlapped??!!p.viewingDays?.[row.date]?.[id]
+  }));
+  put(key,{entries:snapshot,revision:prior.revision+1});
  }
  return summary;
 }

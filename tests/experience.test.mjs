@@ -97,7 +97,7 @@ test('health uses cached evidence, rejects stale track data and never edits the 
  assert.equal(episodeCatalogue(files,art,get)[1].moreEpisodes,true);
  assert.deepEqual(files,before);
 });
-test('one cached title lookup provides the cast, trailer and ratings and one local probe provides tracks',async()=>{
+test('one cached title lookup provides the cast without extra services and file details load separately',async()=>{
  const {get,put}=storage();let lookups=0,probes=0;
  const art={status:()=>({configured:true}),api:async()=>{
   lookups++;return {id:9,credits:{cast:[{id:2,name:'Someone',character:'Role'}]},videos:{results:[
@@ -108,7 +108,7 @@ test('one cached title lookup provides the cast, trailer and ratings and one loc
  }});
  await Promise.all([info.facts('movie',9),info.facts('movie',9)]);
  const f=info.cached({tmdbId:9,media:'movie'});
- assert.equal(f.rating,7);assert.equal(f.cast[0].role,'Role');assert.equal(f.trailer,'1234_ab-cde');
+ assert.equal('rating' in f,false);assert.equal(f.cast[0].role,'Role');assert.equal('trailer' in f,false);assert.equal(probes,0);
  assert.equal(lookups,1);
  await Promise.all([info.technical(movie),info.technical(movie)]);
  const video=await info.technical(movie);

@@ -54,8 +54,8 @@ test('runtime matching needs an unambiguous title and year, also using cached or
 
 test('combined statistics use measured playback for an overlap and preserve every dated entry',()=>{
  const entries=resolveDiary(parseDiary(csv),[movie],{},()=>[],viewer);
- const report=(source,year=2026,month=1)=>statistics(viewer,[movie],{},()=>null,year,month,entries,source);
- const combined=report('all');
+ const report=(year=2026,month=1)=>statistics(viewer,[movie],{},()=>null,year,month,entries);
+ const combined=report();
  assert.equal(combined.count,2);
  assert.equal(combined.types.movie,4600);
  assert.equal(combined.diary.entries.length,2);
@@ -64,11 +64,10 @@ test('combined statistics use measured playback for an overlap and preserve ever
  assert.equal(combined.diary.estimated,0);
  assert.deepEqual(combined.diary.days,{'2026-01-03':2});
  assert.deepEqual(combined.rankings.directors,[['Smith',4600]]);
- assert.equal(report('diary').types.movie,6900);
- assert.equal(report('playback').count,1);
- assert.equal(report('all',2025,0).types.movie,6900);
- assert.equal(report('all',2025,1).count,0);
- assert.equal(report('all',2025,0).watched,0);
+ assert.equal(statistics(viewer,[movie],{},()=>null,2026,1,entries.map(e=>({...e,overlapped:false}))).types.movie,11500);
+ assert.equal(report(2025,0).types.movie,6900);
+ assert.equal(report(2025,1).count,0);
+ assert.equal(report(2025,0).watched,0);
  const only=statistics({states:{}},[],{},()=>null,2026,1,[entries[2]]);
  assert.deepEqual(only.calendar,{'2026-01-03':0});
  assert.equal(only.count,1);
@@ -93,4 +92,21 @@ test('preview is read-only and a validated local import cannot change other prof
  assert.deepEqual(p,viewer);
  assert.throws(()=>diaryImport({...options,metadata:{}},p,{...update,csv:csv+'broken'}));
  assert.equal(get(diaryKey(p.id)).entries.length,3);
+});
+
+test('a backfill retains alternate title matches, supplied runtimes and later playback on the same day',async()=>{
+ const db=new Map(),get=(k,d)=>db.get(k)??d,put=(k,v)=>db.set(k,v);
+ const p={id:'one',states:{}};
+ const metadata={film:{tmdbId:4,releaseDate:'2002-03-04'}};
+ const options={groups:()=>[movie],get,put,metadata,homeMovies:()=>[]};
+ const csv='Name,Year,Watched Date,TMDB ID,Runtime Seconds\nAlternate title,2001,2026-01-03,4,\nSpecial,2009,2026-01-02,,3520';
+ const result=diaryImport(options,p,{csv,profile:p.id,revision:0,save:true});
+ assert.equal(result.timed,2);
+ const records=get(diaryKey(p.id)).entries;
+ assert.equal(records[0].overlapped,false);
+ const entries=resolveDiary(records,[movie],metadata,()=>[],viewer);
+ assert.equal(entries[0].duration,7200);
+ assert.equal(statistics(viewer,[movie],metadata,()=>null,2026,0,entries).types.movie,7200+3520+4600);
+ const alternateYear=resolveDiary([{title:movie.title,year:movie.year}],[movie],metadata,()=>[],viewer);
+ assert.equal(alternateYear[0].groupId,movie.id);
 });

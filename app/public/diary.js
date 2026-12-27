@@ -47,24 +47,22 @@ export function diaryImport({root,api,library,refresh}){
  }
  preview.onclick=()=>submit(false);
  save.onclick=()=>submit(true);
- root.querySelector('.report-filters').after(panel);
+ root.append(panel);
 }
 
 export function diaryReport(body,diary,esc,time){
  const entries=diary.entries;
  if(!entries.length)return;
  const card=document.createElement('section');card.className='diary-report';
- const rated=entries.filter(r=>r.rating!=null);
- const average=rated.length?(rated.reduce((n,r)=>n+r.rating,0)/rated.length).toFixed(2)+' / 5':'—';
  const likes=entries.filter(r=>r.liked).length;
- const notes=[time(diary.estimated)+' from estimated film runtimes'];
+ const notes=[];
  if(diary.unknown)notes.push(diary.unknown+' without a known runtime');
  if(diary.overlaps)notes.push(diary.overlaps+' already counted from playback');
  if(entries.some(r=>r.liked!=null))notes.push(likes+' liked');
  const cell=(n,label)=>'<span><b>'+esc(n)+'</b> '+label+'</span>';
- card.innerHTML='<header><h3>Letterboxd diary</h3><div>'+
-  cell(entries.length,'entries')+cell(entries.filter(r=>r.rewatch).length,'rewatches')+cell(average,'average rating')+'</div></header>'+
-  '<p class="report-note"></p><details><summary>View diary entries</summary><div class="report-filters"><input type="search" placeholder="Search this period" aria-label="Search diary"><select aria-label="Filter diary"><option>All entries</option><option>Rewatches</option><option>Liked</option><option>Reviews</option><option>Missing runtime</option></select></div><div class="diary-list"></div></details>';
+ card.innerHTML='<details><summary>Movie logs · '+entries.length+' viewings</summary><div class="log-totals">'+
+  cell(entries.filter(r=>r.rewatch).length,'rewatches')+'</div>'+
+  '<p class="report-note"></p><div class="report-filters"><input type="search" placeholder="Search this period" aria-label="Search diary"><select aria-label="Filter diary"><option>All entries</option><option>Rewatches</option><option>Liked</option><option>Reviews</option><option>Missing runtime</option></select></div><div class="diary-list"></div></details>';
  card.querySelector('p').textContent=notes.join(' · ');
  const list=card.querySelector('.diary-list'),q=card.querySelector('input'),filter=card.querySelector('select');
  const details=card.querySelector('details');
@@ -82,7 +80,7 @@ export function diaryReport(body,diary,esc,time){
     const name=entry.uri?'<a href="'+esc(entry.uri)+'" target="_blank" rel="noopener noreferrer">'+label+' ↗</a>':label;
     const facts=[entry.rewatch&&'Rewatch',entry.liked&&'Liked',entry.reviewed&&'Reviewed',
      entry.overlap?'Playback counted':entry.duration?'≈ '+time(entry.duration):'Runtime unavailable'].filter(Boolean);
-    row.innerHTML='<time>'+longDate(entry.date)+'</time><div><strong>'+name+'</strong><small>'+esc(facts.join(' · '))+'</small></div><span>'+(entry.rating?'★ '+entry.rating:'—')+'</span>';
+    row.innerHTML='<time>'+longDate(entry.date)+'</time><div><strong>'+name+'</strong><small>'+esc(facts.join(' · '))+'</small></div>';
     list.append(row);
    }
    offset+=50;

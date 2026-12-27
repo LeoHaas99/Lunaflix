@@ -36,7 +36,7 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 let library,token,groups=[],view='home',current=null,tmdbConnecting=false,tmdbFormError='';
 let continuePage=0,continueKey='',browseContext='';
 let startupBusy=false;
-const tools=libraryTools({post,esc,toast,load,detail,showMissingDetails,library:()=>library,groups:()=>groups});
+const tools=libraryTools({post,esc,toast,load,detail,showMissingDetails,poster,library:()=>library,groups:()=>groups});
 const playerOverlay=$('#playerOverlay');
 playerOverlay.onchange=async()=>{
  playerOverlay.disabled=true;

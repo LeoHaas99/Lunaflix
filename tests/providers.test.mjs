@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pauseUntil,providers} from '../app/providers.mjs';
+import {pauseUntil,providers,limits} from '../app/providers.mjs';
 
 test('retry dates, epoch reset headers and usage countdowns use the latest applicable pause',()=>{
  const now=Date.UTC(2026,1,1);
@@ -24,9 +24,9 @@ test('per-provider pacing, Retry-After and daily reservations survive restart',a
  await Promise.all(['a','b','pause'].map(url=>p.send('tmdb',url)));
  assert.deepEqual(calls.map(x=>x[1]),[100000,100250,100500]);
  p=make();await assert.rejects(p.send('tmdb','c'),e=>e.retryAt===140500);
- await p.send('imdb','a');await p.send('imdb','b');
- await assert.rejects(make().send('imdb','c'),/paused/);
- time=86400000;await make().send('imdb','c');
+ for(let i=0;i<limits.github[2];i++)await p.send('github','a');
+ await assert.rejects(make().send('github','c'),/paused/);
+ time=86400000;await make().send('github','c');
 });
 test('shared cache coalesces loads, caches absence, and retains stale records on outages',async()=>{
  const db=new Map();let now=0,n=0;
