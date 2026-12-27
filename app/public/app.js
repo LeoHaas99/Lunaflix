@@ -352,6 +352,8 @@ function showPageHeading(section,count='',location=''){
  $('.library').setAttribute('aria-labelledby',id);$('#catalogueScroll').setAttribute('aria-labelledby',id);
 }
 function render(){
+ // Navigation is live during startup. load() renders the selected view once the library arrives.
+ if(!library)return;
  const restore=keepFocus($('#catalogueScroll'));
  const restoreRecent=keepFocus($('#recentGrid'));
  const row=cinema.prepare(view,movieLayout==='folders');
