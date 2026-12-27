@@ -1,6 +1,7 @@
 import {missingEpisodes} from './public/continue.js';
 import {localAirDate,missingAiredSeasons} from './public/collection-seasons.js';
 import {statistics} from './viewing.mjs';
+import {diaryImport,diaryKey,resolveDiary} from './letterboxd-diary.mjs';
 import {creditMovies,creditSeries} from './director-filmography.mjs';
 import {languageCode} from './public/audio.js';
 
@@ -99,7 +100,7 @@ export function completedFilmographies(p,groups,metadata,get,today=localAirDate(
  return complete.sort((a,b)=>b[1]-a[1]);
 }
 
-export function insights({art,provider,info,get,profiles,groups,items,guide,collections}){
+export function insights({art,provider,info,get,put,profiles,groups,items,guide,collections,homeMovies=()=>[]}){
  const present=()=>new Map(groups().map(g=>[g.id,g]));
  async function updateList(p,arg){
   const local=present().get(arg.id);
@@ -137,9 +138,12 @@ export function insights({art,provider,info,get,profiles,groups,items,guide,coll
    const result=await art.api('search/'+media,{query,language:'en-US',include_adult:'false'});
    return (media==='movie'?creditMovies:creditSeries)(result.results||[]).map(t=>({...t,media}));
   }
+  if(route==='diary')return diaryImport({get,put,groups,metadata:art.metadata,homeMovies},p,arg);
   if(route==='statistics'){
    const metadata=art.metadata,library=groups();
-   const result=statistics(p,library,metadata,g=>info.cached(metadata[g.id]),Number(arg.year),Number(arg.month));
+   const entries=get(diaryKey(p.id))?.entries||[];
+   const diary=resolveDiary(entries,library,metadata,homeMovies,p);
+   const result=statistics(p,library,metadata,g=>info.cached(metadata[g.id]),Number(arg.year),Number(arg.month),diary,arg.source);
    result.filmographies=completedFilmographies(p,library,metadata,get);
    return result;
   }

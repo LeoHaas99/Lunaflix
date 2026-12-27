@@ -46,12 +46,13 @@ export function viewingLog(save,now=Date.now){
  };
 }
 
-export function statistics(p,groups,metadata,extra,year,month){
+export function statistics(p,groups,metadata,extra,year,month,diary=[],source='all'){
  const prefix=String(year)+(month?'-'+String(month).padStart(2,'0'):'');
  const totals={},calendar={},titles=new Map(),types={movie:0,series:0};
  const shelf=new Map(),rankings={directors:new Map(),actors:new Map(),genres:new Map(),decades:new Map()};
  const increment=(map,key,n)=>{if(key)map.set(key,(map.get(key)||0)+n);};
- for(const [date,records] of Object.entries(p.viewingDays||{})){
+ const playback=source==='diary'?{}:p.viewingDays||{};
+ for(const [date,records] of Object.entries(playback)){
   if(!date.startsWith(prefix))continue;
   for(const [id,record] of Object.entries(records)){
    totals[id]=(totals[id]||0)+record.seconds;
@@ -59,6 +60,28 @@ export function statistics(p,groups,metadata,extra,year,month){
    types[record.kind]+=record.seconds;
    titles.set(id,record.title);
   }
+ }
+ // A diary entry is a whole viewing with an approximate runtime. Prefer
+ // measured samples for the first same-day viewing of the same movie.
+ const summary={total:diary.length,entries:[],days:{},estimated:0,overlaps:0,unknown:0};
+ const counted=new Set();
+ if(source!=='playback')for(const entry of diary){
+  const {date,id,title,duration}=entry;
+  if(!date.startsWith(prefix))continue;
+  const key=date+'|'+id;
+  const overlap=!!playback[date]?.[id]&&!counted.has(key);
+  counted.add(key);
+  const seconds=overlap?0:duration;
+  if(overlap)summary.overlaps++;
+  else if(!duration)summary.unknown++;
+  summary.estimated+=seconds;
+  summary.days[date]=(summary.days[date]||0)+1;
+  summary.entries.push({...entry,overlap});
+  titles.set(id,title);
+  totals[id]=(totals[id]||0)+seconds;
+  calendar[date]=(calendar[date]||0)+seconds;
+  types.movie+=seconds;
+  if(!entry.groupId&&entry.year&&seconds)increment(rankings.decades,Math.floor(+entry.year/10)*10+'s',seconds);
  }
  let watched=0;
  for(const g of groups){
@@ -78,8 +101,8 @@ export function statistics(p,groups,metadata,extra,year,month){
  }
  const top=map=>[...map].sort((a,b)=>b[1]-a[1]).slice(0,5);
  const complete=[...shelf].filter(([,v])=>v[0]>=2&&v[0]===v[1]).map(([name,v])=>[name,v[0]]).sort((a,b)=>b[1]-a[1]);
- return {types,calendar,watched,complete,count:titles.size,
-  years:[...new Set(Object.keys(p.viewingDays||{}).map(k=>k.slice(0,4)))],
-  rankings:{titles:top([...titles].map(([id,title])=>[title,totals[id]])),
+ return {types,calendar,watched,complete,count:titles.size,diary:summary,
+  years:[...new Set([...Object.keys(p.viewingDays||{}),...diary.map(row=>row.date)].map(k=>k.slice(0,4)))],
+  rankings:{titles:top([...titles].map(([id,title])=>[title,totals[id]]).filter(([,seconds])=>seconds>0)),
     ...Object.fromEntries(Object.entries(rankings).map(([key,map])=>[key,top(map)]))}};
 }

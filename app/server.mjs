@@ -46,6 +46,7 @@ import {filmInfo} from './film-info.mjs';
 import {markerService} from './episode-markers.mjs';
 import {finished} from './public/continue.js';
 import {experience,preferences,viewingLog} from './viewing.mjs';
+import {diaryKey} from './letterboxd-diary.mjs';
 import {providers} from './providers.mjs';
 import {appVersion,updateChecker} from './updates.mjs';
 const base=path.dirname(fileURLToPath(import.meta.url));
@@ -131,7 +132,11 @@ const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
 const info=filmInfo({art,provider,get,put,data,probe:formats.probe});
-const tools=insights({art,provider,info,get,profiles,items:()=>items,guide:readEpisodes,collections:collectionSources,
+const tools=insights({art,provider,info,get,put,profiles,
+ homeMovies:function*(){
+  for(const row of db.prepare("SELECT value FROM kv WHERE key GLOB 'home.[0-9]*'").iterate())yield JSON.parse(row.value);
+ },
+ items:()=>items,guide:readEpisodes,collections:collectionSources,
  groups:()=>groupLibrary(itemsWithEditionLabels(),directorReview.links(true),directorReview.catalogue(items,true))});
 art.syncDirectors=async(...args)=>{
  await directorReview.syncCatalogue(...args);
@@ -333,7 +338,8 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='POST') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token) return json(res,403,{error:'Invalid session'});
    const limit=['/api/import/jobs','/api/import/inbox-cleanup','/api/collections/save'].includes(url.pathname)?512*1024:['/api/profiles/create','/api/profiles/edit'].includes(url.pathname)?144*1024:16384;
-   const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>limit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
+   const bodyLimit=url.pathname==='/api/insights/diary'?8*1024*1024:limit;
+   const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>bodyLimit)return json(res,413,{error:'Request too large'});chunks.push(chunk);}
    const arg=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
    const roomKey=req.headers['x-lunaflix-room'];
    if(url.pathname.startsWith('/api/insights/'))return json(res,200,await tools(url.pathname.slice('/api/insights/'.length),arg,viewer()));
@@ -408,7 +414,7 @@ const server=http.createServer(async(req,res)=>{
      db.exec('BEGIN IMMEDIATE');
      try{
       profiles.remove(id);
-      db.prepare('DELETE FROM kv WHERE key IN (?,?,?)').run('profilePicture.'+id,favoritesKey(arg),browseDefaultsKey(arg));
+      db.prepare('DELETE FROM kv WHERE key IN (?,?,?,?)').run('profilePicture.'+id,favoritesKey(arg),browseDefaultsKey(arg),diaryKey(id));
       db.prepare('DELETE FROM hidden_collection_titles WHERE profile_id=?').run(id);
       // Preserve default avatars when removing a viewer shifts the list.
       for(const p of existing)if(p.id!==id&&!pictures.stored(p.id))pictures.save(p.id,p.avatar);
@@ -738,7 +744,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const assets={'/directors.js':'directors.js','/collections.js':'collections.js','/browse.js':'browse.js','/icons.svg':'icons.svg','/avatars.svg':'avatars.svg','/avatar-presets.js':'avatar-presets.js','/viewers.js':'viewers.js','/tv.js':'tv.js','/tv.css':'tv.css','/lunaflix-logo.png':'lunaflix-logo.png','/jaydy-avatar.png':'jaydy-avatar.png','/':'index.html','/app.js':'app.js','/import-jobs.js':'import-jobs.js','/continue.js':'continue.js','/theme.js':'theme.js','/subtitles.js':'subtitles.js','/style.css':'style.css','/tmdb-logo.svg':'tmdb-logo.svg','/favicon.svg':'favicon.svg','/favicon.ico':'favicon.ico','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/manifest.webmanifest':'manifest.webmanifest'};
 
-  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js'])assets['/'+name]=name;
+  for(const name of ['library-tools.js','library-tools.css','discovery.js','insights.js','diary.js'])assets['/'+name]=name;
   assets['/director-links.js']='director-links.js';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';

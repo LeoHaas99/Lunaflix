@@ -1,3 +1,4 @@
+import {diaryImport,diaryReport} from './diary.js';
 const $=s=>document.querySelector(s);
 const size=n=>n>1e12?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB';
 const time=s=>s<60?s+'s':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
@@ -12,41 +13,49 @@ export function reports({api,esc,detail,open,dialog,button,library,load}){
  $('#openStats').onclick=()=>{
   const root=open('Viewing statistics');
   const now=new Date();
-  root.innerHTML='<div class="report-filters"><select aria-label="Year"></select><select aria-label="Month"><option value="0">Year in review</option></select></div><section class="stats-content"></section>';
-  const [year,month]=root.querySelectorAll('select'),body=root.lastChild;
+  root.innerHTML='<div class="report-filters"><select aria-label="Year"></select><select aria-label="Month"><option value="0">Year in review</option></select><select aria-label="History source" hidden><option value="all">Playback + diary</option><option value="playback">Lunaflix playback</option><option value="diary">Letterboxd diary</option></select></div><section class="stats-content"></section>';
+  const [year,month,source]=root.querySelectorAll('select'),body=root.lastChild;
   year.add(new Option(now.getFullYear(),now.getFullYear()));
   for(let n=0;n<12;n++)month.add(new Option(new Date(2020,n,1).toLocaleString([],{month:'long'}),n+1));
   let rev=0;
   async function show(){
    const stamp=++rev;
    try{
-    const stats=await api('statistics',{year:+year.value,month:+month.value});
+    const stats=await api('statistics',{year:+year.value,month:+month.value,source:source.value});
     if(!root.isConnected||rev!==stamp)return;
     for(const y of stats.years.sort().reverse())if(![...year.options].some(o=>o.value===y))year.add(new Option(y,y));
-    const {types,calendar,rankings}=stats;
+    const {types,calendar,rankings,diary}=stats;
+    source.hidden=!diary.total;
     const count=Object.keys(calendar).length;
     body.innerHTML='<h3 class="recap-title">'+esc(+month.value?month.selectedOptions[0].text+' '+year.value:'Lunaflix Wrapped · '+year.value)+'</h3>'+
-     '<div class="scoreboard">'+metric(time(types.movie+types.series),'Time watching')+metric(stats.count,'Distinct titles')+metric(count,'Days active')+metric(stats.watched,'Marked watched · all time')+'</div>'+
-     '<p class="report-note">Movies '+time(types.movie)+' &nbsp; · &nbsp; TV '+time(types.series)+' &nbsp; · &nbsp; Time is estimated from playback since tracking began. Pauses and large jumps are excluded.</p>';
+     '<div class="scoreboard">'+metric(time(types.movie+types.series),diary.estimated?'Estimated time':'Time watching')+metric(stats.count,'Distinct titles')+metric(count,'Days active')+metric(stats.watched,'Marked watched · all time')+'</div>'+
+     '<p class="report-note">Movies '+time(types.movie)+' &nbsp; · &nbsp; TV '+time(types.series)+' &nbsp; · &nbsp; '+
+     (source.value==='diary'?'Diary hours use known runtimes.':time(types.movie+types.series-diary.estimated)+' measured from playback. Pauses and large jumps are excluded.')+'</p>';
+    diaryReport(body,diary,esc,time);
     const months=+month.value?[+month.value]:Array.from({length:12},(_,i)=>i+1);
     let grid='';
     for(const m of months){
      let days='';
      for(let d=1;d<=new Date(+year.value,m,0).getDate();d++){
       const key=year.value+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'),s=calendar[key]||0;
-      days+='<i data-intensity="'+(s>7200?3:s>1800?2:s>0?1:0)+'" title="'+key+' · '+time(s)+'"></i>';
+      const logs=diary.days[key]||0;
+      days+='<i data-intensity="'+(s>7200?3:s>1800?2:s>0||logs?1:0)+'" title="'+key+' · '+(s||!logs?time(s):'Runtime unknown')+(logs?' · '+logs+' logged':'')+'"></i>';
      }
      grid+='<div><span>'+new Date(2020,m-1,1).toLocaleString([],{month:'short'})+'</span>'+days+'</div>';
     }
     body.insertAdjacentHTML('beforeend','<h3>Viewing calendar</h3><div class="view-calendar" aria-label="Brighter days have more viewing time">'+grid+'</div>');
-    if(!count)body.insertAdjacentHTML('beforeend','<p class="empty-report">Play something to start filling your calendar. Earlier watch times are unavailable.</p>');
+    if(!count)body.insertAdjacentHTML('beforeend','<p class="empty-report">No viewing history for this period and source.</p>');
     const charts=Object.entries(rankings).filter(([,entries])=>entries.length).map(([key,entries])=>bars(labels[key],entries,time)).join('');
     body.insertAdjacentHTML('beforeend','<div class="report-charts">'+charts+'</div>');
     if(stats.filmographies.length)body.insertAdjacentHTML('beforeend',bars('All released films watched · saved TMDB director credits',stats.filmographies,n=>n+' films'));
     if(stats.complete.length)body.insertAdjacentHTML('beforeend',bars('Completed director shelves · all owned films',stats.complete,n=>n+' films'));
    }catch(e){body.textContent=e.message;}
   }
-  year.onchange=month.onchange=show;void show();
+  diaryImport({root,api,library,refresh:async latest=>{
+   if(![...year.options].some(o=>o.value===latest))year.add(new Option(latest,latest));
+   year.value=latest;month.value='0';source.value='all';await show();
+  }});
+  year.onchange=month.onchange=source.onchange=show;void show();
  };
  $('#openHealth').onclick=()=>{
   const root=open('Library health','READ-ONLY REVIEW');
