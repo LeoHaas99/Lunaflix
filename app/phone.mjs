@@ -190,7 +190,7 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
   const source=await probe(item.path);
   const language=artwork()[item.groupId]?.originalLanguage;
   const profile=viewer&&profiles?.list().some(p=>p.id===viewer)?profiles.get(viewer):null;
-  const preferred=item.kind==='series'?profile?.states[item.groupId]?.audioLanguage:null;
+  const preferred=profile?.states[item.groupId]?.audioLanguage;
   return {...source,audioIndex:audioIndex(source.streams,language,preferred)};
  }
  // Existing prepared copies used the first audio track. Reuse them only if it still wins.
@@ -489,8 +489,8 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
      const library=items();
      const {action,id,position,duration,ended,stopped,key,watched,heartbeat,season,enabled,language}=await readJSON(req);
      if(action==='audio'){
-      const item=library.find(f=>f.kind==='series'&&f.id===id);
-      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language))return json(res,400,{error:'Choose a language for an episode.'});
+      const item=library.find(f=>f.id===id);
+      if(!item||typeof language!=='string'||!/^[a-z]{2,3}$/.test(language))return json(res,400,{error:'Choose a language for a movie or episode.'});
       profiles.setAudioLanguage(profile,item,language);
      }else if(action==='watched'){
       if(typeof id!=='string'||typeof watched!=='boolean'||!library.some(f=>f.id===id||f.groupId===id))return json(res,400,{error:'Choose a title and watched status.'});

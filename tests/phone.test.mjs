@@ -356,7 +356,11 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal((await post('/api/history',{action:'audio',id:episode.id,language:'ita'},headers)).status,200);
  assert.equal(profiles.get(guest.id).states.show.audioLanguage,'it');
  assert.equal(profiles.get().states.show,undefined);
- assert.equal((await post('/api/history',{action:'audio',id:item.id,language:'fr'},headers)).status,400);
+ assert.equal((await post('/api/history',{action:'audio',id:item.id,language:'deu'},headers)).status,200);
+ assert.equal((await post('/api/history',{action:'audio',id:'missing',language:'fr'},headers)).status,400);
+ assert.equal((await post('/api/history',{action:'audio',id:item.id,language:'invalid'},headers)).status,400);
+ assert.equal(profiles.get(guest.id).states.film.audioLanguage,'de');
+ assert.equal(profiles.get(guest.id).states.show.audioLanguage,'it');
  const {items}=await (await fetch(base+'/api/catalogue',{headers})).json();
  assert.equal(items[0].path,undefined);
  assert.equal((await fetch(base+'/api/movie/'+episode.id,{headers})).status,404);
@@ -397,6 +401,7 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal(confirmations.length,1);
  const {states}=await (await post('/api/history',{key:confirmations[0].key,watched:true},headers)).json();
  assert.equal(states.film.watched,true);
+ assert.equal(states.film.audioLanguage,'de');
  assert.equal(profiles.get().states.film,undefined);
  const watchedEpisode=await post('/api/history',{id:episode.id,position:90,duration:90,ended:true},headers);
  const {positions}=await watchedEpisode.json();

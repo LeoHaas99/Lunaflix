@@ -119,7 +119,7 @@ function setup(signIn,localRtx,probe){
 const local={launcher:'desktop'};
 const movie={id:'a',path:'movie.mkv'};
 const other={id:'b',path:'other.mkv'};
-const viewer=(id,resume=0)=>({id,resume,positions:{}});
+const viewer=(id,resume=0)=>({id,resume,positions:{},states:{}});
 test('Dual TV starts off, refuses a missing host or an active MPC-BE player and never silently falls back',async()=>{
  const {tv,send,exit}=setup();
  assert.equal(tv.status().state,'off');
@@ -290,10 +290,13 @@ test('Dual TV pins Moonlight to its current session and saves simultaneous views
  assert.throws(()=>tv.play(viewer('2'),movie,{launcher:'tv'}),/Start/);
  assert.throws(()=>tv.play(viewer('2'),movie,{...local,roomKey:remote.roomKey}),/Start/);
  const a=viewer('1',321.4),b=viewer('2',219);
- const one=tv.play(a,{...movie,originalLanguage:'ko'},{...local,player:'wrong.exe',originalLanguage:'fr'});
+ const film={...movie,kind:'movie',groupId:'film',originalLanguage:'ko'};
+ a.states.film={audioLanguage:'de'};
+ const one=tv.play(a,film,{...local,player:'wrong.exe',originalLanguage:'fr'});
  assert.throws(()=>tv.play(a,movie,remote),/profile/);
- const two=tv.play(b,{...movie,originalLanguage:'ko'},{...remote,fromStart:true,tvText:'extra'});
- assert.deepEqual(sent.slice(1).map(s=>s.audio),['ko','ko']);
+ const two=tv.play(b,film,{...remote,fromStart:true,tvText:'extra'});
+ assert.match(sent[1].audio,process.platform==='win32'?/^ko-de-[a-f0-9]{32}$/:/^ko$/);
+ assert.match(sent[2].audio,process.platform==='win32'?/^ko-und-[a-f0-9]{32}$/:/^ko$/);
  assert.ok(sent.slice(1).every(s=>s.player==='installed-mpc-be64.exe'&&s.ffmpeg==='installed-ffmpeg.exe'));
  assert.equal(Buffer.from(sent[1].label,'base64').toString(),'movie');
  assert.match(sent[1].style,/-desktop$/);assert.match(sent[2].style,/-extra$/);

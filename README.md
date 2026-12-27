@@ -24,7 +24,7 @@ In Cinema Settings, select a section on the left. On TV, press Up or Down to swi
 
 **Audio language.** Lunaflix starts movies and episodes in the original language from TMDB when it can identify a matching soundtrack. Otherwise it keeps English or German if already selected, then tries the first of those languages in file order. If neither is available, the player keeps its default. You can still switch tracks during playback.
 
-When you switch languages in a show, your profile remembers that language for later episodes, even if the track number changes. It takes priority over the original. If an episode lacks that language, Lunaflix falls back for that episode and keeps your choice for the next one. Movies start fresh each time. Subtitle settings are independent.
+When you switch audio languages, your profile remembers your choice for that movie or show. It takes priority over the original when you resume or replay the movie, open another edition, or watch the next episode. If the language is missing, Lunaflix uses the usual fallback for that file and keeps your choice. Subtitle settings are independent.
 
 **Fullscreen playback.** Move the mouse or air mouse to show Lunaflix controls. Drag the timeline to seek, use the curved arrows to jump 10 seconds, or open the gear for audio tracks, subtitles and MPC-BE settings. The top-left arrow closes the video and returns to the library. Right-click for MPC-BE's full menu. Volume stays with your usual audio controls.
 

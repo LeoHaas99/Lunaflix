@@ -650,10 +650,10 @@ async function play(file,{
 
 video.addEventListener('loadedmetadata',()=>{
  if(active&&!active.prepare){
-  const {file}=active,series=file.kind==='series';
+  const {file}=active;
   active.stopAudio?.();
-  active.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,series?history.states?.[file.groupId]?.audioLanguage:null,
-   series&&!active.offline?language=>change(null,{action:'audio',id:file.id,language}):null);
+  active.stopAudio=selectAudio(video.audioTracks,file.originalLanguage,history.states?.[file.groupId]?.audioLanguage,
+   active.offline?null:language=>change(null,{action:'audio',id:file.id,language}));
  }
  showResolution();
  $('preparing').hidden=true;

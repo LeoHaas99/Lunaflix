@@ -73,7 +73,7 @@ export class Profiles {
  }
  setAudioLanguage(p,item,value){
   const language=languageCode(value);
-  if(!language||item.kind!=='series'||!item.groupId||!this.data.people.includes(p))return;
+  if(!language||!item.groupId||!this.data.people.includes(p))return;
   const previous=p.states[item.groupId];
   if(previous?.audioLanguage===language)return;
   p.states[item.groupId]={...previous,audioLanguage:language};

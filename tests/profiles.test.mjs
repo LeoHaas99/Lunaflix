@@ -56,9 +56,31 @@ test('a player switch follows only that series and viewer across episodes and re
  assert.match(playbackAudio(saved,saved.get(x.other.id),next),/^en-und-/);
  assert.match(playbackAudio(saved,saved.get(),{...next,groupId:'elsewhere'}),/^en-und-/);
  saved.setAudioLanguage(saved.get(),next,'und');
- saved.setAudioLanguage(saved.get(),items[0],'it');
  assert.equal(saved.get().states.show.audioLanguage,'de');
  assert.deepEqual(saved.get().states.film,{watched:true});
+});
+test('resuming a movie after a restart restores the viewer’s chosen language and position',{skip:process.platform!=='win32'},async()=>{
+ const x=fixture(),film={...items[0],originalLanguage:'en'};
+ x.service.launch=async(...args)=>playerCommand(...args);
+ const {playerWindow:{args}}=await x.service.start(x.first,film);
+ const audio=args[args.indexOf('-Audio')+1];
+ assert.match(audio,/^en-und-[a-f0-9]{32}$/);
+ const pipe=connect('\\\\.\\pipe\\Lunaflix.Audio.'+audio.split('-')[2]);
+ await once(pipe,'connect');
+ pipe.end('de\n');
+ await once(pipe,'close');
+ x.point('f',1345);
+ await x.close();
+
+ const saved=new Profiles(x.get,x.put,items);
+ const service=new ProfilePlayback(saved,x.reader,{...x.opts,launch:x.service.launch});
+ const {playerWindow:{args:resume}}=await service.start(saved.get(),film);
+ assert.equal(resume[resume.indexOf('-StartMilliseconds')+1],'1345000');
+ assert.match(resume[resume.indexOf('-Audio')+1],/^en-de-[a-f0-9]{32}$/);
+ assert.deepEqual(saved.get().states.film,{watched:true,audioLanguage:'de'});
+ assert.match(playbackAudio(saved,saved.get(),{...film,id:'extended'}),/^en-de-/);
+ assert.match(playbackAudio(saved,saved.get(x.other.id),film),/^en-und-/);
+ assert.match(playbackAudio(saved,saved.get(),{...film,groupId:'other'}),/^en-und-/);
 });
 test('one-time migration retains first viewer history and legacy flags; new profiles and external plays stay independent',async()=>{
  const x=fixture();x.point('f',2700);await x.service.ready();
@@ -99,9 +121,9 @@ test('opting out of the overlay keeps native fullscreen playback and resume',asy
  x.service.settings=()=>({player:'MPC',fullscreen:true,playerOverlay:false});
  x.service.launch=async(...args)=>args;
  const {playerWindow}=await x.service.start(x.first,{...items[0],originalLanguage:'ko'},{launcher:'tv'});
- assert.deepEqual(playerWindow,['MPC',items[0].path,true,370,'tv',null,'ko']);
+ assert.deepEqual(playerWindow.slice(0,6),['MPC',items[0].path,true,370,'tv',null]);
  const {args}=playerCommand(...playerWindow);
- assert.equal(args[args.indexOf('-Audio')+1],'ko');
+ assert.match(args[args.indexOf('-Audio')+1],process.platform==='win32'?/^ko-und-[a-f0-9]{32}$/:/^ko$/);
 });
 test('TV episodes and movies share the same Moonlight launch path with either set of controls',async()=>{
  for(const playerOverlay of [true,false]){

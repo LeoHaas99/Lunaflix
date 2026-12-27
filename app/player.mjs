@@ -7,10 +7,10 @@ import {languageCode} from './public/audio.js';
 import {playbackColors} from './public/theme.js';
 const helper=fileURLToPath(new URL('./Show-Player.ps1',import.meta.url));
 // The hidden receiver can outlive the PowerShell launcher. Bind a single
-// local pipe to this viewer and show. Only a language travels back.
+// local pipe to this viewer and title. Only a language travels back.
 export function playbackAudio(profiles,viewer,item){
  const original=languageCode(item.originalLanguage)||'und';
- if(item.kind!=='series'||!item.groupId||process.platform!=='win32')return original;
+ if(!item.groupId||process.platform!=='win32')return original;
  const preferred=languageCode(viewer.states[item.groupId]?.audioLanguage)||'und';
  const channel=randomBytes(16).toString('hex');
  const listener=createServer(socket=>{
