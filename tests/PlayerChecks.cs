@@ -506,6 +506,10 @@ internal static class PlayerChecks {
             CheckDualControls();
             CheckBlackScreen();
             CheckPlayerBlackScreen();
+            Check(Player.EpisodeElapsed(7000,20000,false,false)==7000,"hidden prompt holds the countdown");
+            Check(Player.EpisodeElapsed(7000,50,true,true)==7000,"pause holds the countdown");
+            Check(Player.EpisodeElapsed(7000,50,true,false)==7050,"visible playing prompt advances");
+            Check(Player.EpisodeElapsed(7000,20000,true,false)==7150,"a stall cannot consume the countdown");
             using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
                 session.Apply(0x50000003,@"A \| B|||C:\film.mkv|7300");
                 session.Apply(0x50000002,"1");

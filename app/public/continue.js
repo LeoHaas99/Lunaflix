@@ -1,3 +1,8 @@
+// The web prompt may be behind another window while MPC-BE closes.
+export function remainingCountdown(remaining,elapsed,visible){
+ return visible?Math.max(0,remaining-Math.max(0,Math.min(500,elapsed))):remaining;
+}
+
 export function continueList(groups,progressFor,kind,sort){
  const entries=[];
  for(const group of groups){

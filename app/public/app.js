@@ -19,7 +19,7 @@ import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {connectInboxCleanup} from './inbox-cleanup.js';
 import {filmDestination,importNames} from './film-destination.js';
-import {continueFor,continueList,missingEpisodes} from './continue.js';
+import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
@@ -1385,14 +1385,17 @@ playbackEvents.addEventListener('next-episode',e=>{
  dialog.querySelector('.close-next').onclick=()=>dialog.close();
  dialog.showModal();
  if(!countdown||!library.experience?.autoplay)return;
- const deadline=Date.now()+countdown*1000;
+ let left=countdown*1000,last=performance.now();
  function label(){
-  $('#nextLabel').textContent=caption+' · '+Math.max(0,Math.ceil((deadline-Date.now())/1000))+'s';
+  $('#nextLabel').textContent=caption+' · '+Math.ceil(left/1000)+'s';
  }
  label();
  const timer=setInterval(()=>{
   if(!dialog.open||playKey!==key){clearInterval(timer);return;}
-  label();if(Date.now()>=deadline)start();
+  const now=performance.now();
+  left=remainingCountdown(left,now-last,!document.hidden&&document.hasFocus()&&dialog.contains(document.activeElement));
+  last=now;
+  label();if(!left)start();
  },250);
  dialog.onclose=()=>clearInterval(timer);
 });

@@ -163,6 +163,10 @@ internal sealed class Player : IDisposable {
         if(card==1){session.Seek(plan[1]);DismissCard();}
         else if(card==2)Advance("now");
     }
+    // Never charge a long scheduler stall or time spent behind another window.
+    internal static long EpisodeElapsed(long current,long delta,bool visible,bool paused){
+        return visible&&!paused?current+Math.Max(0,Math.Min(150,delta)):current;
+    }
     void EpisodeTick(long now){
         int action=0;
         double t=session.Seconds;
@@ -178,7 +182,7 @@ internal sealed class Player : IDisposable {
         bool idle=now-lastActivity>3000&&view.Selected==null&&!view.Interacting;
         string caption=card==1?"Skip intro":"Next episode   S"+plan[4]+" E"+plan[5];
         if(card==2&&plan[3]==1&&plan[6]==1&&!dismissed){
-            if(!session.Paused&&idle)countdown+=Math.Min(150,now-lastCardTick);
+            countdown=EpisodeElapsed(countdown,now-lastCardTick,idle&&window.IsVisible&&!fading,session.Paused);
             if(countdown>=15000){Advance("now");return;}
             caption+="   ·   "+(15-countdown/1000)+"s";
         }else countdown=0;
@@ -341,6 +345,11 @@ internal sealed class Player : IDisposable {
     }
     void Hide() {
         fading=false;
+        if(card!=0){
+            card=0;
+            countdown=0;
+            view.ShowEpisode(null,false);
+        }
         if(window!=null && window.IsVisible){window.Hide();view.Reset();}
     }
     void Deactivate() {

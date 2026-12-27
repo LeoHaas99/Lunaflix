@@ -8,8 +8,15 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chapterMarks,combineMarks,fingerprint,repeated,visualMarks,markerService} from '../app/episode-markers.mjs';
 import {playbackTracks} from '../app/player.mjs';
-import {nextEpisode,nextAvailable,missingEpisodes,continueFor} from '../app/public/continue.js';
+import {nextEpisode,nextAvailable,missingEpisodes,continueFor,remainingCountdown} from '../app/public/continue.js';
 import {numberRange} from '../app/library.mjs';
+
+test('the fallback countdown only advances while the prompt is visible',()=>{
+ assert.equal(remainingCountdown(15000,20000,false),15000);
+ assert.equal(remainingCountdown(15000,20000,true),14500);
+ assert.equal(remainingCountdown(15000,250,true),14750);
+ assert.equal(remainingCountdown(100,250,true),0);
+});
 
 const episode=n=>({id:String(n),episode:n,season:1,kind:'series',groupId:'g'});
 
