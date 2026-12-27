@@ -17,6 +17,7 @@ internal sealed class DualSunshine {
     static readonly string work=Path.Combine(root,"Lunaflix","Dual TV");
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     Process normal,session;
+    EventWaitHandle dual;
     string arguments;
     bool stopped;
     internal bool Running {get{return session!=null&&!session.HasExited;}}
@@ -104,6 +105,9 @@ internal sealed class DualSunshine {
         string common=arguments+" "+String.Join(" ",options.Select(o=>"\""+o+"\""));
         if(canceled())throw new OperationCanceledException();
         Idle();
+        // A delayed normal-mode LG launch can miss the one-shot cancel.
+        // Only the dual host may handle disconnects while it owns Sunshine.
+        dual=new EventWaitHandle(false,EventResetMode.ManualReset,PlayerSignals.DualTV);
         BlackScreenInput.Signal(@"Local\Lunaflix.Moonlight.Cancel");
         normal.Kill();stopped=true;
         if(!normal.WaitForExit(6000))throw new Exception("The existing host is busy.");
@@ -139,6 +143,7 @@ internal sealed class DualSunshine {
         session.Dispose();session=null;
     }
     internal void Restore(bool ending){
+        if(dual!=null){dual.Dispose();dual=null;}
         if(!ending&&stopped&&Process.GetProcessesByName("sunshine").Length==0){
             // Let the shell own the normal host. It must not inherit Node's
             // control pipes or be tied to the temporary process lifetime.

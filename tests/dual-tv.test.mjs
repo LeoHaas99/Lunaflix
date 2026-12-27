@@ -25,7 +25,7 @@ test('Windows guards both displays through monitor changes and reserves the Moon
  execFileSync(exe,[],options);
 });
 
-test('Moonlight highlights and activates a profile while the PC keeps Windows focus',
+test('Moonlight keeps PC focus local and restores a hidden, blank library on Continue Streaming',
  {skip:process.platform!=='win32'},t=>{
  const dual=join(process.env.LOCALAPPDATA,'Programs','Lunaflix','dual');
  const dlls=['Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll'];
@@ -35,20 +35,24 @@ test('Moonlight highlights and activates a profile while the PC keeps Windows fo
  const cwd=fileURLToPath(new URL('..',import.meta.url));
  for(const dll of dlls)copyFileSync(join(dual,dll),at(dll));
  cpSync(join(cwd,'app','public'),at('public'),{recursive:true});
- // Use the actual remote bridge, navigation and styles against an offline two-profile fixture.
+ // Use the real remote bridge, navigation and styles. After profile selection
+ // a reload goes straight to a two-title Home screen.
  const page=at('public/index.html');
  writeFileSync(page,readFileSync(page,'utf8').replace('<script src="/app.js" type="module"></script>',`<script type="module">
   import {connectTV} from './tv.js';
   import {connectDualTV} from './dual-tv.js';
-  connectDualTV();connectTV(()=>{});
+  connectDualTV();
+  const home=!!sessionStorage.viewer;
   for(const id of ['first','second']){
    const el=document.createElement('button');
-   el.id=id;el.dataset.viewer=id;el.className='viewer-tile';
+   el.id=id;el.className=home?'card':'viewer-tile';
+   if(!home)el.dataset.viewer=id;
    el.innerHTML='<span class="avatar-tile"></span>';
-   el.onclick=()=>window.chosen=id;
-   document.querySelector('#viewerList').append(el);
+   el.onclick=()=>{window.chosen=id;if(!home)sessionStorage.viewer=id;};
+   document.querySelector(home?'#grid':'#viewerList').append(el);
   }
-  document.querySelector('#profilesDialog').showModal();
+  connectTV(()=>{});
+  if(!home)document.querySelector('#profilesDialog').showModal();
  </script>`));
  const options={cwd,windowsHide:true,timeout:30000};
  const csc=join(process.env.WINDIR,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
@@ -413,4 +417,26 @@ test('A failed start, stale progress and a disconnect cannot close another movie
  assert.equal(tv.status().state,'off');
  assert.match(tv.status().error,/unexpectedly/);
  assert.deepEqual(closed.map(s=>s[0]),['local']);
+});
+test('Continue Streaming can resume the saved remote movie while the LG keeps playing',async()=>{
+ const {tv,start,sent,event,connection,closed,records}=setup();
+ await start();connection(true);
+ const remote={launcher:'moonlight',roomKey:sent[0].key};
+ const here=tv.play(viewer('1'),movie,local);
+ const there=tv.play(viewer('2'),other,remote);
+ event(1,'progress');event(2,'progress');await Promise.all([here,there]);
+ connection(false);
+ event(2,'closed',{position:179});
+ assert.deepEqual(records.at(-1),['2','b',179,4200,false,true]);
+ assert.throws(()=>tv.play(viewer('2'),other,remote),/Reconnect/);
+ connection(true);
+ const resumed=tv.play(viewer('2',179),other,remote);
+ assert.equal(sent[3].start,179);
+ event(3,'progress',{position:180});await resumed;
+ event(2,'closed'); // A late close from before the disconnect.
+ event(1,'progress',{position:510});
+ assert.equal(tv.status().local,true);assert.equal(tv.status().remote,true);
+ assert.deepEqual(closed.map(s=>s[0]),['remote']);
+ assert.deepEqual(records.at(-1),['1','a',510,4200,false,false]);
+ event(3,'closed');event(1,'closed');
 });

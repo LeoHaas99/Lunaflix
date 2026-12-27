@@ -6,22 +6,23 @@ using System.Threading;
 // The PC's AIR-300 can close the local player. A streamed instance has
 // its own Back signal, even while Windows is activating a new window.
 internal static class PlayerSignals {
+    internal const string DualTV=@"Local\Lunaflix.DualTV";
+    internal static bool Exists(string name){
+        EventWaitHandle signal;
+        if(!EventWaitHandle.TryOpenExisting(name,out signal))return false;
+        signal.Dispose();
+        return true;
+    }
     internal static string Ready(string channel){return @"Local\"+channel+".Ready";}
     internal static string BetweenEpisodes(int overlay){return @"Local\Lunaflix.Player.Next."+overlay;}
     internal static bool HoldingCover(int overlay){
-        EventWaitHandle cover;
-        if(!EventWaitHandle.TryOpenExisting(BetweenEpisodes(overlay),out cover))return false;
-        cover.Dispose();
-        return true;
+        return Exists(BetweenEpisodes(overlay));
     }
     internal static string Close(uint pid,bool streamed){
         return (streamed?@"Local\Lunaflix.Moonlight.Close.":@"Local\Lunaflix.TV.Close.")+pid;
     }
     internal static bool Streamed(uint pid){
-        EventWaitHandle stream;
-        if(!EventWaitHandle.TryOpenExisting(Close(pid,true),out stream))return false;
-        stream.Dispose();
-        return true;
+        return Exists(Close(pid,true));
     }
 }
 

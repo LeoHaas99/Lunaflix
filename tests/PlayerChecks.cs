@@ -27,7 +27,7 @@ internal static class PlayerChecks {
     }
     static void CheckDisconnect(){
         int elapsed=0;
-        Check(!MoonlightWatch.Disconnected(()=>false,ms=>(elapsed+=ms)>30000) && elapsed==30000,
+        Check(!MoonlightWatch.Disconnected(()=>false,ms=>(elapsed+=ms)>30000,()=>false) && elapsed==30000,
               "a failed LG connection expires without closing anything");
         elapsed=0;
         Func<bool?> stream=()=>{
@@ -35,9 +35,14 @@ internal static class PlayerChecks {
             if(elapsed==6000)return null; // UDP table changed while reading
             return false;
         };
-        Check(MoonlightWatch.Disconnected(stream,ms=>(elapsed+=ms)>9500) && elapsed==9500,
+        Check(MoonlightWatch.Disconnected(stream,ms=>(elapsed+=ms)>9500,()=>false) && elapsed==9500,
               "require three seconds offline after the first reliable negative sample at 6500 ms");
-        Check(!MoonlightWatch.Disconnected(()=>true,ms=>true),"superseded LG session");
+        Check(!MoonlightWatch.Disconnected(()=>true,ms=>true,()=>false),"superseded LG session");
+        elapsed=0;
+        Check(!MoonlightWatch.Disconnected(stream,ms=>(elapsed+=ms)>9500,()=>true)&&elapsed==0,
+              "a late LG watcher cannot adopt a Dual TV stream");
+        Check(!MoonlightWatch.Disconnected(stream,ms=>(elapsed+=ms)>9500,()=>elapsed>=9000)&&elapsed==9500,
+              "switching to Dual TV cancels pending window cleanup");
     }
     // A hidden window in a separate process lets us check normal exit and
     // ordering without targeting any real app windows on the test desktop.

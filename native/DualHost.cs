@@ -34,8 +34,8 @@ internal sealed class DualHost : Form {
     readonly Stopwatch elapsed=Stopwatch.StartNew();
     DualPlayer here,there,yieldFrom;
     int holdingOverlay;
-    long checkAt,missing;
-    bool connected,ready,closing,starting,restored,localOnly;
+    long checkAt,missing=-1;
+    bool connected,reloadOnConnect,ready,closing,starting,restored,localOnly;
     Task opening;
     volatile bool canceled;
 
@@ -64,7 +64,7 @@ internal sealed class DualHost : Form {
     protected override CreateParams CreateParams{
         get{var p=base.CreateParams;p.ExStyle|=0x08000080;return p;}
     }
-    DualHost(){
+    internal DualHost(){
         Text="Lunaflix · Moonlight";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;BackColor=Color.Black;AutoScaleMode=AutoScaleMode.None;
         Controls.Add(web);
@@ -104,6 +104,7 @@ internal sealed class DualHost : Form {
     internal static void PlaceLibrary(Form library,Rectangle r){
         // Windows can move the library when a third monitor wakes. Only
         // reposition our own window, keeping focus and the movie's z-order.
+        if(library.WindowState==FormWindowState.Minimized)ShowWindow(library.Handle,4);
         if(library.Bounds!=r&&(!SetWindowPos(library.Handle,IntPtr.Zero,r.X,r.Y,r.Width,r.Height,0x14)||library.Bounds!=r))
             throw new InvalidOperationException("Could not return the Moonlight library to its display.");
     }
@@ -131,14 +132,17 @@ internal sealed class DualHost : Form {
             if(result==DualDisplayWatch.Result.Retry)return;
             if(result==DualDisplayWatch.Result.Stop)throw;
 
-            // The LG is still on its original output. Shut down the stream now,
-            // but keep polling the existing local movie and saving its position.
-            localOnly=true;
-            sunshine.Stop();
-            connected=false;Send(new {@event="connection",connected});
-            Failed(error);
-            Finish(true,false,null);
+            StopRemote(error);
         }
+    }
+    // The LG is still on its verified output. A failed remote display or
+    // browser must leave the local movie running and saving its position.
+    void StopRemote(Exception error){
+        localOnly=true;
+        sunshine.Stop();
+        connected=false;Send(new {@event="connection",connected});
+        Failed(error);
+        Finish(true,false,null);
     }
     internal static async Task ConfigureLibrary(CoreWebView2 core){
         core.Settings.AreDevToolsEnabled=false;
@@ -227,7 +231,7 @@ internal sealed class DualHost : Form {
             player.Dispose();
             if(remote&&!closing&&!localOnly){
                 holdingOverlay=player.HoldingOverlay;
-                if(holdingOverlay==0)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+                if(holdingOverlay==0)ShowLibrary();
             }
         }
     }
@@ -262,6 +266,39 @@ internal sealed class DualHost : Form {
             }
         }catch(Exception error){Finish(remote,false,error.Message);}
     }
+    void ShowLibrary(){
+        // HWND_TOPMOST, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE.
+        SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+    }
+    internal void UpdateConnection(long now,bool? live){
+        if(live!=false)missing=-1;
+        if(live==true&&!connected){
+            // Continue Streaming reuses Sunshine's session without launching
+            // the app again. Repaint the verified display and rebuild the page
+            // (including its remote controls) with the same room key and viewer.
+            ShowLibrary();
+            if(reloadOnConnect){
+                reloadOnConnect=false;
+                try{web.CoreWebView2.Reload();}
+                catch(Exception){
+                    StopRemote(new Exception("Could not reopen the Moonlight library. Restart Dual TV."));
+                    return;
+                }
+            }
+            connected=true;
+            Send(new {@event="connection",connected});
+            return;
+        }
+        if(live!=false||!connected)return;
+        if(missing<0)missing=now;
+        if(now-missing<3000)return;
+        connected=false;reloadOnConnect=true;
+        Send(new {@event="connection",connected});
+        Finish(true,false,null);
+        // The old episode may already have closed MPC-BE and left its
+        // separate black window waiting for a page that is going away.
+        if(holdingOverlay!=0)BlackScreenInput.Signal(PlayerSignals.BetweenEpisodes(holdingOverlay));
+    }
     void Poll(){
         if(windows.Pending||windows.Ending||closing)return;
         try{
@@ -276,21 +313,13 @@ internal sealed class DualHost : Form {
                     Finish(true,false,"MPC-BE tried to use the local LG. Check Steam Streaming Speakers.");
                 bool? live=localOnly?false:SunshineStream.Connected();
                 CheckDisplays(now,live);
-                if(localOnly)live=false;
-                if(live!=false)missing=0;
-                if(live==true&&!connected){connected=true;Send(new {@event="connection",connected});}
-                if(live==false&&connected){
-                    if(missing==0)missing=now;
-                    if(now-missing>=3000){
-                        connected=false;Send(new {@event="connection",connected});Finish(true,false,null);
-                    }
-                }
+                if(!localOnly)UpdateConnection(now,live);
             }
             UpdatePlayer(false);UpdatePlayer(true);
             // Leave the remote library below the outgoing black screen.
             if(holdingOverlay!=0&&(there!=null||!PlayerSignals.HoldingCover(holdingOverlay))){
                 holdingOverlay=0;
-                if(there==null&&!closing&&!localOnly)SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
+                if(there==null&&!closing&&!localOnly)ShowLibrary();
             }
             if(localOnly&&here==null)Close();
         }catch(Exception error){Failed(error);Close();}

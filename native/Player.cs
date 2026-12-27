@@ -501,7 +501,7 @@ internal sealed class Player : IDisposable {
     void Tick(object sender,EventArgs args) {
         long now=clock.ElapsedMilliseconds;
         if(holdUntil>0){
-            if(!pipeClosed&&now<holdUntil)return;
+            if(!pipeClosed&&now<holdUntil&&(episodeCover==null||!episodeCover.WaitOne(0)))return;
             Uncover();
         }
         if(session.Loaded){

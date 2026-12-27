@@ -510,6 +510,8 @@ export function connectTV(redraw){
    else if(key==='Enter'){const el=document.activeElement;if(el.matches('select'))nativeSelect=el;else if(el.matches('input,textarea')&&el.type!=='checkbox'){editor=el;el.focus();}else if(el===document.body){focus(mainFirst());}else el.click();}
    else {const dlg=topDialog();if(dlg){if(dlg.dispatchEvent(new Event('cancel',{cancelable:true})))dlg.close();}else back();}
  }
+ // A resumed Moonlight page can already have a viewer and no profile dialog.
+ if(tv()&&document.activeElement===document.body){root.dataset.remote='on';focus(mainFirst())||focus(activeNav());}
  if(url.searchParams.get('launcher')==='moonlight'){
   window.addEventListener('lunaflix-direction',e=>{
    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Home'].includes(e.detail))navigate(e.detail);
@@ -531,5 +533,4 @@ export function connectTV(redraw){
  function resumePad(){if(!frame)frame=requestAnimationFrame(pad);}
  for(const ev of ['gamepadconnected','focus','lunaflix-display'])window.addEventListener(ev,resumePad);
  document.addEventListener('visibilitychange',resumePad);resumePad();
- if(tv()&&document.activeElement===document.body){root.dataset.remote='on';focus(mainFirst())||focus(activeNav());}
 }

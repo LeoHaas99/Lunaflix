@@ -57,7 +57,7 @@ export function connectDualTV(post,toast){
    data.error||(state==='off'?'Off · One TV at a time with MPC-BE. Disconnect Moonlight and close MPC-BE before starting.':
    state==='starting'?'Waiting for the LG, audio and Sunshine. Approve the Windows display prompt when it appears. Wait for On before opening Moonlight.':
    state==='stopping'?'Restoring your usual Sunshine session…':
-   'On · '+session+(data.connected?'':'. Open Lunaflix TV in Moonlight')+
+   'On · '+session+(data.connected?'':'. Open Lunaflix TV in Moonlight or choose Continue Streaming to return to the library')+
    '. Leave on to resume at Windows sign-in. To keep it off, close both movies, disconnect Moonlight and choose End Dual TV. Use different profiles for separate watch histories. Move the mouse or press Down here. Use Down on the LG remote in Moonlight. The gear opens audio and subtitles. Back returns to the library.');
   if(status.textContent!==message)status.textContent=message;
  }
