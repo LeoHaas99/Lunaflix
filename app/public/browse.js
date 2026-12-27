@@ -37,19 +37,24 @@ export function connectBrowse(redraw,post,resetPosition){
   else showOrder();
   redraw();
  };
- const kinds=document.querySelectorAll('#continueKind button'),order=$('#continueSort');
- let continueKind='all';
- function selectKind(value){
-  continueKind=value;
-  for(const button of kinds)button.setAttribute('aria-pressed',String(button.value===value));
+ function kindSwitch(selector){
+  const buttons=document.querySelectorAll(selector);
+  let current='all';
+  function select(value){
+   current=value;
+   for(const button of buttons)button.setAttribute('aria-pressed',String(button.value===value));
+  }
+  for(const button of buttons)button.onclick=()=>{
+   if(button.value===current)return;
+   select(button.value);redraw();
+  };
+  return {select,get value(){return current;}};
  }
- for(const button of kinds)button.onclick=()=>{
-  if(button.value===continueKind)return;
-  selectKind(button.value);redraw();
- };
+ const continueKind=kindSwitch('#continueKind button'),order=$('#continueSort');
+ const collectionSource=kindSwitch('#collectionTabs button');
  fields.continueSort.innerHTML=order.innerHTML;
  order.onchange=()=>redraw();
- function applyContinue(){selectKind(saved.continueWatching.kind);order.value=saved.continueWatching.sort;}
+ function applyContinue(){continueKind.select(saved.continueWatching.kind);order.value=saved.continueWatching.sort;}
  const missing=$('#missingDirectorMovies'),scope=$('#directorDiscoveryScope'),released=$('#hideUnreleasedDirectorMovies');
  const cm=$('#missingCollectionMovies'),cs=$('#collectionDiscoveryScope'),cr=$('#hideUnreleasedCollectionMovies');
  const split=$('#splitCollectionSeasons');
@@ -203,7 +208,7 @@ export function connectBrowse(redraw,post,resetPosition){
     featureImage($('#featurePoster'),null);
     featureImage($('#previewImage'),null);
    }
-   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();applyContinue();applyCollectionOrder();
+   loadedProfile=profileId;saved=readBrowseDefaults(defaults);applyDefaults();applyContinue();applyCollectionOrder();collectionSource.select('all');
    draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';
   },
   enter(key,overview=false){
@@ -213,14 +218,15 @@ export function connectBrowse(redraw,post,resetPosition){
    active=key;
    if(active)applyView();else applyContinue();
    if(key==='directors')applyDiscovery();
-   if(key==='collections'){applyCollectionDiscovery();applyCollectionOrder();}
+   if(key==='collections'){applyCollectionDiscovery();applyCollectionOrder();collectionSource.select('all');}
   },
   sortTitles(list,artwork){return sortCatalogue(list,artwork,titleOrder.value,titleOrder.ranks);},
   sortDirectors(entries,counts){return sortDirectors(entries,counts,directorOrder.value,directorOrder.ranks);},
   sortCollections(entries){return sortCollections(entries,collectionOrder.value,collectionOrder.ranks);},
   restoreFilters({status,order}){setStatus(status);titleOrder.value=order;showOrder();},
   open(){if(saving)return;draft=structuredClone(saved);showEditor(active==='favorites'?'titles':active||'home');message.textContent='';},
-  get continueKind(){return continueKind;},
+  get continueKind(){return continueKind.value;},
+  get collectionSource(){return collectionSource.value;},
   get defaultSort(){return directory?saved.directorSort:active==='favorites'?'title':saved.views[active||'titles'].sort;},
   get defaultSplitSeasons(){return !!saved.splitCollectionSeasons;},
   get defaultShowSingles(){return !!saved.showSingleMovieDirectors;},

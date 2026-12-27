@@ -116,7 +116,7 @@ function mainFirst(){
  return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||(visible(tab)&&tab)||$('#search');
 }
 function viewControl(){
- for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#newCollection'),$('#favoriteKind'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
+ for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#collectionTabs [aria-pressed=true]'),$('#newCollection'),$('#favoriteKind'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
  return null;
 }
 const tileSelector='.card,.folder-card';

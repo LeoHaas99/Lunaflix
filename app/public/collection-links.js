@@ -1,5 +1,9 @@
 // Read collections saved before multiple links were supported without rewriting them.
 export const collectionLinks=record=>record?.sources??(record?.source?[record.source]:[]);
+export function collectionLinkTypes(record){
+ const links=collectionLinks(record);
+ return ['actor','studio'].filter(type=>links.some(link=>link.type===type));
+}
 export const hasCollectionTMDB=record=>!!(collectionLinks(record).length||record?.tmdbMovies?.length);
 export const sourceKey=source=>source.type+':'+source.tmdbId;
 export function linkSummary(record){

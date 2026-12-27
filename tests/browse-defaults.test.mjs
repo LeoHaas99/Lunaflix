@@ -9,9 +9,10 @@ test('each browsing view has its own draft, temporary filters and reset target',
  const fields=keys.map(node);for(const [i,key] of keys.entries())fields[key]=fields[i];
  get('#browseDefaultsForm').elements=fields;
  const kinds=['all','movie','series'].map(value=>({value,setAttribute(key,state){this[key]=state;}}));
+ const sources=['all','actor','studio'].map(value=>({...kinds[0],value}));
  const statusTabs=['','watched','unwatched'].map(status=>({dataset:{status},setAttribute(key,state){this[key]=state;}}));
  const drawerTabs=statusTabs.map(button=>({...button}));
- globalThis.document={querySelector:get,querySelectorAll:s=>s==='#continueKind button'?kinds:s==='[data-status]'?[...statusTabs,...drawerTabs]:[],addEventListener(){}};
+ globalThis.document={querySelector:get,querySelectorAll:s=>s==='#continueKind button'?kinds:s==='#collectionTabs button'?sources:s==='[data-status]'?[...statusTabs,...drawerTabs]:[],addEventListener(){}};
  globalThis.ResizeObserver=class {observe(){}};
  globalThis.window=new EventTarget();
  t.after(()=>{delete globalThis.document;delete globalThis.ResizeObserver;delete globalThis.window;});
@@ -120,6 +121,18 @@ test('each browsing view has its own draft, temporary filters and reset target',
  control.enter('directors',true);assert.equal(get('#sort').value,'mostMovies');
  control.enter('directors');assert.equal(get('#sort').value,'random');
  control.enter('collections');control.open();
+ const selectedSource=()=>{
+  assert.deepEqual(sources.filter(b=>b['aria-pressed']==='true').map(b=>b.value),[control.collectionSource]);
+  return control.collectionSource;
+ };
+ assert.equal(selectedSource(),'all');
+ statusTabs[2].onclick();
+ sources[1].onclick();control.enter('collections');control.load('different profile',initial);
+ assert.equal(selectedSource(),'actor');
+ assert.equal(get('#status').value,'unwatched');
+ assert.equal(control.continueKind,'all');
+ sources[2].onclick();statusTabs[1].onclick();
+ assert.equal(selectedSource(),'studio');
  const collections=get('#collectionSort');
  assert.equal(collections.value,'name');
  assert.equal(get('#collectionOrderField').hidden,false);
@@ -145,7 +158,9 @@ test('each browsing view has its own draft, temporary filters and reset target',
  assert.equal(collections.value,'random');
  control.enter('directors',true);assert.equal(get('#sort').value,'mostMovies');
  control.enter('collections');assert.equal(collections.value,'mostTitles');
+ assert.equal(selectedSource(),'all');sources[2].onclick();
  control.load('another viewer',readBrowseDefaults());assert.equal(collections.value,'name');
+ assert.equal(selectedSource(),'all');
 });
 
 for(const [titles,directors] of [['shortest','longest'],['lastAdded','firstAdded']])

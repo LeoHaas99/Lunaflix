@@ -2,6 +2,7 @@ import {glyph} from './avatar-presets.js';
 import {continueFor} from './continue.js';
 import {movieRuntime} from './phone-movies.js';
 import {filmSearchURL} from './director-filmography.js';
+import {directorNameParts,directorNameOrder} from './director-names.js';
 import {connectCategories,categoryTitles,addMovieLogo,connectCardLogos} from './home-categories.js';
 import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,titleSorts,shelfSorts,resumeSorts} from './phone-library.js';
 
@@ -115,7 +116,12 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
   const card=el('button','shelf '+shelf.type),art=el('span','montage');
   const scenes=[...new Set(shelf.titles.map(g=>g.backdrop||g.poster).filter(Boolean))].slice(0,3);
   for(const src of scenes)art.append(image(src));
-  card.append(art,el('strong','',shelf.name),el('small','',count(shelf.count,shelf.type==='director'?'movie':'title')));
+  const title=el('strong','',shelf.name);
+  if(shelf.type==='director'){
+   const {prefix,family,suffix}=directorNameParts(shelf.name);
+   title.replaceChildren(prefix&&prefix+' ',el('b','',family),suffix&&' '+suffix);
+  }
+  card.append(art,title,el('small','',count(shelf.count,shelf.type==='director'?'movie':'title')));
   if(savedEntry(shelf,history))card.append(chip('heart'));
   card.onclick=()=>go('shelf',shelf);
   return card;
@@ -266,8 +272,10 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
   updateCategories(view==='recent',library);
   const {titles,shelves}=results();
   if(shelf)favorite($('save-shelf'),shelf);
-  for(const button of $('watch').children)button.setAttribute('aria-pressed',String(button.value===filters.status));
-  const active=Object.keys(filters).filter(key=>!['status','sort'].includes(key)&&filters[key]).length;
+  const collections=view==='collection',tabKey=collections?'source':'status';
+  $('watch').hidden=collections;$('collection-tabs').hidden=!collections;
+  for(const button of $(collections?'collection-tabs':'watch').children)button.setAttribute('aria-pressed',String(button.value===filters[tabKey]));
+  const active=Object.keys(filters).filter(key=>![tabKey,'sort'].includes(key)&&filters[key]).length;
   $('filter-count').textContent=active;
   $('filter-count').hidden=!active;
   order.value=filters.sort;
@@ -297,7 +305,8 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
   if(!keep)window.scrollTo(0,0);
  }
  function orders(view){
-  if(directory(view))return shelfSorts;
+  if(view==='director')return {...shelfSorts,name:'Family name A–Z',nameDesc:'Family name Z–A'};
+  if(view==='collection')return shelfSorts;
   if(view==='favorites')return {title:'Name A–Z',nameDesc:'Name Z–A',random:'Random'};
   if(view==='continue')return resumeSorts;
   if(view==='series')return {title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:'Random'};
@@ -363,6 +372,7 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
  order.onchange=()=>{screen.filters.sort=order.value;draw();};
  $('reshuffle').onclick=()=>{screen.ranks.clear();draw();};
  for(const button of $('watch').children)button.onclick=()=>{screen.filters.status=button.value;draw();};
+ for(const button of $('collection-tabs').children)button.onclick=()=>{screen.filters.source=button.value;draw();};
  $('reset').onclick=()=>{
   screen.filters=initialFilters(screen.view);
   screen.query=search.value='';
@@ -373,7 +383,7 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
   const {view,shelf}=screen;
   const fixed=['movie','series','recent','director'].includes(view)||shelf?.type==='director';
   const tv=view==='series'||!fixed&&fields.kind.value==='series';
-  const show={kind:!fixed,singles:view==='director',starred:view!=='favorites',
+  const show={kind:!fixed,singles:view==='director',source:view==='collection',starred:view!=='favorites',
    director:!tv&&!directory(view)&&shelf?.type!=='director',collection:!directory(view)&&shelf?.type!=='collection',
    length:!tv};
   const draft=initialFilters(view);
@@ -422,7 +432,12 @@ export function phoneBrowse({openGroup,change,loadCategories,loadLogos}){
    history=latest;featured=null;screens.clear();
    $('rails').replaceChildren();
    for(const kind of ['director','collection']){
-    fields[kind].replaceChildren(new Option('All '+names[kind].toLowerCase(),''),...library.shelves.filter(s=>s.type===kind).map(s=>new Option(s.name,s.id)));
+    const options=library.shelves.filter(s=>s.type===kind);
+    if(kind==='director'){
+     const compare=directorNameOrder();
+     options.sort((a,b)=>compare(a.name,b.name));
+    }
+    fields[kind].replaceChildren(new Option('All '+names[kind].toLowerCase(),''),...options.map(s=>new Option(s.name,s.id)));
    }
    const years=[...new Set(library.groups.map(g=>g.year).filter(Boolean))].sort().reverse();
    fields.year.replaceChildren(new Option('Any year',''),...years.map(year=>new Option(year,year)));

@@ -1,6 +1,7 @@
 import {searchKey} from './search.js';
-import {collectionLinks,sourceKey,linkSummary} from './collection-links.js';
+import {collectionLinks,collectionLinkTypes,sourceKey,linkSummary} from './collection-links.js';
 import {connectMoviePicks} from './collection-picks.js';
+import {directorNameParts} from './director-names.js';
 const $=s=>document.querySelector(s);
 
 // Give every member a random place for this visit. Polls, focus changes and typing in search
@@ -36,8 +37,8 @@ export function cardPictures(titles,artwork,collection,key,visit=sampler,cinema=
 }
 
 function directorName(name,esc){
- const split=name.lastIndexOf(' ');
- return split>0?`<span class="name-prefix">${esc(name.slice(0,split))}</span> ${esc(name.slice(split+1))}`:esc(name);
+ const {prefix,family,suffix}=directorNameParts(name);
+ return [prefix&&`<span class="name-prefix">${esc(prefix)}</span>`,esc(family),suffix&&`<span class="name-suffix">${esc(suffix)}</span>`].filter(Boolean).join(' ');
 }
 
 function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=false,saved}){
@@ -49,18 +50,18 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=f
  const art=`<span class="shelf-art" data-art="${treatment}" data-count="${pictures.length}" style="--shelf-hue:${tones[seed%tones.length]}" aria-hidden="true">
    <span class="shelf-frames">${images}</span><span class="shelf-empty"><svg class="icon"><use href="/icons.svg#${collection?'library':'director'}"></use></svg></span>
   </span>`;
+ const kind=saved?.type||(collection?'collection':'director');
+ const label=kind==='director'?directorName(name,esc):esc(name);
  if(cinema){
-  const kind=saved?.type||(collection?'collection':'director');
   const key=saved?'data-saved':collection?'data-collection-id':'data-folder';
-  const label=kind==='director'?directorName(name,esc):esc(name);
   return `<button type="button" class="folder-card scene-card${collection?' collection-card':''}" data-kind="${kind}" ${key}="${esc(id)}" ${saved?.unavailable?'aria-disabled="true"':''} aria-label="${esc(name)}, ${esc(summary)}">
     ${art}
     <span class="scene-caption"><strong>${label}</strong><span class="scene-count">${esc(summary)}</span></span>
   </button>`;
  }
- const type=collection?'collection':'director',key=collection?'data-collection-id':'data-folder';
- return `<button type="button" class="folder-card${collection?' collection-card':''}" ${key}="${esc(id)}" aria-label="Open ${type?type+' ':''}${esc(name)}, ${esc(summary)}">
-  ${art}<h3 class="shelf-name" title="${esc(name)}">${esc(name)}</h3><p class="shelf-count">${esc(summary)}</p>
+ const key=collection?'data-collection-id':'data-folder';
+ return `<button type="button" class="folder-card${collection?' collection-card':''}" ${key}="${esc(id)}" aria-label="Open ${kind} ${esc(name)}, ${esc(summary)}">
+  ${art}<h3 class="shelf-name" title="${esc(name)}">${label}</h3><p class="shelf-count">${esc(summary)}</p>
  </button>`;
 }
 
@@ -103,9 +104,10 @@ function collectionSummary(titles){
  return [movies&&`${movies} movie${movies===1?'':'s'}`,shows&&`${shows} TV show${shows===1?'':'s'}`].filter(Boolean).join(' · ')||'Empty collection';
 }
 
-export function paintCollections({collections,groups,artwork,query,order,esc,cinema=false}){
+export function paintCollections({collections,source='all',groups,artwork,query,order,esc,cinema=false}){
  const byId=new Map(groups.map(g=>[g.id,g])), q=searchKey(query.trim());
- const matches=collections.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
+ const selected=source==='all'?collections:collections.filter(c=>collectionLinkTypes(c).includes(source));
+ const matches=selected.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
   .filter(({c,titles})=>!q||searchKey(c.name).includes(q)||titles.some(g=>searchKey(g.title).includes(q))||c.tmdbMovies?.some(f=>searchKey(f.title).includes(q)));
  const entries=order(matches);
  $('#grid').innerHTML=entries.map(({c,titles})=>{
@@ -115,7 +117,9 @@ export function paintCollections({collections,groups,artwork,query,order,esc,cin
   return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews,artwork,esc,cinema});
  }).join('');
  $('#empty').hidden=!!entries.length;
- $('#empty').textContent=collections.length?'No collections match this search. Try a collection name or a title.':'Create your first collection to keep movies and TV shows together.';
+ $('#empty').textContent=!collections.length?'Create your first collection to keep movies and TV shows together.':
+  !selected.length?(source==='actor'?'No collections are linked to an actor yet.':'No collections are linked to a studio yet.'):
+  'No collections match this search. Try a collection name or a title.';
  return entries.length;
 }
 

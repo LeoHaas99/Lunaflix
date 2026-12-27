@@ -664,6 +664,7 @@ html[data-look=cinema] {
     font-size:var(--ui);color:var(--text);
   }
   #continueKind {--middle:5.4em;--last:6.3em}
+  #collectionTabs {--middle:4.5em;--last:4.9em}
   .watch-switch button {
     height:2.35em;display:grid;place-items:center;padding:0;border:0;border-radius:0;
     background:none;white-space:nowrap;line-height:1.25;font-size:inherit;
@@ -694,7 +695,7 @@ html[data-look=cinema] {
   #catalogueToolbar #favoriteShelf {padding:0;width:2.35em;flex:none}
   #catalogueToolbar #favoriteShelf[aria-pressed=true] {color:var(--focus-color)}
   #catalogueToolbar #newCollection {background:var(--text);color:var(--bg)}
-  #catalogueToolbar #collectionActions:has(#newCollection:not([hidden])) {margin-left:auto}
+  #catalogueToolbar #collectionActions:has(#newCollection:not([hidden])) {margin-left:auto;max-width:100%}
   .select-control {padding:0;position:relative}
   .select-control select {
     appearance:none;field-sizing:content;max-width:16em;width:auto;color:inherit;background:transparent;
@@ -800,9 +801,10 @@ html[data-look=cinema] {
     font:850 max(18px,8.3cqw)/1.3 "Segoe UI Variable Display","Segoe UI",sans-serif;
     text-transform:uppercase;letter-spacing:-.04em;text-wrap:balance;
   }
-  .scene-card .name-prefix {
+  .scene-card :is(.name-prefix,.name-suffix) {
     display:block;font-size:.49em;font-weight:650;letter-spacing:.15em;line-height:1.23;
   }
+  .scene-card .name-prefix ~ .name-suffix {display:inline;letter-spacing:.04em}
   /* The original button keeps its place while its live artwork is in the top layer. */
   #grid .catalogue-tile:has(> .expanded-preview) {width:100%;aspect-ratio:16/9}
   #grid .expanded-preview {

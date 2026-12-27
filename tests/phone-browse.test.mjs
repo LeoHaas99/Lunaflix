@@ -34,6 +34,21 @@ const history={
 const query=(view,patch={},query='',shelf,ranks)=>filterLibrary(library,history,{view,shelf,query,filters:{...initialFilters(view),...patch}},ranks);
 const ids=titles=>titles.map(g=>g.id);
 
+test('phone collection tabs support mixed and legacy links without exposing source records',()=>{
+ const actor={type:'actor',name:'Private actor',tmdbId:12},studio={type:'studio',name:'Private studio',tmdbId:34};
+ const data=phoneBrowse(files,art,credits,{},[
+  {...collections[0],sources:[actor,studio,actor]},collections[1],
+  {id:'old',name:'Legacy',members:[],source:actor}
+ ]);
+ assert.doesNotMatch(JSON.stringify(data),/Private|tmdbId|sources/);
+ const catalogue=phoneLibrary(files,data);
+ const shelves=(source,status='')=>ids(filterLibrary(catalogue,history,{view:'collection',filters:{...initialFilters('collection'),source,status}}).shelves);
+ assert.deepEqual(shelves(''),['pair','old','solo']);
+ assert.deepEqual(shelves('actor'),['pair','old']);
+ assert.deepEqual(shelves('studio'),['pair']);
+ assert.deepEqual(shelves('actor','watched'),['pair']);
+});
+
 test('phone shelves share desktop identities, group editions and expose only owned members',()=>{
  assert.equal(library.groups.length,4);
  assert.deepEqual(library.byId.get('show').files.map(f=>f.season),[1,2]);
@@ -125,7 +140,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.equal((await post('/api/history',{action:'watched',id:'film',watched:true})).status,401);
  assert.equal((await fetch(base+season)).status,401);
  assert.equal((await fetch(base+'/api/home/categories')).status,401);
- for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','theme.js','profile-transition.js','home-categories.js','director-filmography.js']){
+ for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','director-names.js','theme.js','profile-transition.js','home-categories.js','director-filmography.js']){
   assert.match((await fetch(base+'/'+asset)).headers.get('content-type'),/javascript/);
  }
  const login=await post('/api/login',{password});

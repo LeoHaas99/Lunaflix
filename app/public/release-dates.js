@@ -1,3 +1,5 @@
+import {directorNameOrder} from './director-names.js';
+
 // TMDB dates are calendar dates. Keep them in UTC, including when formatting for display.
 export function validReleaseDate(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith('0000'))return null;
@@ -26,21 +28,22 @@ function shuffled(items,key,ranks=new Map()){
  }
  return items.slice().sort((a,b)=>ranks.get(key(a))-ranks.get(key(b)));
 }
-function sortShelves(entries,sort,ranks,{id,name,count}){
+function sortShelves(entries,sort,ranks,{id,compare,count}){
  if(sort==='random')return shuffled(entries,id,ranks);
  const byCount={mostMovies:-1,fewestMovies:1,mostTitles:-1,fewestTitles:1}[sort]||0;
  const byName=sort==='nameDesc'?-1:1;
  return entries.slice().sort((a,b)=>
-  byCount*(count(a)-count(b))||byName*name(a).localeCompare(name(b)));
+  byCount*(count(a)-count(b))||byName*compare(a,b));
 }
 export function sortDirectors(entries,counts,sort,ranks){
+ const compare=directorNameOrder();
  return sortShelves(entries,sort,ranks,{
-  id:([name])=>name,name:([name])=>name,count:([name])=>counts.get(name)||0
+  id:([name])=>name,compare:([a],[b])=>compare(a,b),count:([name])=>counts.get(name)||0
  });
 }
 export function sortCollections(entries,sort,ranks){
  return sortShelves(entries,sort,ranks,{
-  id:({c})=>c.id,name:({c})=>c.name,count:({titles})=>titles.length
+  id:({c})=>c.id,compare:(a,b)=>a.c.name.localeCompare(b.c.name),count:({titles})=>titles.length
  });
 }
 export function sortCatalogue(groups,artwork,sort,ranks){

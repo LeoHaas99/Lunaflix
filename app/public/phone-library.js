@@ -62,7 +62,7 @@ export function playbackTarget(group,history,conversion){
 }
 
 export function initialFilters(view){
- return {status:'',kind:'',director:'',collection:'',year:'',length:'',missing:false,starred:false,singles:false,
+ return {status:'',source:'',kind:'',director:'',collection:'',year:'',length:'',missing:false,starred:false,singles:false,
   sort:view==='continue'?'recent':view==='recent'?'lastAdded':['director','collection'].includes(view)?'name':'title'};
 }
 
@@ -84,6 +84,7 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
  }
  if(directory){
   const rows=shelves.filter(row=>row.type===view&&(!starred||savedEntry(row,history))&&
+   (view!=='collection'||!filters.source||row.linkTypes?.includes(filters.source))&&
    (view!=='director'||singles||row.count>1)&&(!term||fold(row.name).includes(term)||row.titles.some(g=>g.terms.includes(term)))&&
    (row.titles.some(matches)||!row.count&&!status&&!missing&&!kind&&!year&&!length));
   if(view==='director'){

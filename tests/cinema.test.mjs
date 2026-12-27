@@ -1,12 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,expandedSize,previewStart,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
-import {folderCard,savedCard} from '../app/public/collections.js';
+import {folderCard,savedCard,paintCollections} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
 const sequel={id:'two',title:'Another film',kind:'movie',collections:['Shared'],files:[{addedAt:200}]};
 const show={id:'tv',title:'A series',kind:'series',collections:['TV'],files:[{season:1,episode:2,episodeTitle:'Day two'}]};
 const titles=[movie,sequel,show];
+
+test('collection tabs include every matching link once and search all the titles in a mixed collection',t=>{
+ const grid={},empty={};
+ globalThis.document={querySelector:s=>s==='#grid'?grid:empty};
+ t.after(()=>{delete globalThis.document;});
+ const actor={type:'actor'},studio={type:'studio'};
+ const collections=[
+  {id:'handpicked',name:'Handpicked',members:['one']},
+  {id:'picks',name:'Picks',members:[],tmdbMovies:[{title:'A pick'}]},
+  {id:'legacy',name:'Legacy',source:actor,members:[]},
+  {id:'studio',name:'Studio',sources:[studio],members:['two']},
+  {id:'both',name:'Mixed',sources:[studio,actor,actor],members:['one','tv'],manualMembers:['one'],tmdbMovies:[{title:'Another pick'}]}
+ ];
+ const cards=(source,query='',list=collections)=>{
+  const count=paintCollections({collections:list,source,groups:titles,order:rows=>rows,query,esc:String});
+  const ids=[...grid.innerHTML.matchAll(/data-collection-id="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(count,ids.length);assert.equal(empty.hidden,count>0);
+  return ids;
+ };
+ assert.deepEqual(cards('all'),['handpicked','picks','legacy','studio','both']);
+ assert.deepEqual(cards('actor'),['legacy','both']);
+ assert.deepEqual(cards('studio'),['studio','both']);
+ assert.deepEqual(cards('actor','First film'),['both']);
+ assert.deepEqual(cards('studio','Another pick'),['both']);
+ assert.deepEqual(cards('studio','Legacy'),[]);assert.match(empty.textContent,/search/);
+ assert.deepEqual(cards('actor','',collections.slice(0,2)),[]);assert.match(empty.textContent,/actor/);
+});
+
+test('director cards keep the credit in order and emphasize the family name on both shelves and favorites',()=>{
+ const name='Bong Joon Ho',entry={id:'person:1',name,type:'director'};
+ for(const card of [folderCard(name,titles,{},String,3,true),savedCard({entry,titles},{},String)]){
+  assert.match(card,/<strong>Bong <span class="name-suffix">Joon Ho<\/span><\/strong>/);
+  assert.match(card,/aria-label="Bong Joon Ho, /);
+ }
+ assert.match(folderCard('Guillermo del Toro',titles,{},String,3,true),/Guillermo<\/span> del Toro<\/strong>/);
+});
 
 test('format badges describe the specific edition to be played',()=>{
  const file={edition:'Extended · 4K · HDR10+ · TrueHD Atmos'};

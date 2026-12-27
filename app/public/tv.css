@@ -384,6 +384,7 @@ main[data-section=collections] .grid.folder-grid{--tile-min:max(246px,calc(var(-
 #grid .folder-card:focus-visible,html[data-remote=on] #grid .folder-card:focus{outline:3px solid var(--accent);outline-offset:-3px}
 .folder-card:focus-visible::after,html[data-remote=on] .folder-card:focus::after{content:"";position:absolute;inset:0;z-index:3;border:2px solid var(--accent);border-radius:inherit;pointer-events:none}
 .shelf-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font:500 max(19px,var(--card-type))/1.13 Georgia,serif;letter-spacing:-.025em;margin:.62em var(--caption-pad) .22em}
+.shelf-name :is(.name-prefix,.name-suffix){font-size:.84em}
 .shelf-count{font:500 var(--meta)/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--tile-ink) 72%,var(--panel));margin:auto var(--caption-pad) .83em}
 .shelf-art{--dye:hsl(var(--shelf-hue) 39% 54%);--paper:color-mix(in srgb,var(--panel) 46%,var(--dye));position:relative;isolation:isolate;display:block;flex:none;overflow:hidden;aspect-ratio:2.05;width:100%;background:radial-gradient(ellipse at 52% 105%,color-mix(in srgb,var(--dye) 44%,var(--panel)),transparent 74%),linear-gradient(140deg,color-mix(in srgb,var(--dye) 20%,var(--panel)),var(--panel))}
 .collection-card .shelf-art{aspect-ratio:2.22}

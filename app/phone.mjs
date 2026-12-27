@@ -20,6 +20,7 @@ import {sendOfflineSubtitles} from './phone-subtitles.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
+import {collectionLinkTypes} from './public/collection-links.js';
 import {languageCode} from './public/audio.js';
 
 const privateIP = address => isIPv4(address) &&
@@ -39,6 +40,7 @@ const assets = {
  '/director-filmography.js':['director-filmography.js','text/javascript; charset=utf-8'],
  '/phone-library.js':['phone-library.js','text/javascript; charset=utf-8'],
  '/release-dates.js':['release-dates.js','text/javascript; charset=utf-8'],
+ '/director-names.js':['director-names.js','text/javascript; charset=utf-8'],
  '/theme.js':['theme.js','text/javascript; charset=utf-8'],
  '/profile-transition.js':['profile-transition.js','text/javascript; charset=utf-8'],
  '/phone-stream.js':['phone-stream.js','text/javascript; charset=utf-8'],
@@ -152,7 +154,7 @@ async function streamVideo(req,res,file,type,part){
 }
 
 // Reuse the desktop's director matching and favorite identities without sending
-// file paths, scan records, collection sources or the PC's settings to a phone.
+// file paths, scan records, linked people and companies or PC settings to a phone.
 export function phoneBrowse(files,art,credits,links,collections){
  const groups=groupLibrary(files,links,credits);
  const counts=directorCounts(groups,art);
@@ -168,8 +170,9 @@ export function phoneBrowse(files,art,credits,links,collections){
    directors.get(name).members.push(group.id);
   }
  }
- const shelves=collections.map(({id,name,members})=>({
-  type:'collection',id,name,members:[...new Set(members.filter(member=>ids.has(member)))]
+ const shelves=collections.map(c=>({
+  type:'collection',id:c.id,name:c.name,members:[...new Set(c.members.filter(member=>ids.has(member)))],
+  linkTypes:collectionLinkTypes(c)
  }));
  return {dates,names,shelves:[...directors.values(),...shelves]};
 }

@@ -6,6 +6,25 @@ import path from 'node:path';
 import {Artwork} from '../app/tmdb.mjs';
 import {assignMovieDates,backfillMovieDates} from '../app/library.mjs';
 import {validReleaseDate,dateLabel,yearLabel,movieSeconds,sortCatalogue,sortDirectors,sortCollections} from '../app/public/release-dates.js';
+import {directorNameParts} from '../app/public/director-names.js';
+
+test('A–Z and Z–A follow the family name on the card, with full credits breaking ties',()=>{
+ const expected=['Wes Anderson','Bong Joon Ho','Guillermo del Toro','Ang Lee','Christopher Nolan','Jonathan Nolan','Park Chan-wook','Wong Kar-wai'];
+ const entries=expected.toReversed().map(name=>[name,[]]);
+ const sort=order=>sortDirectors(entries,new Map(),order).map(([name])=>name);
+ assert.deepEqual(sort('name'),expected);
+ assert.deepEqual(sort('nameDesc'),expected.toReversed());
+ assert.deepEqual(sort('mostMovies'),expected);
+ for(const [name,family] of [
+  ['Bong Joon-ho','Bong'],['Park Chan Wook','Park'],['Lee Isaac Chung','Chung'],['Lee Chang-dong','Lee'],
+  ['Hayao Miyazaki','Miyazaki'],['Miyazaki Hayao','Miyazaki'],['Cher','Cher'],['Gus Van Sant','Van Sant'],
+  ['Brian De Palma','De Palma'],['Ford Beebe Jr.','Beebe'],['Paul Thomas Anderson','Anderson']
+ ]){
+  const parts=directorNameParts(name);
+  assert.equal(parts.family,family);
+  assert.equal([parts.prefix,parts.family,parts.suffix].filter(Boolean).join(' '),name);
+ }
+});
 
 test('a shuffle survives filtering, object replacement and newly discovered titles',()=>{
  const titles=['a','b','c','d'].map(id=>({id,title:id}));

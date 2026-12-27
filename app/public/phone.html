@@ -193,6 +193,9 @@
           <div id="watch" class="tabs" role="group" aria-label="Watched status">
             <button value="">All</button><button value="unwatched">Unwatched</button><button value="watched">Watched</button><button value="progress">In progress</button>
           </div>
+          <div id="collection-tabs" class="tabs" role="group" aria-label="Filter collections by link" hidden>
+            <button value="">All</button><button value="actor">Actor</button><button value="studio">Studio</button>
+          </div>
         </div>
         <div class="heading result-line">
           <span id="count" role="status"></span>
@@ -222,6 +225,7 @@
       </div>
       <form id="filter-form">
         <label>Sort by<select name="sort"></select></label>
+        <label>Collection link<select name="source"><option value="">All</option><option value="actor">Actor</option><option value="studio">Studio</option></select></label>
         <label>Watched status<select name="status">
           <option value="">All</option><option value="unwatched">Unwatched</option>
           <option value="watched">Watched</option><option value="progress">In progress</option>
