@@ -36,6 +36,21 @@ function fixture(){
  const service=new ProfilePlayback(profiles,reader,opts);
  return {profiles,first,other,service,point,trace,store,reader,get,put,opts,offline:()=>{readable=false;},close:async()=>{running=false;await service.closed();}};
 }
+test('a player close only signals positions actually saved for the launching viewer',async()=>{
+ const x=fixture(),saved=[];
+ x.service.onSaved=files=>saved.push(files);
+ await x.service.start(x.first,items[0]);
+ await x.close();
+ assert.deepEqual(saved,[]);
+ await x.service.start(x.other,items[1]);
+ x.point('ep',308);
+ await x.service.closed();
+ assert.deepEqual(saved,[]);
+ await x.close();
+ await x.close();
+ assert.deepEqual(saved,[[{id:'ep',profileId:x.other.id}]]);
+ assert.equal(x.other.positions.ep.position,308);
+});
 test('audio and subtitle languages follow only that viewer and series across episodes and restarts',{skip:process.platform!=='win32'},async()=>{
  const x=fixture();
  x.first.states.show={watched:false};

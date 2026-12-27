@@ -140,7 +140,7 @@ export class DualTV {
   const slot=this.slots.get(room);if(!slot)return;
   clearTimeout(slot.timeout);this.slots.delete(room);
   if(!slot.started)slot.reject(Error(error||'The player closed before the video started.'));
-  else this.notify(room,slot.profile.id,error);
+  else this.notify(room,slot.profile.id,error,slot.item.id);
  }
  receive(m){
   if(m.event==='ready'&&this.state==='starting'){

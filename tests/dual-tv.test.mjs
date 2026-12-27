@@ -316,6 +316,7 @@ test('Dual TV pins Moonlight to its current session and saves simultaneous views
  send({...sent[2],event:'progress',room:'local',duration:300,position:1});
  assert.equal(records.length,3);
  event(1,'closed',{position:4200,ended:true});
+ assert.deepEqual(closed.map(([room,profile,,id])=>[room,profile,id]),[['remote','2','a'],['local','1','a']]);
  assert.deepEqual(records.slice(-2),[['2','a',77,4200,false,true],['1','a',4200,4200,true,true]]);
  tv.disable();assert.equal(sent.at(-1),null);exit();
  assert.equal(tv.status().state,'off');

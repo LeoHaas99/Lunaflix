@@ -1,18 +1,66 @@
 // The browser can wake just this module after a download, with no window open.
 import './phone-worker.js';
-import {historyTag,flushHistory,saveInitialHistory} from './phone-sync.js';
-import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,fetchExtras,saveExtras} from './phone-storage.js';
+import {historyTag,flushHistory,saveInitialHistory,fetchPoints} from './phone-sync.js';
+import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,fetchExtras,saveExtras,savedTitles} from './phone-storage.js';
+import {refreshTag,backgroundViewer,saveRefresh,scheduleRefresh,updateSubscription} from './phone-refresh.js';
 import {saveSubtitles,subtitleRequest} from './phone-subtitles.js';
 
-self.addEventListener('sync',event=>{
- if(event.tag!==historyTag)return;
- event.waitUntil((async()=>{
-  const result=await flushHistory();
-  if(result.updated.size||result.removed){
+const completed=async()=>(await savedTitles()).filter(f=>!f.incomplete);
+async function refresh(){
+ // Finish outgoing edits first. Never replace an unacknowledged checkpoint.
+ const {result,held}=await flushHistory();
+ let saved=false;
+ try{
+  const viewer=await backgroundViewer();
+  if(!viewer)return;
+  const copies=await completed();
+  // A viewer switch or removal may have happened away from home. Repair
+  // the device subscription the next time the worker can reach the PC.
+  const registration=(await self.clients.matchAll({type:'window'})).length?null:
+   updateSubscription(self.registration,viewer,copies).catch(()=>{});
+  if(!copies.length){await registration;return;}
+  const pending=new Set(held.filter(c=>c.viewer===viewer).map(c=>c.id));
+  const {points,playing}=await fetchPoints(viewer,copies.filter(file=>!pending.has(file.id)));
+  saved=await saveRefresh(viewer,copies,points,playing||pending.size?0:Date.now());
+  await registration;
+  return saved&&!playing;
+ }finally{
+  if(saved||result.updated.size||result.removed){
    for(const client of await self.clients.matchAll({type:'window'}))client.postMessage({type:historyTag,...result});
   }
   if(result.retry)throw Error('History still pending');
- })());
+ }
+}
+async function sync(){
+ return navigator.locks.request('lunaflix-worker-sync',refresh);
+}
+self.addEventListener('sync',event=>{
+ if(event.tag===historyTag||event.tag===refreshTag)event.waitUntil(sync());
+});
+self.addEventListener('periodicsync',event=>{
+ if(event.tag===refreshTag)event.waitUntil(sync());
+});
+
+// Web Push requires a user-visible notification, including on a failed
+// connection. A single tag replaces earlier notices without disclosing titles.
+self.addEventListener('push',event=>event.waitUntil((async()=>{
+ const update=sync().then(saved=>saved?'Your downloads are ready to resume offline.':'Your player closed. Progress will refresh on the next sync.',
+  async error=>{
+   if(error.status===401)return 'Unlock your library on home Wi-Fi to sync progress.';
+   await self.registration.sync?.register(refreshTag).catch(()=>{});
+   return 'Couldn’t reach your PC. Reconnect to home Wi-Fi to sync progress.';
+  });
+ let timer;
+ const slow=new Promise(resolve=>{timer=setTimeout(()=>resolve('Player closed. Checking progress on home Wi-Fi…'),3000);});
+ const body=await Promise.race([update,slow]);
+ clearTimeout(timer);
+ await self.registration.showNotification('Lunaflix',{body,icon:'/icon-192.png',tag:refreshTag});
+ await update;
+})()));
+self.addEventListener('notificationclick',event=>{
+ if(event.notification.tag!==refreshTag)return;
+ event.notification.close();
+ event.waitUntil(openApp());
 });
 
 async function collect(registration,root,job){
@@ -85,15 +133,23 @@ async function finish(registration,cancelled){
    await writeJSON(root,name,{...job,state:full?'full':'retry'});
   }
  });
+ // This may be the first finished copy, with no page left to register it.
+ if(!cancelled&&self.registration){
+  const viewer=await backgroundViewer();
+  if(!viewer)return;
+  const copies=await completed();
+  await Promise.allSettled([scheduleRefresh(self.registration,!!copies.length),updateSubscription(self.registration,viewer,copies)]);
+ }
 }
 
 for(const type of ['backgroundfetchsuccess','backgroundfetchfail','backgroundfetchabort']){
  self.addEventListener(type,event=>event.waitUntil(finish(event.registration,type==='backgroundfetchabort')));
 }
+async function openApp(){
+ const [client]=await self.clients.matchAll({type:'window'});
+ if(client)return client.focus();
+ return self.clients.openWindow('/');
+}
 self.addEventListener('backgroundfetchclick',event=>{
- if(event.registration.id.startsWith('lunaflix-'))event.waitUntil((async()=>{
-  const [client]=await self.clients.matchAll({type:'window'});
-  if(client)return client.focus();
-  return self.clients.openWindow('/');
- })());
+ if(event.registration.id.startsWith('lunaflix-'))event.waitUntil(openApp());
 });

@@ -9,6 +9,7 @@ import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,sav
  fetchExtras,saveExtras,savedExtras,removeArtwork,applyDownloadHistory,loadInitialHistory} from '../app/public/phone-storage.js';
 import {offlineGroups,selectDownloads,offlineHistory} from '../app/public/phone-offline.js';
 import {deliverHistory,downloadHistory,refreshCopies} from '../app/public/phone-sync.js';
+import {backgroundViewer,readRefresh,refreshTag,rememberViewer,saveRefresh,scheduleRefresh} from '../app/public/phone-refresh.js';
 import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
 import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
@@ -271,6 +272,61 @@ function subtitleCache(t){
  Object.defineProperty(globalThis,'caches',{configurable:true,value:{open:async()=>cache}});
  t.after(()=>{if(previous)Object.defineProperty(globalThis,'caches',previous);else delete globalThis.caches;});
 }
+
+test('a closed-app refresh is available offline only to the same viewer and the same downloaded copy',async t=>{
+ storage(t);subtitleCache(t);
+ const first={...file,downloadedAt:10},second={...file,id:'d'.repeat(24),downloadedAt:30};
+ const copies=[first,second];
+ const points=new Map([[first,{position:353,updated:123,duration:1800}],[second,{position:427,updated:125,duration:1800}]]);
+ await rememberViewer('main');
+ assert.equal(await backgroundViewer(),'main');
+ assert.equal(await saveRefresh('guest',copies,points,42),false);
+ assert.ok(await saveRefresh('main',copies,points,42));
+ assert.equal(await readRefresh('guest',copies,()=>true),undefined);
+ // A second check occurs during native playback and omits the open title.
+ assert.ok(await saveRefresh('main',copies,new Map(),0));
+ const held=await readRefresh('main',copies,f=>f!==first);
+ assert.deepEqual([...held.changes],[second.id]);
+ assert.equal(savedPosition(first.id,'main'),0);
+ assert.equal(savedPosition(second.id,'main'),427);
+ const saved=await readRefresh('main',copies,()=>true);
+ assert.equal(saved.when,42);
+ assert.equal(savedPosition(first.id,'main'),353);
+ assert.equal(savedPosition(first.id,'guest'),0);
+ assert.equal(await readRefresh('main',copies,()=>true),undefined);
+ savePosition(first.id,222,1800,false,'main',128);
+ const later=new Map([[first,{position:371,updated:126}],[second,{position:500,updated:131}]]);
+ await saveRefresh('main',copies,later,61);
+ const result=await readRefresh('main',[first,{...second,downloadedAt:40}],()=>true);
+ assert.equal(result.changes.size,0);
+ assert.equal(savedPosition(first.id,'main'),222);
+ assert.equal(savedPosition(second.id,'main'),427);
+});
+
+test('automatic checks respect browser eligibility, maintain the schedule and stop after the last deletion',async t=>{
+ const previous=Object.getOwnPropertyDescriptor(navigator,'permissions');
+ let state='denied';
+ Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async({name})=>{
+  assert.equal(name,'periodic-background-sync');
+  return {state};
+ }}});
+ t.after(()=>{if(previous)Object.defineProperty(navigator,'permissions',previous);else delete navigator.permissions;});
+ const tags=new Set(),calls=[];
+ const worker={periodicSync:{
+  getTags:async()=>[...tags],
+  register:async(tag,options)=>{calls.push(options.minInterval);tags.add(tag);},
+  unregister:async tag=>tags.delete(tag)
+ }};
+ assert.equal(await scheduleRefresh({},true),false);
+ assert.equal(await scheduleRefresh(worker,true),false);
+ state='granted';
+ assert.equal(await scheduleRefresh(worker,true),true);
+ assert.equal(await scheduleRefresh(worker,true),true);
+ assert.deepEqual([...tags],[refreshTag]);
+ assert.deepEqual(calls,[3600000]);
+ await scheduleRefresh(worker,false);
+ assert.equal(tags.size,0);
+});
 
 test('copies are shared but saved positions, completions and marks belong to the selected viewer',t=>{
  storage(t);

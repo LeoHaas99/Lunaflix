@@ -124,18 +124,21 @@ art.syncDirectors=async(...args)=>{
 const backups=new Backups(db,data,process.env.REELROOM_DATA?null:install.backupDirectory);
 await backups.init();
 const playbackClients=new Set();
+const notifyDownloads=files=>phoneService?.current?.notifyDownloads?.(files);
 const dual=new DualTV({
  signIn:signInFlag(base),localRtx:localRtxFlag(base),probe:formats.probe,
  profiles,cache:()=>playback.cache,running:playerRunning,
  settings:()=>({player:settings.player,appearance:get('appearance',null),ffmpeg:install.phone?.ffmpeg}),
  host:(receive,closed)=>dualHost(base,receive,closed),
- notify:(room,id,error)=>{
+ notify:(room,id,error,fileId)=>{
+  notifyDownloads([{profileId:id,id:fileId}]);
   const event=JSON.stringify({room,id,error});
   for(const client of playbackClients)client.write('event: dual-closed\ndata: '+event+'\n\n');
  }
 });
 const exitMonitor=new PlayerExitMonitor(playerRunning,async()=>{await sessions.closed();for(const client of playbackClients)client.write('event: player-closed\ndata: {}\n\n');});
-const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:()=>({...settings,playerOverlay,dualActive:dual.state!=='off'}),isRunning:playerRunning,launch:launchPlayer,onStart:()=>exitMonitor.started()});
+const sessions=new ProfilePlayback(profiles,playback,{items:()=>items,settings:()=>({...settings,playerOverlay,dualActive:dual.state!=='off'}),isRunning:playerRunning,launch:launchPlayer,onStart:()=>exitMonitor.started(),
+ onSaved:notifyDownloads});
 if(profiles.data.sessions.length||profiles.data.legacyBaseline)exitMonitor.started();
 setInterval(()=>{if(profiles.data.sessions.length||profiles.data.legacyBaseline){if(!exitMonitor.running)exitMonitor.started();exitMonitor.poll().catch(()=>{});}},2000).unref();
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;

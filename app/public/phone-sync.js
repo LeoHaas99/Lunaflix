@@ -1,4 +1,5 @@
 import {applyDownloadHistory,writeJSON} from './phone-storage.js';
+import {refreshTag,readRefresh,refreshSettings} from './phone-refresh.js';
 
 // Only IDs, playback times and explicit watched choices go in the queue.
 // Both the installed window and the background worker can deliver it.
@@ -111,7 +112,9 @@ export async function deliverHistory(pending,acknowledge,send=fetch){
 
 export async function flushHistory(){
  const pending=await records();
- return deliverHistory(pending,changes=>records(changes,true));
+ const result=await deliverHistory(pending,changes=>records(changes,true));
+ const held=result.retry?await records():[];
+ return {result,held};
 }
 
 export async function downloadHistory(viewer,ids,send=fetch){
@@ -134,10 +137,8 @@ export async function saveInitialHistory(folder,viewer,id){
  if(history[id])await writeJSON(folder,'progress.json',{viewer,point:history[id]});
 }
 
-// Look up only completed downloads. Re-check membership after every request
-// so a late response cannot recreate a deleted copy or interrupt playback.
-export async function refreshCopies(viewer,copies,canApply,receive=downloadHistory){
- const changes=new Set(),points=new Map();
+export async function fetchPoints(viewer,copies,receive=downloadHistory){
+ const points=new Map();
  let playing=false;
  for(let i=0;i<copies.length;i+=128){
   const batch=copies.slice(i,i+128);
@@ -145,6 +146,14 @@ export async function refreshCopies(viewer,copies,canApply,receive=downloadHisto
   playing||=result.playing;
   for(const file of batch)if(result.history[file.id])points.set(file,result.history[file.id]);
  }
+ return {points,playing};
+}
+
+// Look up only completed downloads. Re-check membership after every request
+// so a late response cannot recreate a deleted copy or interrupt playback.
+export async function refreshCopies(viewer,copies,canApply,receive=downloadHistory){
+ const {points,playing}=await fetchPoints(viewer,copies,receive);
+ const changes=new Set();
  for(const [file,point] of points){
   if(canApply(file)&&applyDownloadHistory(file,viewer,point))changes.add(file.id);
  }
@@ -154,14 +163,15 @@ export async function refreshCopies(viewer,copies,canApply,receive=downloadHisto
 export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChanges}){
  const picker=document.getElementById('saved-viewer'),status=document.getElementById('history-sync');
  const refresh=document.getElementById('sync-history');
+ const configure=refreshSettings(profile,downloads);
  let people=[],skew=0,last=0,timer,working=false,again=false,manual=false;
  function message(text){status.textContent=text;}
- function checked(viewer,now=false){
-  let time=now?Date.now():0;
+ function checked(viewer,when=0){
+  let time=when;
   try{
    const name='lunaflix-history-sync.'+viewer;
-   if(now)localStorage.setItem(name,String(time));
-   else time=Number(localStorage.getItem(name));
+   time=Math.max(time,Number(localStorage.getItem(name))||0);
+   if(when)localStorage.setItem(name,String(time));
   }catch{}
   if(!time)return message('Sync progress');
   const date=new Date(time),today=date.toDateString()===new Date().toDateString();
@@ -190,7 +200,7 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
   try{localStorage.setItem(playerKey,person.id);}catch{}
   checked(person.id);
   onViewer(person.id);
-  schedule();
+  wake();
  };
  function select(person,profiles,serverTime){
   profile.value=person.id;
@@ -201,16 +211,28 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
    localStorage.setItem(rosterKey,JSON.stringify({people,skew}));
   }catch{}
   display();
-  schedule();
+  wake();
  }
- function background(){
-  // Some mobile browsers can wake a closed app. Others retry on next open.
-  navigator.serviceWorker?.ready.then(reg=>reg.sync?.register(historyTag)).catch(()=>{});
+ function background(tag=historyTag){
+  navigator.serviceWorker?.ready.then(reg=>reg.sync?.register(tag)).catch(()=>{});
  }
  function schedule(delay=0){
   if(working){again=true;return;}
   clearTimeout(timer);
   timer=setTimeout(sync,delay);
+ }
+ // The phone may already be in airplane mode when it first sees a worker
+ // update. Apply it before testing connectivity and before the first render.
+ async function restore(viewer=profile.value,copies=downloads.copies(),pending,generation=last){
+  pending??=viewer&&copies.length?staged().concat(await records().catch(()=>[])):[];
+  const held=new Set(pending.filter(c=>c.viewer===viewer).map(c=>c.id));
+  const canApply=file=>generation===last&&profile.value===viewer&&downloads.contains(file)&&!held.has(file.id)&&playingId()!==file.id;
+  if(viewer&&copies.length){
+   const saved=await readRefresh(viewer,copies,canApply).catch(()=>null);
+   if(saved?.changes.size&&downloads.loaded)onChanges(saved.changes);
+   if(saved?.when&&profile.value===viewer)checked(viewer,saved.when);
+  }
+  return {held,canApply};
  }
  async function sync(){
   working=true;
@@ -230,12 +252,13 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
     pending=backup;
     acknowledge=clearStaged;
    }
-   const copies=viewer&&!document.hidden?downloads.copies():[];
+   const copies=viewer&&downloads.loaded?downloads.copies():[];
    if(!pending.length&&!copies.length){
     if(requested)message('No downloads to sync');
     return;
    }
    retry=!!pending.length;
+   const {held,canApply}=await restore(viewer,copies,pending,generation);
    if(navigator.onLine===false&&!requested){
     if(retry)message('Waiting for home Wi-Fi');
     return;
@@ -245,20 +268,19 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
    if(pending.length){
     pushed=await deliverHistory(pending,acknowledge);
     retry=pushed.retry;
+    if(!retry)held.clear();
     received(pushed);
    }
    if(!copies.length||profile.value!==viewer)return;
    // If a write couldn't be acknowledged, leave that copy untouched. Also
    // protect checkpoints made during this request, even on a skewed clock.
-   const held=new Set(retry?pending.filter(c=>c.viewer===viewer).map(c=>c.id):[]);
-   const {changes,playing}=await refreshCopies(viewer,copies,file=>
-    generation===last&&profile.value===viewer&&downloads.contains(file)&&!held.has(file.id)&&playingId()!==file.id);
+   const {changes,playing}=await refreshCopies(viewer,copies,canApply);
    if(profile.value!==viewer)return;
    if(changes.size)onChanges(changes);
    if(playing)poll=4000;
    if(!retry&&!pushed?.removed&&generation===last){
     if(playing)message('Waiting for player to close');
-    else checked(viewer,true);
+    else checked(viewer,Date.now());
    }
   }catch(error){
    poll=30000;
@@ -270,7 +292,7 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
    working=false;
    if(again){again=false;schedule();}
    else if(retry){schedule(30000);background();}
-   else if(!document.hidden&&profile.value&&navigator.onLine!==false&&downloads.copies().length)schedule(poll);
+   else if(profile.value&&navigator.onLine!==false&&downloads.copies().length)schedule(document.hidden?60000:poll);
   }
  }
  function record(viewer,entry){
@@ -292,15 +314,21 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
   message(retry?'Waiting for the PC':removed?'Profile removed':conflict?'Kept newer progress':'Progress synced');
   if(updated.has(profile.value))onSynced();
  }
- const wake=()=>schedule();
+ function wake(){void configure();schedule();}
  refresh.onclick=()=>{manual=true;wake();};
  window.addEventListener('online',wake);
  window.addEventListener('pageshow',wake);
  navigator.connection?.addEventListener('change',wake);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake();});
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)wake();
+  else if(profile.value&&downloads.copies().length)background(refreshTag);
+ });
  navigator.serviceWorker?.addEventListener('message',({data})=>{
-  if(data?.type===historyTag){received(data);wake();}
+  if(data?.type===historyTag){
+   if(data.updated.size||data.removed)received(data);
+   wake();
+  }
  });
  wake();
- return {select,record,wake};
+ return {select,record,wake,restore};
 }

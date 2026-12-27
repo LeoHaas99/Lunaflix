@@ -171,7 +171,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  }};
 }
 
-export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSubtitles,checkHistory}){
+export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSubtitles,checkHistory,restoreHistory}){
  if(!installedMobile(window))return null;
  const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
@@ -405,6 +405,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    }
   }catch{fault='Could not remove the download. Close playback and try again.';}
   if($('detail').open)$('detail').close();
+  checkHistory();
   update();
   return !fault;
  }
@@ -523,6 +524,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     if(!file.incomplete)await hydrate(file);
     saved.set(file.id,file);
    }
+   // Render the first offline card with the latest position already applied.
+   await restoreHistory();
    loading=false;
    checkHistory();
    if(dialog.open)render();
@@ -585,6 +588,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   else action('import','View downloads',show);
  }
  return {show,restore,connection,refresh:update,title,quickAction,
+  get loaded(){return !loading;},
   copies:()=>[...saved.values()].filter(file=>!file.incomplete),
   contains:file=>saved.get(file.id)===file,
   refreshHistory(){if(dialog.open)render();},

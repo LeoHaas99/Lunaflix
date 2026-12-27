@@ -4,6 +4,7 @@ artwork/
 runtime/
 phone-dns/
 phone-tls/
+phone-push.json
 backups/
 snapshots/
 Downloads/

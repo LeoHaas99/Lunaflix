@@ -3,8 +3,8 @@ import {playbackTitle,playbackTracks} from './player.mjs';
 // MPC-BE's history is shared by Windows user. Only a session explicitly opened by
 // Lunaflix can attribute a later native resume point to a viewer.
 export class ProfilePlayback {
- constructor(profiles,reader,{items,settings,isRunning,launch,onStart=()=>{}}){
-  Object.assign(this,{profiles,reader,items,settings,isRunning,launch,onStart});this.queue=Promise.resolve();
+ constructor(profiles,reader,{items,settings,isRunning,launch,onStart=()=>{},onSaved=()=>{}}){
+  Object.assign(this,{profiles,reader,items,settings,isRunning,launch,onStart,onSaved});this.queue=Promise.resolve();
  }
  serial(work){const result=this.queue.then(work);this.queue=result.catch(()=>{});return result;}
  async read(){return this.reader.snapshot(this.items(),this.settings());}
@@ -28,7 +28,11 @@ export class ProfilePlayback {
   if(!this.profiles.data.sessions.length)return true;
   const tracked=new Set(this.profiles.data.sessions.map(s=>s.id));
   await this.reader.warm(this.items().filter(f=>tracked.has(f.id)&&raw.positions[f.id]?.position>=120));
-  return this.profiles.settle(raw,this.items(),this.reader.cache);
+  const sessions=this.profiles.data.sessions;
+  if(!this.profiles.settle(raw,this.items(),this.reader.cache))return false;
+  const saved=sessions.filter(s=>this.profiles.get(s.profileId).positions[s.id]?.rank===s.rank);
+  if(saved.length)this.onSaved(saved.map(({id,profileId})=>({id,profileId})));
+  return true;
  }
  closed(){return this.serial(async()=>{if((this.profiles.data.sessions.length||this.profiles.data.legacyBaseline)&&!await this.isRunning())await this.collect();});}
  async collectIfIdle(){

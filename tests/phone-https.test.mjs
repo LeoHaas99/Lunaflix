@@ -82,7 +82,7 @@ test('Direct home HTTPS allows a fresh browser but still enforces network and or
  const tls=phoneCertificate(dir,host);
  const id='a'.repeat(24),movie=path.join(tmp,'clip.mp4');
  await writeFile(movie,'0123456789');
- const app=createPhoneServer({host,tls,accessMode:'HomeNetwork',data:tmp,viewers:()=>[{id:'viewer'}],
+ const app=createPhoneServer({host,tls,accessMode:'HomeNetwork',data:tmp,profiles:{list:()=>[{id:'viewer'}]},
   artwork:()=>({}),items:()=>[{id,path:movie,kind:'movie'}],
   publicDir:fileURLToPath(new URL('../app/public/',import.meta.url))});
  app.listen(0,host);
@@ -90,7 +90,7 @@ test('Direct home HTTPS allows a fresh browser but still enforces network and or
  t.after(()=>new Promise(resolve=>app.close(resolve)));
  assert.equal(app.directAccess,true);
  const port=app.address().port,authority='lunaflix.local:'+port;
- function request(route,headers={},method='GET'){
+ function request(route,headers={},method='GET',payload){
   return new Promise((resolve,reject)=>{
    const req=https.request({host,port,path:route,method,ca:tls.ca.toString(),servername:'lunaflix.local',
     headers:{Host:authority,...headers},agent:false},res=>{
@@ -99,7 +99,7 @@ test('Direct home HTTPS allows a fresh browser but still enforces network and or
      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));
     });
    req.on('error',reject);
-   req.end();
+   req.end(payload);
   });
  }
  const page=await request('/',{'Sec-Fetch-Site':'cross-site'});
@@ -115,6 +115,18 @@ test('Direct home HTTPS allows a fresh browser but still enforces network and or
  assert.equal(range.body,'2345');
  assert.equal((await request('/api/login',{Origin:'https://'+authority},'POST')).status,404);
  assert.equal((await request('/api/history',{},'POST')).status,403);
+ const headers={Origin:'https://'+authority,'X-Lunaflix-Profile':'viewer'};
+ assert.equal((await request('/api/history/push-key',{},'POST')).status,403);
+ const key=JSON.parse((await request('/api/history/push-key',headers,'POST')).body);
+ assert.deepEqual(Object.keys(key),['key']);
+ assert.equal(Buffer.from(key.key,'base64url').length,65);
+ const endpoint='https://fcm.googleapis.com/wp/test-device';
+ const subscribe=(headers,ids)=>request('/api/history/push',headers,'POST',JSON.stringify({endpoint,ids}));
+ assert.equal((await subscribe({...headers,'X-Lunaflix-Profile':'removed'},[id])).status,400);
+ assert.equal((await subscribe(headers,[id])).status,200);
+ assert.equal((await request('/phone-push.json')).status,404);
+ assert.equal((await request('/api/history/push')).status,404);
+ assert.equal((await subscribe(headers,[])).status,200);
  for(const headers of [{Host:'other.local:'+port},{Origin:'https://other.local'},{'Sec-Fetch-Site':'cross-site'},{'Sec-Fetch-Site':'same-site'}]){
   assert.equal((await request('/api/catalogue',headers)).status,403);
   assert.equal((await request('/video/'+id,headers)).status,403);

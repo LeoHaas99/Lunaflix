@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import {startPhoneHttps} from './phone-https.mjs';
+import {phonePush} from './phone-push.mjs';
 import {phoneName} from './phone-name.mjs';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -72,6 +73,7 @@ const assets = {
  '/phone-subtitles.js':['phone-subtitles.js','text/javascript; charset=utf-8'],
  '/phone-storage.js':['phone-storage.js','text/javascript; charset=utf-8'],
  '/phone-sync.js':['phone-sync.js','text/javascript; charset=utf-8'],
+ '/phone-refresh.js':['phone-refresh.js','text/javascript; charset=utf-8'],
  '/phone-writer.js':['phone-writer.js','text/javascript; charset=utf-8'],
  '/updates.js':['updates.js','text/javascript; charset=utf-8'],
 };
@@ -98,11 +100,11 @@ async function poster(req,res,file){
  res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':'image/jpeg'}).end(contents);
 }
 
-async function readJSON(req){
+async function readJSON(req,limit=4096){
  let body='';
  for await(const chunk of req){
   body+=chunk;
-  if(body.length>4096)throw Error('Request too large.');
+  if(body.length>limit)throw Error('Request too large.');
  }
  return JSON.parse(body);
 }
@@ -268,6 +270,12 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
  const cookieName=tls?'__Host-lunaflix_phone':'lunaflix_phone';
  const server=tls?https.createServer({pfx:tls.pfx,minVersion:'TLSv1.2'}):http.createServer();
  server.directAccess=direct;
+ let push;
+ if(tls&&data){
+  try{push=phonePush(data);}
+  catch{console.error('Phone notification settings could not be loaded.');}
+  server.notifyDownloads=sessions=>push?.notify(sessions);
+ }
  server.on('request',async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -501,6 +509,15 @@ export function createPhoneServer({host,password,accessMode='Code',publicDir,dat
     const type=item&&videoTypes[path.extname(item.path).toLowerCase()];
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
     return await streamVideo(req,res,item.path,type,part);
+   }
+   if(push&&req.method==='POST'&&route==='/api/history/push-key')
+    return json(res,200,{key:push.applicationKey()});
+   if(push&&req.method==='POST'&&route==='/api/history/push'){
+    const {endpoint,ids}=await readJSON(req,60*1024);
+    const viewer=req.headers['x-lunaflix-profile'];
+    if(ids?.length&&!profiles.list().some(p=>p.id===viewer))return json(res,400,{error:'Choose a viewer profile.'});
+    if(!push.register(viewer,endpoint,ids))return json(res,400,{error:'Unsupported notification subscription.'});
+    return json(res,200,{ok:true});
    }
    if(req.method==='POST'&&route==='/api/history/downloads'){
     const {ids}=await readJSON(req);

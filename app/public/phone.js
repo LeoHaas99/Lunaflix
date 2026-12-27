@@ -26,7 +26,7 @@ const season = $('season');
 const settings = phoneSettings();
 const subtitlePrefs=subtitlePreferences();
 if('serviceWorker' in navigator&&window.isSecureContext){
- const background=window.ServiceWorkerRegistration&&('backgroundFetch' in ServiceWorkerRegistration.prototype||'sync' in ServiceWorkerRegistration.prototype);
+ const background=window.ServiceWorkerRegistration&&['backgroundFetch','sync','periodicSync','pushManager'].some(name=>name in ServiceWorkerRegistration.prototype);
  navigator.serviceWorker.register(background?'/phone-background.js':'/phone-worker.js',
   {type:background?'module':'classic',updateViaCache:'none'}).catch(()=>{});
 }
@@ -34,7 +34,8 @@ $('reconnect').onclick=()=>location.reload();
 let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
-const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversion,notify,checkHistory:()=>sync?.wake(),onSubtitles(id){
+const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversion,notify,
+ restoreHistory:()=>sync.restore(),checkHistory:()=>sync?.wake(),onSubtitles(id){
  // An older download may already be playing when its first tracks arrive.
  if(active?.offline&&active.file.id===id&&!active.choices?.tracks.length){
   active.choices=null;

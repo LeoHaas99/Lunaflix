@@ -144,6 +144,15 @@
           <small id="history-sync" role="status">Sync progress</small>
         </button>
       </div>
+      <details id="background-sync" hidden>
+        <summary>Background sync</summary>
+        <small id="background-status"></small>
+        <div id="player-alert" hidden>
+          <label><input type="checkbox" aria-describedby="alert-info"> Sync when player closes</label>
+          <small id="alert-info">Get a notification when your PC or TV saves progress for a downloaded title. Alerts use the internet. Your watch history stays on home Wi-Fi.</small>
+          <small id="alert-status" role="status"></small>
+        </div>
+      </details>
       <input id="download-search" type="search" placeholder="Search titles, episodes or directors" aria-label="Search downloads" enterkeyhint="search" hidden>
       <div id="download-queue"></div>
       <label id="download-awake" hidden><input type="checkbox"> Keep screen awake while downloading</label>
@@ -174,7 +183,7 @@
       <div class="saved-footer">
         <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
         <small id="sync-status" role="status"></small>
-        <small>Downloads are shared on this phone. Progress syncs both ways for the selected profile. Close the PC or TV player and open Lunaflix here before going offline. Clearing app data removes downloads and unsynced progress.</small>
+        <small>Downloads are shared on this phone. Progress syncs both ways for the selected profile on home Wi-Fi. Tap the sync time above to refresh now. Clearing app data removes downloads and unsynced progress.</small>
       </div>
     </dialog>
     <section id="library" aria-label="Library" hidden>
