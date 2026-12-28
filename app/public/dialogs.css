@@ -295,8 +295,8 @@ html[data-look=cinema] {
     .member-row strong {font-weight:600}
     .member-row small {font-size:.86em}
     #collectionSourceFields {padding:1.05em}
-    #tmdbMoviePicker {border-radius:0;border-inline:0;padding:0}
-    #tmdbMoviePicker summary {padding:.8em 0;font-weight:600}
+    #tmdbTitlePicker {border-radius:0;border-inline:0;padding:0}
+    #tmdbTitlePicker summary {padding:.8em 0;font-weight:600}
     #collectionsForm .actions {margin:0;justify-content:space-between}
     #deleteCollection {background:none;color:var(--hint)}
     #deleteCollection:hover {background:var(--wash);color:var(--key)}

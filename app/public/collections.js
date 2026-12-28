@@ -1,6 +1,6 @@
 import {searchKey} from './search.js';
-import {collectionLinks,collectionLinkTypes,sourceKey,linkSummary} from './collection-links.js';
-import {connectMoviePicks} from './collection-picks.js';
+import {collectionLinks,collectionLinkTypes,sourceKey,linkSummary,collectionPicks,pickKey} from './collection-links.js';
+import {connectTitlePicks} from './collection-picks.js';
 import {directorNameParts} from './director-names.js';
 const $=s=>document.querySelector(s);
 
@@ -65,11 +65,11 @@ function shelfCard({collection=false,id,name,summary,titles,artwork,esc,cinema=f
  </button>`;
 }
 
-function withMoviePicks(titles,picks,artwork){
+function withPicks(titles,picks,artwork){
  if(!picks.length||titles.filter(t=>artwork?.[t.id]?.poster||artwork?.[t.id]?.backdrop).length>=3)return titles;
- const ids=new Set(titles.map(t=>artwork?.[t.id]?.tmdbId).filter(Boolean));
- return titles.concat(picks.filter(f=>!ids.has(f.tmdbId)&&(f.poster||f.backdrop))
-  .map(f=>({id:'tmdb:'+f.tmdbId,kind:'movie',art:f,pick:true})));
+ const ids=new Set(titles.map(t=>(t.kind==='series'?'tv:':'movie:')+artwork?.[t.id]?.tmdbId));
+ return titles.concat(picks.filter(f=>!ids.has(pickKey(f))&&(f.poster||f.backdrop))
+  .map(f=>({id:'tmdb:'+pickKey(f),kind:f.media==='tv'?'series':'movie',art:f,pick:true})));
 }
 
 export function savedCard({entry,titles,picks=[]},artwork,esc,families){
@@ -79,7 +79,7 @@ export function savedCard({entry,titles,picks=[]},artwork,esc,families){
   </button>`;
  const summary=titles.length?collectionSummary(titles):picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'Empty collection';
  return shelfCard({cinema:true,collection:entry.type==='collection',saved:entry,id:entry.id,name:entry.name,families,
-  summary:entry.unavailable?'Unavailable':summary,titles:withMoviePicks(titles,picks,artwork),artwork,esc});
+  summary:entry.unavailable?'Unavailable':summary,titles:withPicks(titles,picks,artwork),artwork,esc});
 }
 
 export function folderCard(name,movies,artwork,esc,total=movies.length,cinema=false,artTitles=movies,families){
@@ -107,13 +107,13 @@ function collectionSummary(titles){
 export function paintCollections({collections,source='all',groups,artwork,query,order,esc,cinema=false}){
  const byId=new Map(groups.map(g=>[g.id,g])), q=searchKey(query.trim());
  const selected=source==='all'?collections:collections.filter(c=>collectionLinkTypes(c).includes(source));
- const matches=selected.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean)}))
-  .filter(({c,titles})=>!q||searchKey(c.name).includes(q)||titles.some(g=>searchKey(g.title).includes(q))||c.tmdbMovies?.some(f=>searchKey(f.title).includes(q)));
+ const matches=selected.map(c=>({c,titles:c.members.map(id=>byId.get(id)).filter(Boolean),picks:collectionPicks(c)}))
+  .filter(({c,titles,picks})=>!q||searchKey(c.name).includes(q)||titles.some(g=>searchKey(g.title).includes(q))||picks.some(f=>searchKey(f.title).includes(q)));
  const entries=order(matches);
- $('#grid').innerHTML=entries.map(({c,titles})=>{
-  const unavailable=c.members.length-titles.length,picks=c.tmdbMovies||[];
+ $('#grid').innerHTML=entries.map(({c,titles,picks})=>{
+  const unavailable=c.members.length-titles.length;
   const summary=[linkSummary(c),titles.length||!unavailable&&!picks.length?collectionSummary(titles):'',picks.length?picks.length+' TMDB '+(picks.length===1?'pick':'picks'):'',unavailable?`${unavailable} unavailable`: ''].filter(Boolean).join(' · ');
-  const previews=cinema||!titles.length?withMoviePicks(titles,picks,artwork):titles;
+  const previews=cinema||!titles.length?withPicks(titles,picks,artwork):titles;
   return shelfCard({collection:true,id:c.id,name:c.name,summary,titles:previews,artwork,esc,cinema});
  }).join('');
  $('#empty').hidden=!!entries.length;
@@ -126,8 +126,8 @@ export function paintCollections({collections,source='all',groups,artwork,query,
 export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSaved,onDeleted}){
  const dialog=$('#collectionsDialog'),picker=$('#editCollection'),name=$('#collectionName'),search=$('#collectionSearch'),kind=$('#collectionKind'),rows=$('#collectionMembers');
  const type=$('#collectionType'),sourceKind=$('#collectionSourceKind'),query=$('#collectionSourceQuery'),choices=$('#collectionSourceResults'),linkedList=$('#linkedCollectionSources'),sourceStatus=$('#collectionSourceStatus');
- const moviePicks=connectMoviePicks(post,esc);
- let mode='create',suggested=null,suggestedMovie=null,unavailable=[],saving=false,links=[],matches=[],generation=0,nextPage=null,snapshot=new Set();
+ const titlePicks=connectTitlePicks(post,esc);
+ let mode='create',suggested=null,suggestedTitle=null,unavailable=[],saving=false,links=[],matches=[],generation=0,nextPage=null,snapshot=new Set();
  const typeLabel=s=>s.type==='studio'?'Studio':'Actor';
  function drawLinks(){
   linkedList.innerHTML=links.map(s=>`<li><span><strong>${esc(s.name)}</strong><small>${typeLabel(s)} · TMDB ${s.tmdbId}</small></span><button type="button" class="secondary" data-remove-source="${esc(sourceKey(s))}" aria-label="Remove ${esc(s.name)}, ${typeLabel(s)}, TMDB ${s.tmdbId}">Remove</button></li>`).join('');
@@ -197,7 +197,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  }
  function populate(){
   const c=record(),all=groups().slice().sort((a,b)=>a.title.localeCompare(b.title)||a.kind.localeCompare(b.kind)),ids=new Set(all.map(g=>g.id)),selected=new Set(c?.manualMembers||c?.members||[]);
-  moviePicks.reset(c,suggestedMovie);
+  titlePicks.reset(c,suggestedTitle);
   links=collectionLinks(c).map(s=>({...s}));type.value=links.length?'linked':'custom';sourceKind.value=links[0]?.type||'studio';snapshot.clear();clearMatches();drawLinks();showMode();
   unavailable=[...selected].filter(id=>!ids.has(id));
   if(suggested)selected.add(suggested);
@@ -211,11 +211,11 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
  }
  function open(options={}){
   if(saving)return;
-  mode=options.mode||'create';suggested=options.titleId||null;suggestedMovie=options.tmdbMovie||null;
+  mode=options.mode||'create';suggested=options.titleId||null;suggestedTitle=options.tmdbTitle||null;
   picker.innerHTML='<option value="">Create a new collection</option>'+data().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   picker.value=options.collectionId||'';$('#collectionChooser').hidden=mode!=='choose';
-  const title=suggestedMovie||(suggested&&groups().find(g=>g.id===suggested));
-  $('#collectionIntro').textContent=title?`“${title.title}” is selected. Choose an existing collection or name a new one.`:'Choose titles from your library, pick movies from TMDB, or link actors and studios.';
+  const title=suggestedTitle||(suggested&&groups().find(g=>g.id===suggested));
+  $('#collectionIntro').textContent=title?`“${title.title}” is selected. Choose an existing collection or name a new one.`:'Choose movies and TV shows from your library or TMDB, or link actors and studios.';
   populate();dialog.showModal();(mode==='choose'?picker:name).focus({preventScroll:true});
  }
  picker.onchange=populate;search.oninput=kind.onchange=rows.onchange=update;
@@ -227,7 +227,7 @@ export function connectCollectionsEditor({data,groups,post,load,esc,toast,onSave
    const sources=type.value==='linked'?links.map(({type,tmdbId,name})=>({type,tmdbId,name})):[];
    if(type.value==='linked'&&!sources.length)throw Error('Add at least one actor or studio, or choose Custom for a handpicked collection.');
    $('#collectionMessage').textContent=sources.length?'Saving collection and checking TMDB credits…':'Saving collection…';
-   const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members,sources,...moviePicks.changes()});
+   const {collection}=await post('collections/save',{id:picker.value||undefined,name:name.value,members,sources,...titlePicks.changes()});
    const context=mode;await load();dialog.close();onSaved(collection,context);toast('Collection saved.');
   }catch(err){$('#collectionMessage').textContent=err.message;}finally{saving=false;btn.disabled=false;}
  };

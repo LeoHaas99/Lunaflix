@@ -15,7 +15,7 @@ test('collection tabs include every matching link once and search all the titles
  const actor={type:'actor'},studio={type:'studio'};
  const collections=[
   {id:'handpicked',name:'Handpicked',members:['one']},
-  {id:'picks',name:'Picks',members:[],tmdbMovies:[{title:'A pick'}]},
+  {id:'picks',name:'Picks',members:[],tmdbMovies:[{title:'A pick',tmdbId:3}],tmdbShows:[{title:'Picked series',media:'tv',tmdbId:3,poster:'/show.jpg'}]},
   {id:'legacy',name:'Legacy',source:actor,members:[]},
   {id:'studio',name:'Studio',sources:[studio],members:['two']},
   {id:'both',name:'Mixed',sources:[studio,actor,actor],members:['one','tv'],manualMembers:['one'],tmdbMovies:[{title:'Another pick'}]}
@@ -27,6 +27,8 @@ test('collection tabs include every matching link once and search all the titles
   return ids;
  };
  assert.deepEqual(cards('all'),['handpicked','picks','legacy','studio','both']);
+ assert.deepEqual(cards('all','Picked series'),['picks']);
+ assert.match(grid.innerHTML,/2 TMDB picks/);assert.match(grid.innerHTML,/show\.jpg/);
  assert.deepEqual(cards('actor'),['legacy','both']);
  assert.deepEqual(cards('studio'),['studio','both']);
  assert.deepEqual(cards('actor','First film'),['both']);

@@ -12,7 +12,7 @@ import {localAirDate,seasonName,seasonBadge,seasonId,seasonShows,seasonPlayback,
 import {connectBrowse,shelfCards,renderBanners,bannerPage,refreshPreviewDirectors,previewActive} from './browse.js';
 import {browseView} from './browse-defaults.js';
 import {favoriteCatalog,favoriteContents,favoriteSections,connectFavorites} from './favorites.js';
-import {collectionLinks,sourceKey,hasCollectionTMDB} from './collection-links.js';
+import {collectionLinks,sourceKey,hasCollectionTMDB,collectionPicks,pickKey} from './collection-links.js';
 import {createFilmography,createMovieDirectorCredits,createShelfVotes,filmSearchURL} from './director-filmography.js';
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
@@ -418,6 +418,7 @@ function render(){
   const canSplit=!!record&&$('#sort').value==='oldest',split=canSplit&&$('#splitCollectionSeasons').checked;
   $('#splitSeasonsField').hidden=!canSplit;
   const links=collectionLinks(record),linked=hasCollectionTMDB(record),tv=browse.collectionTV,tvScope=tv.scope;
+  const hasMovieCredits=links.length>0||record?.tmdbMovies?.length>0;
   const manualSeries=!!record&&split&&!links.length&&record.members.some(id=>localSeriesIds.has(id));
   const hasTV=links.length>0||manualSeries,canDiscover=linked||manualSeries,includeTV=hasTV&&tv.enabled;
   const showCollectionMissing=canDiscover&&$('#missingCollectionMovies').checked,allowUnwatched=$('#status').value!=='watched',includeCollectionMissing=showCollectionMissing&&allowUnwatched;
@@ -426,7 +427,8 @@ function render(){
   const scope=$(linked?'#collectionDiscoveryScope':'#directorDiscoveryScope').value,releasedOnly=$(linked?'#hideUnreleasedCollectionMovies':'#hideUnreleasedDirectorMovies').checked;
   const highlights=$('#sort').value==='highlights'&&(!!record||folderMode&&!!folder);
   const directorRemote=filmography.open(allowMissing&&folder,library,scope,releasedOnly,true,'',false,highlights);
-  const collectionRemote=collectionFilms.open(linked&&record.id,library,scope,releasedOnly,includeCollectionMissing,[...links.map(sourceKey),...(record?.tmdbMovies||[]).map(f=>'movie:'+f.tmdbId)].join('|')+(includeCollectionMissing&&includeTV?'|tv:'+tvScope:'')+(showHidden?'|hidden':''),linked,highlights);
+  const variant=[...links.map(sourceKey),...collectionPicks(record).map(pickKey)].join('|');
+  const collectionRemote=collectionFilms.open(linked&&record.id,library,scope,releasedOnly,includeCollectionMissing,variant+(includeCollectionMissing&&includeTV?'|tv:'+tvScope:'')+(showHidden?'|hidden':''),linked,highlights);
   const remote=directorRemote||collectionRemote;
   enterShelf(overview?'collections':folderOverview?'directors':saved?'favorites':null);
   let list=overview||saved?[]:filtered(allowMissing&&folderOverview,split),shelfLibrary=library,missingCount=0;
@@ -469,7 +471,7 @@ function render(){
    if(collectionRemote?.waiting)note='TMDB asked us to wait. Checking will resume automatically.';
    else if(checking&&progress?.total)note='Checking missing titles… '+progress.checked+' of '+progress.total+' checked.';
    else if(remote?.refreshing)note=includeTV?'Checking TMDB for new movies and TV shows…':'Checking TMDB for new movies…';
-   else if(remote?.loading)note=linked?(links.length?'Loading collection credits from TMDB…':'Loading saved movies…'):'Loading directing credits from TMDB…';
+   else if(remote?.loading)note=linked?(links.length?'Loading collection credits from TMDB…':'Loading saved titles…'):'Loading directing credits from TMDB…';
    else if(loadingVotes)note='Loading TMDB vote counts…';
    else if(remote?.unverified)note='TMDB could not verify '+countLabel(remote.unverified,'title')+'. Refresh to try again.';
    else if(remote?.stale)note='TMDB could not update this list. Showing saved results.';
@@ -498,7 +500,8 @@ function render(){
   $('#missingDirectorField').hidden=!folderMode;$('#discoveryOptions').hidden=!discover;
   $('#collectionTVFields').hidden=!hasTV;$('#collectionTVOptions').hidden=!includeTV;
   $('#collectionDiscoveryFields').hidden=!canDiscover;$('#collectionDiscoveryOptions').hidden=!showCollectionMissing;
-  $('#collectionMovieScopeField').hidden=$('#collectionReleaseField').hidden=$('#collectionReleaseHint').hidden=!linked;
+  $('#collectionMovieScopeField').hidden=!hasMovieCredits;
+  $('#collectionReleaseField').hidden=$('#collectionReleaseHint').hidden=!linked;
   $('#collectionActions').hidden=!mixed;$('#collectionTabs').hidden=$('#collectionSortControl').hidden=$('#newCollection').hidden=!overview;$('#allCollections').hidden=$('#editOpenCollection').hidden=!record;
   $('#search').placeholder=saved?'Search favorites':overview?'Search collections':record?'Search this collection':!cinematic()?'Search library':folderOverview?'Search directors':'Search';
   $('#search').setAttribute('aria-label',$('#search').placeholder);
@@ -552,7 +555,13 @@ function render(){
    }
   }
   $('#empty').hidden=saved?!!savedCount:!!list.length;
-  $('#empty').textContent=linked&&!includeCollectionMissing?'No library titles match these filters.':remote?(includeTV?'No titles match these filters.':'No movies match these filters.')+(scope==='features'?' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.':'')+(releasedOnly?' Turn off '+(linked?'Hide unreleased titles':'Hide unreleased movies')+' to include upcoming or undated titles.':''):home?continueEmptyMessage():record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
+  if(linked&&!includeCollectionMissing)$('#empty').textContent='No library titles match these filters.';
+  else if(remote){
+   let message=linked?'No titles match these filters.':'No movies match these filters.';
+   if(scope==='features'&&(!linked||hasMovieCredits))message+=' Choose '+(linked?'All movie credits':'All directing credits')+' to include shorts and TV movies.';
+   if(releasedOnly)message+=' Turn off '+(linked?'Hide unreleased titles':'Hide unreleased movies')+' to include upcoming or undated titles.';
+   $('#empty').textContent=message;
+  }else $('#empty').textContent=home?continueEmptyMessage():record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
   if(home&&row!=='watch')$('#empty').textContent={recent:'No films in your library yet.',search:'No titles match your search.'}[row];
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
@@ -792,6 +801,12 @@ function addDirectorActions(container,g,names=g.directors){
   container.append(button);
  }
 }
+function addMissingToCollection(g){
+ // A season card has the season premiere date. Pick its parent show instead.
+ if(g.missingFromOwned)return collectionEditor.open({mode:'choose',titleId:g.seriesId});
+ const title=g.seriesId?collectionFilms.title(g.seriesId):g;
+ if(title)collectionEditor.open({mode:'choose',tmdbTitle:title.art});
+}
 function showMissingDetails(g,loadDirectors,target){
   const dialog=$('#missingMovieDialog'),show=g.kind==='series',lookup=!show&&loadDirectors;
   const names=lookup?creditData.known(g.art.tmdbId):g.directors;
@@ -803,12 +818,10 @@ function showMissingDetails(g,loadDirectors,target){
    button.onclick=()=>toggleHidden(target,button);
    $('#missingMovieContent .actions').append(button);
   }
-  if(!show){
-   const add=document.createElement('button');add.className='secondary';add.textContent='Add to collection';
-   add.onclick=()=>{dialog.close();collectionEditor.open({mode:'choose',tmdbMovie:g.art});};
-   $('#missingMovieContent .actions').append(add);
-   addDirectorActions($('#missingMovieDirectors'),g,names);
-  }
+  const add=document.createElement('button');add.className='secondary';add.textContent=g.seriesId?'Add show to collection':'Add to collection';
+  add.onclick=()=>{dialog.close();addMissingToCollection(g);};
+  $('#missingMovieContent .actions').append(add);
+  if(!show)addDirectorActions($('#missingMovieDirectors'),g,names);
   tools.watch($('#missingMovieContent .actions'),g);
   if(!dialog.open)dialog.showModal();
   if(lookup&&names===undefined){
@@ -1271,10 +1284,10 @@ function openCardMenu(card,x,y){
  const g=shelfCards.get(card)||seasonCards.get(card.dataset.id)||groups.find(g=>g.id===card.dataset.id)||collectionFilms.title(card.dataset.id)||filmography.title(card.dataset.id);
  menuSeason=g?.seriesId?g:null;
  menuMissing=shelfCards.has(card)?null:missingTarget(g);menuRemote=g?.missing?g:null;
- if(!g||g.missing&&!menuMissing&&!g.missingFromOwned&&g.kind!=='movie'){closeCardMenu();return;}
+ if(!g){closeCardMenu();return;}
  menuGroup=g.id;menuCard=card;
  const scope=g.kind==='series'?'entire series':'movie';
- if(menuRemote)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}${menuSeason?' · '+esc(seasonName(g.season)):''}</div>${menuMissing?`<button role="menuitem" data-action="visibility">${menuMissing.hidden?'Unhide':'Hide'}${g.missingFromOwned?' missing seasons':menuSeason?' show':''}</button>`:''}${g.kind==='movie'?'<button role="menuitem" data-action="collection">Add to collection</button>':''}<button role="menuitem" data-action="details">Open details</button>`;
+ if(menuRemote)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}${menuSeason?' · '+esc(seasonName(g.season)):''}</div>${menuMissing?`<button role="menuitem" data-action="visibility">${menuMissing.hidden?'Unhide':'Hide'}${g.missingFromOwned?' missing seasons':menuSeason?' show':''}</button>`:''}<button role="menuitem" data-action="collection">${menuSeason?'Add show to collection':'Add to collection'}</button><button role="menuitem" data-action="details">Open details</button>`;
  else if(menuSeason)cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)} · ${esc(seasonName(g.season))}</div><button role="menuitem" data-action="watched">Mark season watched</button><button role="menuitem" data-action="unwatched">Mark season unwatched</button><button role="menuitem" data-action="details">Open season</button>`;
  else cardMenu.innerHTML=`<div class="menu-title">${esc(g.title)}</div><button role="menuitem" data-action="watched">Mark ${scope} watched</button><button role="menuitem" data-action="unwatched">Mark ${scope} unwatched</button><div class="menu-divider"></div>${g.kind==='movie'?'<button role="menuitem" data-action="move">Move to folder</button>':''}<button role="menuitem" data-action="collection">Add to collection</button><button role="menuitem" data-action="cover">Fix cover match</button>${progressFor(g)&&!progressFor(g).nextUp?`<button role="menuitem" data-action="reset-progress">${g.kind==='series'?'Reset position: '+esc(progressLabel(progressFor(g))):'Reset playback position'}</button>`:''}<button role="menuitem" data-action="details">Open details</button>`;
  if(!menuRemote&&!menuSeason&&progressFor(g))cardMenu.insertAdjacentHTML('beforeend','<button role="menuitem" data-action="dismiss">'+tools.dismissLabel(g,progressFor(g))+'</button>');
@@ -1308,7 +1321,7 @@ cardMenu.addEventListener('click',async e=>{
  if(menuRemote){
   const listed=shelfCards.get(menuCard);
   if(!listed&&(menuMissing&&!sameShelf(menuMissing)||(menuSeason?!seasonCards.get(menuGroup)?.missing:!collectionFilms.title(menuGroup)&&!filmography.title(menuGroup))))return;
-  if(action==='collection'&&menuRemote.kind==='movie')collectionEditor.open({mode:'choose',tmdbMovie:menuRemote.art});
+  if(action==='collection')addMissingToCollection(menuRemote);
   else if(action==='visibility'&&menuMissing)await toggleHidden(menuMissing);
   else if(action==='details')listed?openTitleCard(menuCard):detail(menuGroup);
   return;

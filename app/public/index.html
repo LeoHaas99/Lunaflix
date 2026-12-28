@@ -146,7 +146,7 @@
      <div class="discovery-options" id="collectionTVFields">
      <label class="missing-filter"><input type="checkbox" id="showCollectionTV" aria-controls="collectionTVOptions"> Show missing TV shows</label>
      <label id="collectionTVOptions" hidden>Missing TV shows to include<select id="collectionTVScope"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
-     <small class="muted">With seasons shown separately, this also includes aired seasons missing from shows you own.</small>
+     <small class="muted">This adds TV suggestions and missing seasons in season view. Handpicked shows use the main missing titles filter.</small>
      </div>
      <label id="collectionReleaseField" class="missing-filter"><input type="checkbox" id="hideUnreleasedCollectionMovies" checked> Hide unreleased titles</label>
      <small class="muted" id="collectionReleaseHint">Also hides movies and shows without a known release or first air date. Owned titles are unaffected.</small>
@@ -257,7 +257,7 @@
     <label class="missing-filter"><input type="checkbox" name="showMissingCollectionTV" aria-describedby="defaultCollectionTVHint"> Show missing TV shows</label>
     <div class="discovery-options">
      <label>Missing TV shows to include<select name="collectionTVScope" aria-describedby="defaultCollectionTVHint"><option value="scripted">Scripted series &amp; miniseries only</option><option value="noTalk">Hide talk shows</option><option value="all">Show all TV shows</option></select></label>
-     <small class="muted" id="defaultCollectionTVHint">Applies across collections. With seasons shown separately, this also includes missing seasons of shows you own.</small>
+     <small class="muted" id="defaultCollectionTVHint">Applies to TV suggestions and missing seasons across collections. Handpicked shows use the main missing titles filter.</small>
     </div>
    </div>
    <div class="actions"><button type="submit" class="primary">Save browsing defaults</button></div>
@@ -357,12 +357,16 @@
    <button type="button" id="moreCollectionSources" class="secondary" hidden>More matches</button>
    <small id="collectionSourceStatus" class="muted" role="status"></small>
   </section>
-  <details id="tmdbMoviePicker"><summary>Movies from TMDB<span id="tmdbMovieCount"></span></summary>
-   <div class="tmdb-movie-tools"><p class="muted">Add a movie even if you don’t own it yet. Once you import it, you can play it from this collection.</p>
-    <div class="tmdb-movie-search"><label>Movie title or TMDB link<input id="tmdbMovieQuery" type="search" maxlength="200" autocomplete="off" placeholder="e.g. Lilo &amp; Stitch (2002)"></label><button type="button" class="secondary" id="findTMDBMovie">Search TMDB</button></div>
-    <ul class="collection-source-list movie-matches" id="tmdbMovieMatches" aria-label="Movie search results"></ul>
-    <button type="button" class="secondary" id="moreTMDBMovies" hidden>More matches</button><small class="muted" id="tmdbMovieStatus" role="status"></small>
-    <ul class="collection-source-list picked-movies" id="pickedTMDBMovies" aria-label="Movies picked from TMDB"></ul>
+  <details id="tmdbTitlePicker"><summary>Movies and TV shows from TMDB<span id="tmdbTitleCount"></span></summary>
+   <div class="tmdb-title-tools"><p class="muted">Add a movie or a whole TV show before you own it. You can play it here once you import the movie or an episode.</p>
+    <div class="tmdb-title-search">
+     <label>Search for<select id="tmdbTitleType"><option value="movie">Movie</option><option value="tv">TV show</option></select></label>
+     <label>Title or TMDB link<input id="tmdbTitleQuery" type="search" maxlength="200" autocomplete="off" placeholder="Title (year)"></label>
+     <button type="button" class="secondary" id="findTMDBTitle">Search TMDB</button>
+    </div>
+    <ul class="collection-source-list" id="tmdbTitleMatches" aria-label="TMDB title search results"></ul>
+    <button type="button" class="secondary" id="moreTMDBTitles" hidden>More matches</button><small class="muted" id="tmdbTitleStatus" role="status"></small>
+    <ul class="collection-source-list" id="pickedTMDBTitles" aria-label="Titles picked from TMDB"></ul>
    </div>
   </details>
   <p id="collectionMemberHint" class="muted" hidden>You can also include handpicked titles from your library.</p>

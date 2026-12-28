@@ -1,4 +1,5 @@
 import {searchKey} from './search.js';
+import {collectionPicks} from './collection-links.js';
 
 const same=(a,b)=>!!a&&!!b&&a.type===b.type&&a.id===b.id;
 const fold=s=>s.normalize('NFC').toLowerCase();
@@ -55,8 +56,8 @@ export function favoriteContents(entries,groups,collections,scope='all',query=''
    const collection=entry.type==='collection'&&byCollection.get(entry.id);
    const titles=entry.type==='director'?groups.filter(g=>g.kind==='movie'&&g.collections.includes(entry.name)):
     (collection?.members||[]).map(id=>byId.get(id)).filter(Boolean);
-   const picks=collection?.tmdbMovies;
-   if(match(entry.name)||titles.some(matches)||picks?.some(matches))shelves.push({entry,titles,picks});
+   const picks=collectionPicks(collection);
+   if(match(entry.name)||titles.some(matches)||picks.some(matches))shelves.push({entry,titles,picks});
   }
  }
  return {shelves,titles:[...selected]};

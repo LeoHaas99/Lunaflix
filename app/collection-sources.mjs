@@ -1,7 +1,7 @@
 import {creditMovies,creditSeries,isFeatureFilm,matchFilmLibrary,matchSeriesLibrary,fileTitleKeys,localDateKey} from './director-filmography.mjs';
 import {CollectionSeasons,validSeasonIds} from './collection-seasons.mjs';
 import {matchedId,creditedDirectors} from './director-review.mjs';
-import {collectionLinks,sourceKey} from './public/collection-links.js';
+import {collectionLinks,collectionPicks,hasCollectionTMDB,sourceKey} from './public/collection-links.js';
 import {collectionDiscoveryDefaults,validCollectionTV} from './public/browse-defaults.js';
 
 const week=7*24*60*60*1000;
@@ -108,30 +108,37 @@ export class CollectionSources {
    type,tmdbId:r.id,name:r.name.trim(),detail:type==='actor'?[r.known_for_department,...(r.known_for||[]).slice(0,3).map(f=>f.title||f.name)].filter(Boolean).join(' · '):r.origin_country||''
   })),nextPage:page<Math.min(result.total_pages,500)?page+1:null};
  }
- async searchMovies(query,page=1,year){
-  if(typeof query!=='string'||!query.trim()||query.trim().length>200||!goodId(page)||page>500||year!==undefined&&(!Number.isInteger(year)||year<1870||year>9999))throw new CollectionInputError('Enter a movie title or a TMDB movie link.');
-  const term=query.trim(),direct=term.match(/^(?:tmdb:|https:\/\/(?:www\.)?themoviedb\.org\/movie\/)(\d+)(?:-[^/?#]*)?\/?(?:[?#].*)?$/i);
+ searchMovies(query,page,year){return this.searchTitles('movie',query,page,year);}
+ searchShows(query,page,year){return this.searchTitles('tv',query,page,year);}
+ async searchTitles(media,query,page=1,year){
+  const tv=media==='tv',label=tv?'TV show':'movie',normalize=tv?creditSeries:creditMovies;
+  if(typeof query!=='string'||!query.trim()||query.trim().length>200||!goodId(page)||page>500||year!==undefined&&(!Number.isInteger(year)||year<1870||year>9999))throw new CollectionInputError('Enter a '+label+' title or a TMDB '+label+' link.');
+  const term=query.trim(),direct=term.match(/^(?:tmdb:|https:\/\/(?:www\.)?themoviedb\.org\/(movie|tv)\/)(\d+)(?:-[^/?#]*)?\/?(?:[?#].*)?$/i);
   if(direct){
-   const id=Number(direct[1]);if(!goodId(id))throw new CollectionInputError('Choose a valid TMDB movie.');
-   return {results:creditMovies([await this.art.api('movie/'+id,{language:'en-US'})]),nextPage:null};
+   const id=Number(direct[2]);
+   if(!goodId(id)||direct[1]&&direct[1].toLowerCase()!==media)throw new CollectionInputError('Choose a valid TMDB '+label+' link.');
+   const result=await this.art.api(media+'/'+id,{language:'en-US'});
+   if(result?.id!==id)throw Error('TMDB could not confirm this '+label+'.');
+   return {results:normalize([result]),nextPage:null};
   }
-  const result=await this.art.api('search/movie',{query:term,language:'en-US',page,year,include_adult:'false'});
+  const result=await this.art.api('search/'+media,{query:term,language:'en-US',page,[tv?'first_air_date_year':'year']:year,include_adult:'false'});
   if(!Array.isArray(result?.results))throw Error('TMDB returned an incomplete search. Please retry.');
-  return {results:creditMovies(result.results),nextPage:page<Math.min(result.total_pages,500)?page+1:null};
+  return {results:normalize(result.results),nextPage:page<Math.min(result.total_pages,500)?page+1:null};
  }
- async picksForSave(ids,existing){
-  const prior=existing?.tmdbMovies||[];
+ async picksForSave(ids,existing,media='movie'){
+  const tv=media==='tv',field=tv?'tmdbShows':'tmdbMovies',prior=existing?.[field]||[];
   if(ids===undefined)return prior;
-  if(!Array.isArray(ids)||ids.some(id=>!goodId(id)))throw new CollectionInputError('Choose movies from the TMDB search results.');
-  const saved=new Map(this.get('customCollections',[]).flatMap(c=>c.tmdbMovies||[]).map(f=>[f.tmdbId,f])),picks=[];
+  if(!Array.isArray(ids)||ids.some(id=>!goodId(id)))throw new CollectionInputError('Choose '+(tv?'TV shows':'movies')+' from the TMDB search results.');
+  const saved=new Map(this.get('customCollections',[]).flatMap(c=>c[field]||[]).map(f=>[f.tmdbId,f])),picks=[];
   for(const f of prior)saved.set(f.tmdbId,f);
   for(const id of unique(ids)){
    if(saved.has(id)){picks.push(saved.get(id));continue;}
-   // Verify new picks at TMDB. Persist the movie with the collection, separate from disposable source caches.
-   const m=await this.art.api('movie/'+id,{language:'en-US',append_to_response:'keywords,release_dates'});
-   const [film]=creditMovies([m]);
-   if(film?.tmdbId!==id||!Object.hasOwn(m,'runtime')||!Array.isArray(m.genres))throw Error('TMDB could not confirm this movie. No changes were saved.');
-   picks.push({...film,feature:isFeatureFilm(m),saved:this.now()});
+   // Persist verified titles with the collection, separate from disposable credit caches.
+   const m=await this.art.api(media+'/'+id,{language:'en-US',...(!tv?{append_to_response:'keywords,release_dates'}:{})});
+   const [title]=(tv?creditSeries:creditMovies)([m]);
+   if(title?.tmdbId!==id||!Object.hasOwn(m,tv?'first_air_date':'runtime')||!Array.isArray(m.genres))throw Error('TMDB could not confirm this '+(tv?'TV show':'movie')+'. No changes were saved.');
+   if(tv)this.seasons.remember(id,m);
+   picks.push({...title,...(!tv?{feature:isFeatureFilm(m)}:{}),saved:this.now()});
   }
   return picks;
  }
@@ -285,6 +292,7 @@ export class CollectionSources {
   const local=this.localShows(files);
   if(!record)return new Set(local.values()); // The TV Shows view only knows shows on disk.
   const links=collectionLinks(record),known=new Set(links.flatMap(s=>(this.get(key(s,'tv'),null)?.shows||[]).map(s=>s.tmdbId)));
+  for(const show of record.tmdbShows||[])known.add(show.tmdbId);
   const owned=new Set([...record.members,...this.localMatches(links,files)]);
   for(const [group,tmdbId] of local)if(owned.has(group))known.add(tmdbId);
   return known;
@@ -332,17 +340,18 @@ export class CollectionSources {
   });
  }
  describe(record,files){
-  const links=collectionLinks(record),picks=record.tmdbMovies||[];if(!links.length&&!picks.length)return record;
+  if(!hasCollectionTMDB(record))return record;
+  const links=collectionLinks(record),picks=record.tmdbMovies||[],showPicks=record.tmdbShows||[];
   const movieLists=[...links.map(s=>this.get(key(s),null)).filter(Boolean),{films:picks}];
   const owned=this.match(unionCredits(movieLists,'films'),files).owned;
-  const shows=unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows');
+  const shows=unionCredits([{shows:showPicks},...links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean)],'shows');
   owned.push(...matchSeriesLibrary(shows,files,this.art.metadata).owned,...this.localMatches(links,files));
   return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
  async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,highlights=false,offset=0,batchSize=48,tvFilter=collectionDiscoveryDefaults().tv,excluded}={},signal){
   signal?.throwIfAborted();
-  const links=collectionLinks(record),picks=record.tmdbMovies||[];
-  if(!links.length&&!picks.length)throw new CollectionInputError('Open a collection with linked sources or TMDB movies first.');
+  if(!hasCollectionTMDB(record))throw new CollectionInputError('Open a collection with linked sources or TMDB titles first.');
+  const links=collectionLinks(record),picks=record.tmdbMovies||[],showPicks=record.tmdbShows||[];
   if(![showMissing,releasedOnly,refresh,highlights].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0||!Number.isInteger(batchSize)||batchSize<1||batchSize>48)throw new CollectionInputError('Choose valid collection filters.');
   if(!validCollectionTV(tvFilter))throw new CollectionInputError('Choose a valid filter for missing TV shows.');
   const includeTV=links.length>0&&tvFilter.enabled,needTV=includeTV&&showMissing,movies=[],tv=[],unavailableSources=[];let error;
@@ -356,33 +365,40 @@ export class CollectionSources {
     (media==='tv'?tv:movies).push(saved?{...saved,stale:this.now()-saved.saved>=week}:await this.catalogue(source,refresh,media,signal,highlights));
    }catch(e){if(e.name==='AbortError'||e.retryAt)throw e;error=e;unavailableSources.push(source.name+(needTV?(media==='tv'?' (TV)':' (movies)'):''));}
   }
-  const lists=[...movies,...tv];if(!lists.length&&!picks.length)throw error;
-  const checkedAt=lists.length?Math.min(...lists.map(c=>c.saved)):Math.max(...picks.map(f=>f.saved));
+  const lists=[...movies,...tv];if(!lists.length&&!picks.length&&!showPicks.length)throw error;
+  const checkedAt=lists.length?Math.min(...lists.map(c=>c.saved)):Math.max(...collectionPicks(record).map(f=>f.saved));
   const pickedTypes=new Map(picks.map(f=>[f.tmdbId,{feature:f.feature,saved:f.saved}]));
   const credits={films:unionCredits([...movies,{films:picks}],'films'),saved:checkedAt,stale:movies.length>0&&movies.every(c=>c.stale)};
   const matchMovies=()=>this.match(credits.films,readItems());
   let filtered={movies:[],stale:credits.stale,checkedAt,unverified:0};
   if(showMissing&&(movies.length||picks.length)&&(offset===0||scope==='features')){
    try{filtered=await this.filmographies.selectMissing(credits,()=>matchMovies().missing,{scope,refresh,releasedOnly,offset,limit:scope==='features'?batchSize:Infinity,dateOnly:true,excluded:excluded?.movie,pickedTypes,signal});}
-   catch(e){if(e.name==='AbortError'||e.retryAt||!tv.length)throw e;unavailableSources.push('movie details');}
+   catch(e){if(e.name==='AbortError'||e.retryAt||!tv.length&&!showPicks.length)throw e;unavailableSources.push('movie details');}
   }
   const localOK=!links.length||await this.warmOwned(readItems(),signal);
-  const allShows=unionCredits(tv,'shows'),savedShows=needTV?allShows:unionCredits(links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean),'shows'),today=localDateKey(this.now()),needsTypes=includeTV&&showMissing&&tvFilter.scope!=='all';
+  // Handpicked shows follow the main missing-title switch. The optional TV feed
+  // and its type checks apply only to additional actor/studio suggestions.
+  const pickedShows=new Set(showPicks.map(s=>s.tmdbId));
+  const feedsForMatch=needTV?tv:links.map(s=>this.get(key(s,'tv'),null)).filter(Boolean);
+  const allShows=unionCredits([{shows:showPicks},...feedsForMatch],'shows');
+  const today=localDateKey(this.now()),needsTypes=needTV&&tvFilter.scope!=='all';
   const matchSeries=()=>matchSeriesLibrary(allShows,readItems(),this.art.metadata);
-  const missingShows=includeTV&&showMissing?matchSeries().missing.filter(s=>!releasedOnly||(s.releaseDate&&s.releaseDate<=today)):[];
+  const missingShows=showMissing&&(needTV||pickedShows.size)?matchSeries().missing.filter(s=>
+   (needTV||pickedShows.has(s.tmdbId))&&(!releasedOnly||(s.releaseDate&&s.releaseDate<=today))):[];
   const tvPage=needsTypes?missingShows.slice(offset,offset+batchSize):offset===0?missingShows:[];
   const page=excluded?.tv?.size?tvPage.filter(s=>!excluded.tv.has(s.tmdbId)):tvPage;
-  if(needsTypes)await this.warmTypes(page,tvFilter.scope,refresh,signal);
+  const suggestions=needsTypes?page.filter(s=>!pickedShows.has(s.tmdbId)):[];
+  if(suggestions.length)await this.warmTypes(suggestions,tvFilter.scope,refresh,signal);
   signal?.throwIfAborted();
-  const series=needTV?matchSeries():matchSeriesLibrary(savedShows,readItems(),this.art.metadata),stillMissing=new Set(series.missing.map(s=>s.tmdbId));
-  const shows=page.filter(s=>stillMissing.has(s.tmdbId)&&this.showAllowed(s,tvFilter.scope));
-  const check=needsTypes?page.filter(s=>!this.isTalk(s,this.typeInfo(s.tmdbId))):[];
+  const series=matchSeries(),stillMissing=new Set(series.missing.map(s=>s.tmdbId));
+  const shows=page.filter(s=>stillMissing.has(s.tmdbId)&&(pickedShows.has(s.tmdbId)||this.showAllowed(s,tvFilter.scope)));
+  const check=suggestions.filter(s=>!this.isTalk(s,this.typeInfo(s.tmdbId)));
   const unknown=check.filter(s=>!this.typeInfo(s.tmdbId)?.type).length;
   const nextTV=needsTypes&&offset+batchSize<missingShows.length?offset+batchSize:null;
   const progress={checked:(filtered.progress?.checked||0)+(needsTypes?Math.min(offset+tvPage.length,missingShows.length):0),total:(filtered.progress?.total||0)+(needsTypes?missingShows.length:0)};
   const staleTypes=check.some(s=>{const t=this.typeInfo(s.tmdbId);return t&&this.now()-t.saved>=week;});
   const films=matchMovies();
-  return {...filtered,progress,...(includeTV?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),
+  return {...filtered,progress,...(includeTV||pickedShows.size?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),
    owned:unique([...films.owned,...series.owned,...this.localMatches(links,readItems())]),
    ...(!offset&&lists.every(c=>c.withVotes)?{ownedVotes:{...films.ownedVotes,...series.ownedVotes}}:{}),
    unverified:(filtered.unverified||0)+unknown,stale:filtered.stale||!localOK||staleTypes||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};

@@ -3,6 +3,7 @@ import {movieLabel} from './movie-formats.mjs';
 import {languageCode} from './public/audio.js';
 import {creditedDirectors,matchedId} from './director-review.mjs';
 import {titleVotes} from './tmdb.mjs';
+import {collectionPicks} from './public/collection-links.js';
 
 const day=86400000;
 const realId=n=>Number.isSafeInteger(n)&&n>0;
@@ -60,7 +61,7 @@ export function filmInfo({art,provider,get,put,probe}){
    return titles.sort((a,b)=>(b.releaseDate||'').localeCompare(a.releaseDate||''));
   });
  }
- // Older matches and handpicked movies may predate vote counts. Resolve only
+ // Older matches and handpicked titles may predate vote counts. Resolve only
  // library groups or saved picks, never arbitrary TMDB IDs supplied by a client.
  async function shelfVotes(ids,includePicks=false){
   const requested=new Set(ids),matches=new Map(),links=get('movieDirectorLinks',{});
@@ -71,9 +72,9 @@ export function filmInfo({art,provider,get,put,probe}){
    if(realId(tmdbId))matches.set(groupId,{tmdbId,media:tv?'tv':'movie'});
   }
   if(includePicks&&ids.some(id=>id.startsWith('tmdb-missing:'))){
-   for(const c of get('customCollections',[]))for(const {tmdbId} of c.tmdbMovies||[]){
-    const key='tmdb-missing:'+tmdbId;
-    if(requested.has(key)&&realId(tmdbId))matches.set(key,{media:'movie',tmdbId});
+   for(const c of get('customCollections',[]))for(const {tmdbId,media='movie'} of collectionPicks(c)){
+    const key=(media==='tv'?'tmdb-missing:tv:':'tmdb-missing:')+tmdbId;
+    if(requested.has(key)&&realId(tmdbId))matches.set(key,{media,tmdbId});
    }
   }
   const configured=art.status().configured;

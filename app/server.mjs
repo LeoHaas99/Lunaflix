@@ -604,9 +604,10 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,{id,media,tmdbId,hidden});
    }
    if(url.pathname==='/api/collections/tv-filter')return json(res,410,{error:'Reload Lunaflix to use the shared Collections filters.'});
-   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/filmography','/api/collections/seasons','/api/series/seasons'].includes(url.pathname)){
+   if(['/api/collections/sources','/api/collections/movie-search','/api/collections/tv-search','/api/collections/filmography','/api/collections/seasons','/api/series/seasons'].includes(url.pathname)){
     try{
      if(url.pathname.endsWith('/movie-search'))return json(res,200,await collectionSources.searchMovies(arg.query,arg.page,arg.year));
+     if(url.pathname.endsWith('/tv-search'))return json(res,200,await collectionSources.searchShows(arg.query,arg.page,arg.year));
      if(url.pathname.endsWith('/sources'))return json(res,200,await collectionSources.search(arg.type,arg.query,arg.page));
      const librarySeries=url.pathname==='/api/series/seasons';
      const record=librarySeries?null:get('customCollections',[]).find(c=>c.id===arg.id);
@@ -640,17 +641,20 @@ const server=http.createServer(async(req,res)=>{
     for(const id of existing?.members||[])valid.add(id);
     if(!Array.isArray(arg.members)||arg.members.some(id=>typeof id!=='string'||!valid.has(id)))return json(res,400,{error:'Choose movies or whole TV shows from your library.'});
     if(saved.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    let sources,tmdbMovies;
+    let sources,tmdbMovies,tmdbShows;
     if(arg.previousTmdbMovieIds!==undefined&&JSON.stringify(arg.previousTmdbMovieIds)!==JSON.stringify((existing?.tmdbMovies||[]).map(f=>f.tmdbId)))return json(res,409,{error:'This collection’s TMDB movies changed. Reopen the editor and try again.'});
+    if(arg.previousTmdbShowIds!==undefined&&JSON.stringify(arg.previousTmdbShowIds)!==JSON.stringify((existing?.tmdbShows||[]).map(f=>f.tmdbId)))return json(res,409,{error:'This collection’s TMDB shows changed. Reopen the editor and try again.'});
     try{
      sources=sourcesForSave(arg,existing);tmdbMovies=await collectionSources.picksForSave(arg.tmdbMovieIds,existing);
+     tmdbShows=await collectionSources.picksForSave(arg.tmdbShowIds,existing,'tv');
      if(sources.length)await collectionSources.prepare(sources,existing,items);
     }
     catch(e){return json(res,e instanceof CollectionInputError?400:502,{error:e.message});}
     const latest=get('customCollections',[]);
     if(existing&&JSON.stringify(existing)!==JSON.stringify(latest.find(c=>c.id===existing.id)))return json(res,409,{error:'This collection changed while you were editing. Reopen it and try again.'});
     if(latest.some(c=>c.id!==arg.id&&c.name.toLowerCase()===arg.name.trim().toLowerCase()))return json(res,409,{error:'That collection name already exists.'});
-    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],...(tmdbMovies.length?{tmdbMovies}:{}),...(sources.length?{source:sources[0]}:{}),...(sources.length>1?{sources}:{})};
+    const entry={id:arg.id||randomBytes(16).toString('hex'),name:arg.name.trim(),members:[...new Set(arg.members)],
+     ...(tmdbMovies.length?{tmdbMovies}:{}),...(tmdbShows.length?{tmdbShows}:{}),...(sources.length?{source:sources[0]}:{}),...(sources.length>1?{sources}:{})};
     put('customCollections',[...latest.filter(c=>c.id!==entry.id),entry]);
     return json(res,200,{collection:collectionSources.describe(entry,items)});
    }

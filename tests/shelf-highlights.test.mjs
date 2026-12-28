@@ -93,17 +93,17 @@ test('legacy lookups validate local and picked identities, cache by media and wo
  const calls=[];
  const {art,get,put}=fixture(async route=>{
   calls.push(route);
-  return route==='movie/2'?movie(2,0):movie(1,route==='tv/1'?80:50);
+  return route==='movie/2'?movie(2,0):route==='tv/2'?movie(2,60):movie(1,route==='tv/1'?80:50);
  });
- put('customCollections',[{tmdbMovies:[{tmdbId:2}]}]);
+ put('customCollections',[{tmdbMovies:[{tmdbId:2}],tmdbShows:[{tmdbId:2,media:'tv'}]}]);
  const info=filmInfo({art,get,put,provider:providers(get,put)});
- const ids=['local','show','local','unknown','tmdb-missing:2','tmdb-missing:99'];
+ const ids=['local','show','local','unknown','tmdb-missing:2','tmdb-missing:tv:2','tmdb-missing:99','tmdb-missing:tv:99'];
  assert.deepEqual(await info.shelfVotes(ids),{local:50,show:80});
- const expected={local:50,show:80,'tmdb-missing:2':0};
+ const expected={local:50,show:80,'tmdb-missing:2':0,'tmdb-missing:tv:2':60};
  assert.deepEqual(await info.shelfVotes(ids,true),expected);
  art.status=()=>({configured:false});
  assert.deepEqual(await info.shelfVotes(ids,true),expected);
- assert.deepEqual(calls.sort(),['movie/1','movie/2','tv/1']);
+ assert.deepEqual(calls.sort(),['movie/1','movie/2','tv/1','tv/2']);
 });
 
 test('only the current shelf requests another batch and missing credits never trigger a detail crawl',async()=>{

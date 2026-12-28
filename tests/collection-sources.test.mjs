@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {setImmediate as tick} from 'node:timers/promises';
 import {CollectionSources,collectionSource,sourcesForSave} from '../app/collection-sources.mjs';
 import {DirectorFilmography,matchFilmLibrary,creditMovies} from '../app/director-filmography.mjs';
-import {collectionLinks,sourceKey} from '../app/public/collection-links.js';
+import {collectionLinks,sourceKey,hasCollectionTMDB} from '../app/public/collection-links.js';
 import {createFilmography,createMovieDirectorCredits} from '../app/public/director-filmography.js';
 
 const actor={type:'actor',tmdbId:42,name:'Performer'},studio={type:'studio',tmdbId:42,name:'Company'};
@@ -189,6 +189,69 @@ test('TMDB movie picks use the verified movie ID, distinguish remakes and surviv
  art.metadata.owned={media:'movie',tmdbId:11};art.metadata.remake={media:'movie',tmdbId:12};
  const after=await shelf({excluded:{movie:new Set([11])}});assert.deepEqual(after.owned,['owned']);assert.deepEqual(byId(after.movies),[13]);
  assert.deepEqual(service.describe(record,files).members,['owned']);assert.equal(calls.length,before);
+});
+test('TV picks verify the series, use first air years, and survive offline until an episode is imported',async()=>{
+ const first=seriesRow(11,'The Case','2021-02-11'),seasons=[{season_number:1,air_date:first.first_air_date}];
+ const {service,store,calls,art}=setup((route,p)=>{
+  if(route==='search/tv'){
+   assert.equal(p.first_air_date_year,2021);assert.equal(p.page,2);
+   return {total_pages:3,results:[first,first]};
+  }
+  if(route==='tv/11')return {...first,genres:[],seasons,type:'Scripted',vote_count:89};
+  if(route==='tv/12')return {...seriesRow(12,'Later','2099-01-01'),genres:[]};
+  if(route==='tv/13')return {...first,genres:[]};
+  throw Error('Unexpected request '+route);
+ });
+ const search=await service.searchShows('The Case',2,2021);
+ assert.equal(search.nextPage,3);assert.equal(search.results.length,1);
+ assert.equal(search.results[0].media,'tv');assert.equal(search.results[0].releaseDate,'2021-02-11');
+ const direct=await service.searchShows('https://www.themoviedb.org/tv/11-the-case?language=en');
+ assert.equal(direct.results[0].title,'The Case');assert.equal(direct.nextPage,null);
+ await assert.rejects(service.searchShows('https://www.themoviedb.org/movie/11'),/TV show/);
+ await assert.rejects(service.searchMovies('https://www.themoviedb.org/tv/11'),/movie/);
+ await assert.rejects(service.picksForSave([13],null,'tv'),/confirm/);
+ store.set('customCollections',[{tmdbMovies:[{tmdbId:11,title:'Same ID movie'}]}]);
+ const picks=await service.picksForSave([11,11,12],null,'tv'),c={id:'tv',members:[],tmdbShows:picks};
+ assert.ok(hasCollectionTMDB(c));assert.deepEqual(picks.map(s=>s.title),['The Case','Later']);
+ assert.equal(picks[0].voteCount,89);
+ const before=calls.length;
+ const {rows}=await service.seasonDates(c,[],[11,99]);
+ assert.deepEqual(rows[11].seasons,[{number:1,airDate:'2021-02-11'}]);assert.equal(rows[99],undefined);
+ store.clear();store.set('customCollections',[c]);
+ assert.deepEqual(await service.picksForSave([11],null,'tv'),[picks[0]]);
+ const files=[file('film','The Case',2021)];art.metadata.film={media:'movie',tmdbId:11};
+ const shelf=opts=>service.shelf(c,()=>files,opts);
+ assert.deepEqual((await shelf({scope:'features'})).shows,[picks[0]]);
+ assert.deepEqual((await shelf({releasedOnly:false})).shows,picks);
+ assert.deepEqual((await shelf({showMissing:false})).shows,[]);
+ assert.deepEqual((await shelf({excluded:{tv:new Set([11])}})).shows,[]);
+ files.push(file('episode','Renamed',2021,'series'));art.metadata.episode={media:'tv',tmdbId:11};
+ const owned=await shelf({excluded:{tv:new Set([11])}});
+ assert.deepEqual(owned.owned,['episode']);assert.deepEqual(owned.shows,[]);
+ assert.deepEqual(service.describe(c,files).members,['episode']);
+ assert.deepEqual(service.describe(c,files).manualMembers,[]);
+ assert.equal(calls.length,before);
+});
+test('TV picks and linked credits merge once, without enabling extra TV suggestions or classifying picks',async()=>{
+ const {service,calls}=setup(route=>{
+  if(route==='person/42/movie_credits')return {cast:[row(11)]};
+  if(route==='person/42/tv_credits')return {cast:[seriesRow(11,'Handpicked'),seriesRow(12,'Suggestion')]};
+  if(route==='tv/12')return {id:12,type:'Scripted',genres:[]};
+  throw Error('Unexpected request '+route);
+ });
+ const show={tmdbId:11,media:'tv',title:'Handpicked',releaseDate:'2010-01-01',saved:Date.now()};
+ const c={...record(actor),tmdbShows:[show]};
+ const shelf=opts=>service.shelf(c,()=>[],opts);
+ const initial=await shelf();
+ assert.deepEqual(initial.shows.map(s=>s.tmdbId),[11]);assert.equal(initial.movies[0].tmdbId,11);
+ assert.deepEqual(calls.map(c=>c[0]),['person/42/movie_credits']);
+ const tvFilter={enabled:true,scope:'scripted'};
+ const page=await shelf({tvFilter,batchSize:1});assert.equal(page.nextOffset,1);
+ assert.deepEqual(page.shows.map(s=>s.tmdbId),[11]);
+ assert.deepEqual((await shelf({tvFilter,offset:1,batchSize:1})).shows.map(s=>s.tmdbId),[12]);
+ assert.ok(!calls.some(([r])=>r==='tv/11'));
+ assert.deepEqual((await shelf()).shows.map(s=>s.tmdbId),[11]);
+ assert.deepEqual((await shelf({tvFilter})).shows.map(s=>s.tmdbId),[11,12]);
 });
 test('new and legacy collection saves keep only the actor and studio identities',()=>{
  const actorB={...actor,tmdbId:52},studioB={...studio,tmdbId:53},old={source:tv(studio),sources:[tv(studio),actor,studioB,tv(actorB)]};
