@@ -14,8 +14,8 @@ const files=[
  {...movie,id:'b'.repeat(24),duration:8000,edition:'Extended'},
  {...movie,id:'c'.repeat(24),groupId:'film2',title:'Delta',year:2010,duration:5100,addedAt:100,poster:'cover'},
  {...movie,id:'d'.repeat(24),groupId:'film3',title:'Charade',year:1990,collection:'Jones',addedAt:4},
- {...episode,id:'e'.repeat(24),episode:2,season:2},
- {...episode,id:'f'.repeat(24),episode:1},
+ {...episode,id:'e'.repeat(24),episode:2,season:2,addedAt:80},
+ {...episode,id:'f'.repeat(24),episode:1,addedAt:1},
 ];
 const art={film:{releaseDate:'1999-12-31'},show:{releaseDate:'2020-02-12',overview:'A series.'}};
 const person={name:'Chloé Winter',shelf:'Winter',key:'person:42'};
@@ -106,13 +106,23 @@ test('runtime ranges consider alternate editions and release, runtime, addition 
   assert.deepEqual(ids(query('all',{length}).titles),[id]);
  }
  assert.deepEqual(ids(query('movie',{sort:'longest'}).titles),['film','film2','film3']);
- assert.deepEqual(ids(query('recent').titles),['film2','film','film3']);
  assert.deepEqual(ids(query('all',{sort:'newest'}).titles),['show','film2','film','film3']);
  const ranks=new Map();
  const random=()=>ids(query('movie',{sort:'random'},'',null,ranks).titles);
  const first=random();
  assert.deepEqual(ids(query('movie',{sort:'random',status:'unwatched'},'',null,ranks).titles),first.filter(id=>id!=='film'));
  assert.deepEqual(random(),first);
+});
+
+test('phone Recently Added mixes movies and shows by latest episode and supports type filters and search',()=>{
+ assert.deepEqual(ids(query('recent').titles),['film2','show','film','film3']);
+ assert.deepEqual(ids(query('recent',{kind:'movie'}).titles),['film2','film','film3']);
+ assert.deepEqual(ids(query('recent',{kind:'series'}).titles),['show']);
+ assert.deepEqual(ids(query('recent',{},'north').titles),['show']);
+ const {fields,sorts}=browseControls('recent','series');
+ assert.ok(fields.kind);
+ assert.ok(sorts.lastAdded);
+ assert.equal(fields.length,false);
 });
 
 test('favorite shelves do not save every movie and legacy folder favorites can be removed',()=>{
@@ -214,6 +224,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.deepEqual(await (await get('/api/home/categories')).json(),{rows:[],loading:true});
  assert.equal(JSON.stringify(catalog).includes('private'),false);
  assert.equal(catalog.items[0].addedAt,15);
+ assert.equal(catalog.items[4].addedAt,80);
  const families={directorFamilies:{Winter:'Winter'},familyLookupPending:false};
  assert.deepEqual(catalog.browse,{...browse,...families});
  assert.deepEqual(await (await get('/api/director-families')).json(),families);

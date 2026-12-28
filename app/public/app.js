@@ -440,7 +440,7 @@ function render(){
    sections=favoriteSections(list,shelves);
    savedCount=shelves.length+list.length;
   }
-  // On TV the two Home tabs share a grid. Switching to recent movies must
+  // On TV the two Home tabs share a grid. Switching to Recently Added must
   // leave the Home banner and its resume target on the current watch list.
   tools.news(home&&row==='watch');
   const bannerList=home&&row==='recent'?list:null;
@@ -564,7 +564,7 @@ function render(){
    $('#empty').textContent=message;
   }else $('#empty').textContent=home?continueEmptyMessage():record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
-  if(home&&row!=='watch')$('#empty').textContent={recent:'No films in your library yet.',search:'No titles match your search.'}[row];
+  if(home&&row!=='watch')$('#empty').textContent={recent:'No recent additions yet.',search:'No titles match your search.'}[row];
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
   if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Open a movie, show, director or collection and select the heart to save it here.':$('#search').value?'No favorites match your search.':'No favorites in this category yet.';
  }finally{

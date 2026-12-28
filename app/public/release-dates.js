@@ -47,6 +47,8 @@ export function sortCollections(entries,sort,ranks){
  });
 }
 export const shelfVoteCount=(group,artwork)=>group.voteCount??artwork?.[group.id]?.voteCount??group.art?.voteCount;
+const dated=file=>Number.isFinite(file.addedAt)&&file.addedAt>0;
+export const hasAddedDate=group=>group.files?.some(dated);
 export function sortCatalogue(groups,artwork,sort,ranks){
  if(sort==='random')return shuffled(groups,group=>group.id,ranks);
  if(sort==='highlights'){
@@ -56,8 +58,10 @@ export function sortCatalogue(groups,artwork,sort,ranks){
  if(sort==='lastAdded'||sort==='firstAdded'){
   const direction=sort==='firstAdded'?1:-1;
   return groups.map(group=>{
-   const dates=(group.files||[]).map(file=>file.addedAt).filter(date=>Number.isFinite(date)&&date>0);
-   return {group,date:dates.length?Math.min(...dates):null};
+   // A new episode brings a show back. Another edition keeps the movie's original date.
+   const dates=(group.files||[]).filter(dated).map(file=>file.addedAt);
+   const pick=group.kind==='series'&&sort==='lastAdded'?Math.max:Math.min;
+   return {group,date:dates.length?pick(...dates):null};
   }).sort((a,b)=>Number(!a.date)-Number(!b.date)||direction*(a.date-b.date)||byTitle(a.group,b.group))
    .map(entry=>entry.group);
  }

@@ -398,7 +398,7 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   if(shelf&&!shelf.count)return ['No titles on this PC','This collection has no titles in your library.'];
   if(filtered)return ['No matches','Try another search or change your filters.',true];
   if(view==='continue')return ['Nothing to continue yet','Start a movie or show to see it here. Your next episode will appear here too.'];
-  if(view==='recent')return ['No recent movies','Movies with an added date will appear here.'];
+  if(view==='recent')return ['No recent additions yet','Add a movie or an episode on the PC to see it here.'];
   if(view==='director'&&library.shelves.some(s=>s.type==='director'&&s.count===1))
    return ['No directors to show','Try including directors with only one movie in Filters.'];
   if(view==='collection')return ['No collections yet','Create a collection on the PC to see it here.'];
@@ -502,8 +502,8 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
    $('save-shelf').hidden=!shelf;
    $('return').hidden=!shelf;
    search.value=screen.query;
-   const label=shelf?'Search this shelf':view==='series'?'Search TV shows':view==='continue'?'Search titles':
-    view==='movie'||view==='recent'?'Search movies':directory(view)||view==='favorites'?'Search '+names[view].toLowerCase():'Search library';
+   const label=shelf?'Search this shelf':view==='series'?'Search TV shows':view==='continue'||view==='recent'?'Search titles':
+    view==='movie'?'Search movies':directory(view)||view==='favorites'?'Search '+names[view].toLowerCase():'Search library';
    search.setAttribute('aria-label',label);
    search.placeholder=matchMedia('(max-width:23rem)').matches?'Search':label;
   }

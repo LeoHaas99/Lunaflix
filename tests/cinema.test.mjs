@@ -60,9 +60,19 @@ test('Recently Added follows the original addition date across editions and leav
  assert.deepEqual(homeTitles(titles),[sequel,movie]);
  assert.deepEqual(titles,[movie,sequel,show]);
 });
+test('one new episode brings the whole show back to Recently Added, once',()=>{
+ const pilot={...show,id:'pilot',files:[{season:1,episode:1,addedAt:150}]};
+ const returning={...show,files:[...show.files,{season:2,episode:1,addedAt:50}]};
+ const library=[movie,returning,pilot,sequel];
+ assert.deepEqual(homeTitles(library),[sequel,pilot,movie,returning]);
+ returning.files.push({season:1,episode:1,addedAt:250});
+ assert.deepEqual(homeTitles(library),[returning,sequel,pilot,movie]);
+ assert.deepEqual(returning.files.map(f=>[f.season,f.episode]),[[1,2],[2,1],[1,1]]);
+});
 test('Recently Added stops at the newest 30 and search still finds older movies',()=>{
  const films=Array.from({length:45},(_,i)=>({...movie,id:String(i),title:'Movie '+i,files:[{addedAt:i+1}]}));
- assert.deepEqual(homeTitles(films),films.slice(-30).reverse());
+ const series={...show,files:[{addedAt:46}]};
+ assert.deepEqual(homeTitles([...films,series]),[series,...films.slice(-29).reverse()]);
  assert.deepEqual(homeTitles(films,'Movie 0'),[films[0]]);
 });
 test('Home rows clamp at both ends and offscreen pages cannot receive focus',()=>{

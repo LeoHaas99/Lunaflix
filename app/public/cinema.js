@@ -1,4 +1,4 @@
-import {movieSeconds, sortCatalogue, yearLabel} from './release-dates.js';
+import {hasAddedDate, movieSeconds, sortCatalogue, yearLabel} from './release-dates.js';
 import {seasonName} from './collection-seasons.js';
 import {missingTitle} from './director-filmography.js';
 import {searchKey} from './search.js';
@@ -130,8 +130,8 @@ const recentLimit = 30;
 export function homeTitles(groups, query = '') {
   const q = searchKey(query.trim());
   if (q) return groups.filter(g => searchKey([g.title, g.year, ...g.collections, ...(g.directors || [])].join(' ')).includes(q));
-  // Scans track addition dates per film, shared across its editions.
-  return sortCatalogue(groups.filter(g => g.kind === 'movie'), {}, 'lastAdded').slice(0, recentLimit);
+  const recent = groups.filter(g => g.kind === 'movie' || hasAddedDate(g));
+  return sortCatalogue(recent, {}, 'lastAdded').slice(0, recentLimit);
 }
 
 // Home, recommendations and cast use the same arrows and sliding track.

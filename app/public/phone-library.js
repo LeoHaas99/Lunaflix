@@ -1,12 +1,13 @@
 import {continueOnPhone as continueFor,continueList} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {searchKey as fold} from './search.js';
-import {sortCatalogue,sortCollections,sortDirectors,yearLabel} from './release-dates.js';
+import {hasAddedDate,sortCatalogue,sortCollections,sortDirectors,yearLabel} from './release-dates.js';
 
 export const titleSorts={title:'Title A–Z',newest:'Newest first',oldest:'Oldest first',lastAdded:'Last added',firstAdded:'First added',shortest:'Shortest first',longest:'Longest first',random:'Random'};
 export const resumeSorts={recent:'Last watched',remaining:'Fewest minutes left',oldest:'Least recently watched',title:'Title A–Z'};
 export const shelfSorts={name:'Name A–Z',nameDesc:'Name Z–A',mostTitles:'Most titles',fewestTitles:'Fewest titles',random:'Random'};
 const seriesSorts={title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:titleSorts.random};
+const recentSeriesSorts={...seriesSorts,lastAdded:titleSorts.lastAdded,firstAdded:titleSorts.firstAdded};
 const shelfTitleSorts={highlights:'Highlights',...titleSorts};
 const shelfSeriesSorts={highlights:'Highlights',...seriesSorts};
 const favoriteSorts={title:'Name A–Z',nameDesc:'Name Z–A',random:'Random'};
@@ -75,7 +76,7 @@ export function initialFilters(view){
 // filter should never be able to remove a title from a different view.
 export function browseControls(view,kind='',shelf){
  const saved=view==='favorites',resume=view==='continue',directory=directoryKind(view);
- const fixed=['movie','series','recent','director'].includes(view)||shelf?.type==='director';
+ const fixed=['movie','series','director'].includes(view)||shelf?.type==='director';
  const tv=view==='series'||!fixed&&kind==='series';
  const shortcuts=saved&&directoryKind(kind);
  const fields={
@@ -86,6 +87,7 @@ export function browseControls(view,kind='',shelf){
  };
  const inShelf=view==='shelf';
  const sorts=saved?favoriteSorts:resume?resumeSorts:view==='director'?directorSorts:view==='collection'?shelfSorts:
+  tv&&view==='recent'?recentSeriesSorts:
   tv?(inShelf&&shelf?shelfSeriesSorts:seriesSorts):inShelf?shelfTitleSorts:titleSorts;
  const tab=saved||view==='director'?null:resume?'kind':view==='collection'?'source':'status';
  return {fields,sorts,tab};
@@ -114,7 +116,7 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
  const {kind,status,director,collection,year,length,missing,starred,sort,singles}=filters;
  const term=fold(query.trim());
  const directory=directoryKind(view),saved=view==='favorites';
- const type=view==='recent'?'movie':['movie','series'].includes(view)?view:directoryKind(kind)?'':kind;
+ const type=['movie','series'].includes(view)?view:directoryKind(kind)?'':kind;
  const progress=g=>continueFor(g,history.positions);
  function matches(group){
   if(type&&type!==group.kind||missing&&group.poster)return false;
@@ -138,7 +140,7 @@ export function filterLibrary(library,history,{view,shelf,query='',filters,conve
   return {shelves:sortCollections(rows.map(c=>({c,titles:c.titles})),sort,ranks).map(({c})=>c),titles:[]};
  }
  let titles=(saved&&directoryKind(kind)?[]:shelf?.titles||groups).filter(group=>(!term||group.terms.includes(term))&&matches(group)&&
-  (!(saved||starred)||savedEntry(group,history))&&(view!=='recent'||group.files.some(f=>f.addedAt>0)));
+  (!(saved||starred)||savedEntry(group,history))&&(view!=='recent'||hasAddedDate(group)));
  if(view==='continue'){
   titles=continueList(titles,g=>{
    const entry=progress(g);
