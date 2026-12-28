@@ -546,6 +546,8 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
         filmSearchURL('The Prestige','2006'),filmSearchURL('Café & Co. #2',null),
         'https://1337x.to/search/the+keep+1983/1/','https://1337x.to/search/test+show+s02/1/',
         'https://1337x.to/search/caf%C3%A9+%26+co.+%232%2F4%2B1%3F/1/',
+        'https://ext.to/browse/?q=digger+2026','https://ext.to/browse/?q=test+show+s02',
+        'https://ext.to/browse/?q=caf%C3%A9+%26+co.+%232%2F4%2B1%3F',
         'https://letterboxd.com/films/','https://www.themoviedb.org/movie/1124'
       ]){
         const response=await open(url);assert.equal(response.status,200,await response.text());
@@ -557,7 +559,10 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
         'not a URL','https://example.org/','https://thepiratebay.org/','https://thepiratebay.org/search.php?q=+++',
         'https://1337x.to/','https://1337x.to/search/++%20/1/','https://1337x.to/search/extra/path/1/',
         'https://1337x.to/search/test/1/?redirect=elsewhere','https://1337x.to/search/%ZZ/1/',
-        'http://1337x.to/search/test/1/','https://1337x.to.example.org/search/test/1/'
+        'http://1337x.to/search/test/1/','https://1337x.to.example.org/search/test/1/',
+        'https://ext.to/','https://ext.to/browse/','https://ext.to/browse/?q=+%20','https://ext.to/other/?q=test',
+        'https://ext.to/browse/?q=test&redirect=elsewhere','https://ext.to/browse/?q=test#other',
+        'http://ext.to/browse/?q=test','https://ext.to.example.org/browse/?q=test'
       ]){
         assert.equal((await open(url)).status,400,url);
       }

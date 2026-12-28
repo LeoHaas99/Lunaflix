@@ -10,11 +10,15 @@ export function filmSearchURL(title,year){
 export function renderSearchLinks(container,{title,year,season},{brave=true,seasonRow=false}={}){
  const query=searchText(title,season==null?year:'S'+String(season).padStart(2,'0'));
  const term=encodeURIComponent(query.trim().toLowerCase()).replaceAll('%20','+');
- const sites=[['The Pirate Bay',filmSearchURL(query)],['1337x','https://1337x.to/search/'+term+'/1/']];
- container.replaceChildren(...sites.map(([name,href],index)=>{
+ const sites=[
+  ['The Pirate Bay',filmSearchURL(query),''],
+  ['1337x','https://1337x.to/search/'+term+'/1/','-1337x'],
+  ['EXT.to','https://ext.to/browse/?q='+term,'-ext']
+ ];
+ container.replaceChildren(...sites.map(([name,href,suffix])=>{
   const link=container.ownerDocument.createElement('a');
   link.className=seasonRow?'secondary season-search':'primary film-search';
-  if(seasonRow)link.id='season-search-'+season+(index?'-1337x':'');
+  if(seasonRow)link.id='season-search-'+season+suffix;
   link.textContent='Search '+name;
   link.href=href;link.target='_blank';link.rel='noopener noreferrer';
   if(brave)link.title='Opens in Brave';

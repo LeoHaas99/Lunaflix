@@ -46,7 +46,10 @@ if ($link.Host -eq 'thepiratebay.org' -and $link.AbsolutePath -ceq '/search.php'
  Add-Type -AssemblyName System.Web
  $query = [System.Web.HttpUtility]::ParseQueryString($link.Query)
  $filmSearch = ![string]::IsNullOrWhiteSpace($query['q'])
-} elseif ($link.Host -eq '1337x.to' -and !$link.Query -and !$link.Fragment -and $link.AbsolutePath -cmatch '^/search/([^/]+)/1/$') {
+} elseif (!$link.Fragment -and (
+ ($link.Host -eq '1337x.to' -and !$link.Query -and $link.AbsolutePath -cmatch '^/search/([^/]+)/1/$') -or
+ ($link.Host -eq 'ext.to' -and $link.AbsolutePath -ceq '/browse/' -and $link.Query -cmatch '^\?q=([^&]+)$')
+)) {
  $filmSearch = ![string]::IsNullOrWhiteSpace([Uri]::UnescapeDataString($Matches[1].Replace('+',' ')))
 }
 if (!$catalogueSite -and !$filmSearch) { throw 'Unsupported external link.' }

@@ -203,6 +203,8 @@ function seasonArrows(el,key){
  const index=blocks.indexOf(block),previous=blocks[index-1],next=blocks[index+1];
  const toggle=block.querySelector('.season-toggle');
  if(!toggle){
+  // Search links can wrap onto a second line in narrow windows.
+  if(focus(nearest(el,all(block),key)))return true;
   if(key==='ArrowUp')return focus(last(previous));
   if(key==='ArrowDown')return focus(first(next));
   return false;

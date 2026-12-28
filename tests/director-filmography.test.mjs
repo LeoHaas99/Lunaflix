@@ -75,27 +75,29 @@ test('the search button builds the encoded title query and omits unknown years',
   const url=new URL(filmSearchURL(title,year));assert.equal(url.searchParams.get('q'),[title,year].filter(Boolean).join(' '));assert.equal(url.origin,'https://thepiratebay.org');
  }
 });
-test('missing titles offer both searches, with the season in place of the year for season cards and rows',()=>{
+test('missing titles offer all three searches, with the season in place of the year for season cards and rows',()=>{
  const container={
   ownerDocument:{createElement:tag=>({tag,setAttribute(key,value){this[key]=value;}})},
   replaceChildren(...links){this.links=links;}
  };
  const check=(title,options,query,path)=>{
   renderSearchLinks(container,title,options);
-  assert.deepEqual(container.links.map(a=>a.textContent),['Search The Pirate Bay','Search 1337x']);
-  const [pirate,other]=container.links;
+  assert.deepEqual(container.links.map(a=>a.textContent),['Search The Pirate Bay','Search 1337x','Search EXT.to']);
+  const [pirate,x,ext]=container.links;
   assert.equal(pirate.href,filmSearchURL(query));
-  assert.equal(other.href,'https://1337x.to/search/'+path+'/1/');
+  assert.equal(x.href,'https://1337x.to/search/'+path+'/1/');
+  assert.equal(ext.href,'https://ext.to/browse/?q='+path);
   for(const link of container.links){
    assert.equal(link.tag,'a');assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');
    assert.equal(link['aria-label'],link.textContent+' for '+query+(options.brave===false?'':' in Brave'));
   }
  };
  check({title:'The Keep',year:'1983'},{},'The Keep 1983','the+keep+1983');
+ check({title:'Digger',year:'2026'},{},'Digger 2026','digger+2026');
  check({title:'Café & Co. #2/4+1?'},{brave:false},'Café & Co. #2/4+1?','caf%C3%A9+%26+co.+%232%2F4%2B1%3F');
  check({title:'Test Show',season:2,year:'2020'},{},'Test Show S02','test+show+s02');
  check({title:'Test Show',season:12},{seasonRow:true},'Test Show S12','test+show+s12');
- assert.equal(new Set(container.links.map(a=>a.id)).size,2);
+ assert.deepEqual(container.links.map(a=>a.id),['season-search-12','season-search-12-1337x','season-search-12-ext']);
 });
 test('feature filtering checks individual missing movies and shares cached details across scopes and refreshes',async()=>{
  const {get,put,art,directors,files}=fixture();put('directorPeople',{101:[{id:1,name:'Director'}]});

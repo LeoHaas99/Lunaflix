@@ -275,9 +275,12 @@ async function transferFile(file, onProgress) {
   return result;
  } finally {keys.forEach(key=>writingFiles.delete(key));}
 }
-function is1337xSearch(link){
- if(link?.hostname!=='1337x.to'||link.search||link.hash)return false;
- const term=link.pathname.match(/^\/search\/([^/]+)\/1\/$/)?.[1];
+function isTitleSearch(link){
+ if(link.hostname==='thepiratebay.org')return link.pathname==='/search.php'&&!!link.searchParams.get('q')?.trim();
+ if(link.hash)return false;
+ let term;
+ if(link.hostname==='1337x.to'&&!link.search)term=link.pathname.match(/^\/search\/([^/]+)\/1\/$/)?.[1];
+ if(link.hostname==='ext.to'&&link.pathname==='/browse/')term=link.search.match(/^\?q=([^&]+)$/)?.[1];
  if(!term)return false;
  try{return !!decodeURIComponent(term.replaceAll('+',' ')).trim();}catch{return false;}
 }
@@ -584,8 +587,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/open-external') {
     const link=URL.parse(arg?.url);
     const catalogueSite=['boxd.it','letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link?.hostname);
-    const filmSearch=link?.hostname==='thepiratebay.org'&&link.pathname==='/search.php'&&link.searchParams.get('q')?.trim();
-    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||filmSearch||is1337xSearch(link)))return json(res,400,{error:'This external link is not supported.'});
+    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||isTitleSearch(link)))return json(res,400,{error:'This external link is not supported.'});
     const candidates=[path.join(process.env.ProgramFiles||'C:\\Program Files','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env.LOCALAPPDATA||'','BraveSoftware','Brave-Browser','Application','brave.exe')];
     const brave=candidates.find(p=>fs.existsSync(p));if(!brave)throw Error('Brave was not found. Install Brave to open external links.');
     await new Promise((resolve,reject)=>{
