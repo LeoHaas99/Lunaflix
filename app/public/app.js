@@ -13,7 +13,7 @@ import {connectBrowse,shelfCards,renderBanners,bannerPage,refreshPreviewDirector
 import {browseView} from './browse-defaults.js';
 import {favoriteCatalog,favoriteContents,favoriteSections,connectFavorites} from './favorites.js';
 import {collectionLinks,sourceKey,hasCollectionTMDB,collectionPicks,pickKey} from './collection-links.js';
-import {createFilmography,createMovieDirectorCredits,createShelfVotes,filmSearchURL} from './director-filmography.js';
+import {createFilmography,createMovieDirectorCredits,createShelfVotes,renderSearchLinks} from './director-filmography.js';
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
@@ -812,18 +812,20 @@ function showMissingDetails(g,loadDirectors,target){
   const dialog=$('#missingMovieDialog'),show=g.kind==='series',lookup=!show&&loadDirectors;
   const names=lookup?creditData.known(g.art.tmdbId):g.directors;
   const heading=g.seriesId?'TV show · '+seasonName(g.season):show?'TV show':names?.length?names.join(' · '):lookup?(names?'Director unavailable':'Loading director…'):'';
-  const date=dateLabel(g,g.art),searchTitle=g.seriesId?g.title+' S'+String(g.season).padStart(2,'0'):g.title,searchYear=g.seriesId?'':g.year;
-  $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div id="missingMovieDirectors" class="eyebrow">${esc(heading)}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([show&&date?'First aired '+date:date,'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"><a class="primary film-search" href="${esc(filmSearchURL(searchTitle,searchYear))}" target="_blank" rel="noopener noreferrer" title="Opens in Brave" aria-label="Search The Pirate Bay for ${esc([searchTitle,searchYear].filter(Boolean).join(' '))} in Brave">Search The Pirate Bay</a></div></div></div>`;
+  const date=dateLabel(g,g.art);
+  $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div id="missingMovieDirectors" class="eyebrow">${esc(heading)}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([show&&date?'First aired '+date:date,'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"></div></div></div>`;
+  const actions=$('#missingMovieContent .actions');
+  renderSearchLinks(actions,g);
   if(target){
    const button=document.createElement('button');button.className='secondary';button.textContent=(target.hidden?'Unhide':'Hide')+(g.missingFromOwned?' missing seasons':g.seriesId?' show':'');
    button.onclick=()=>toggleHidden(target,button);
-   $('#missingMovieContent .actions').append(button);
+   actions.append(button);
   }
   const add=document.createElement('button');add.className='secondary';add.textContent=g.seriesId?'Add show to collection':'Add to collection';
   add.onclick=()=>{dialog.close();addMissingToCollection(g);};
-  $('#missingMovieContent .actions').append(add);
+  actions.append(add);
   if(!show)addDirectorActions($('#missingMovieDirectors'),g,names);
-  tools.watch($('#missingMovieContent .actions'),g);
+  tools.watch(actions,g);
   if(!dialog.open)dialog.showModal();
   if(lookup&&names===undefined){
    const label=$('#missingMovieDirectors');

@@ -154,6 +154,7 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 #missing-movie { padding-bottom:var(--safe-bottom); }
 #missing-movie .heading { padding-block:.3rem; }
 #missing-movie p { margin-block:1rem; }
+#missing-searches { display:grid; gap:.65rem; }
 #missing-movie a { display:block; text-align:center; padding:.8rem; border-radius:5px; text-decoration:none; }
 .resume-play small { display:flex; align-items:center; gap:.35em; position:absolute; bottom:7%; left:4%; max-width:92%; white-space:nowrap; overflow:hidden; font-size:clamp(10px,5.8cqw,15px); font-weight:600; color:white; }
 .resume-info { position:absolute; right:0; top:0; display:grid; justify-items:end; align-items:start; background:transparent; width:44px; height:44px; padding:5px; color:white; }

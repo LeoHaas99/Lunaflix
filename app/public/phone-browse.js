@@ -1,7 +1,7 @@
 import {glyph} from './avatar-presets.js';
 import {continueOnPhone as continueFor} from './continue.js';
 import {movieRuntime} from './phone-movies.js';
-import {createShelfVotes,filmSearchURL,missingTitle} from './director-filmography.js';
+import {createShelfVotes,renderSearchLinks,missingTitle} from './director-filmography.js';
 import {directorNameParts,directorNameOrder} from './director-names.js';
 import {connectCategories,categoryTitles,addMovieLogo,connectCardLogos} from './home-categories.js';
 import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,browseControls,effectiveFilters,rememberedFilters,resumeSorts} from './phone-library.js';
@@ -246,7 +246,7 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   $('missing-title').textContent=title.title;
   $('missing-date').textContent=art.releaseDate||'';
   $('missing-overview').textContent=art.overview;
-  missing.querySelector('a').href=filmSearchURL(title.title,title.year);
+  renderSearchLinks($('missing-searches'),title,{brave:false});
   missing.showModal();
   missing.scrollTop=0;
  }

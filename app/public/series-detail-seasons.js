@@ -1,16 +1,14 @@
 import {createSeasonLoader,localAirDate,missingAiredSeasons,seasonShows,seasonName} from './collection-seasons.js';
 import {dateLabel} from './release-dates.js';
-import {filmSearchURL} from './director-filmography.js';
+import {renderSearchLinks} from './director-filmography.js';
 
 function missingRow(doc,show,number,date){
  const row=doc.createElement('section');
  row.className='season-block season-missing';row.dataset.season=String(number);row.dataset.airDate=date;
- row.innerHTML='<div class="season-bar"><div class="season-summary"><h3 class="season-name"></h3><span class="season-availability">Not in library</span><small></small></div><a class="secondary season-search" target="_blank" rel="noopener noreferrer">Search The Pirate Bay</a></div>';
+ row.innerHTML='<div class="season-bar"><div class="season-summary"><h3 class="season-name"></h3><span class="season-availability">Not in library</span><small></small></div><div class="season-searches"></div></div>';
  row.querySelector('h3').textContent=seasonName(number);
  row.querySelector('small').textContent='First aired '+dateLabel({}, {releaseDate:date});
- const link=row.querySelector('a'),query=show+' S'+String(number).padStart(2,'0');
- link.id='season-search-'+number;link.href=filmSearchURL(query,'');link.title='Opens in Brave';
- link.setAttribute('aria-label','Search The Pirate Bay for '+query+' in Brave');
+ renderSearchLinks(row.querySelector('.season-searches'),{title:show,season:number},{seasonRow:true});
  return row;
 }
 

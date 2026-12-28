@@ -1,9 +1,26 @@
 import {shelfVoteCount} from './release-dates.js';
 
+const searchText=(title,year)=>[title,year].filter(Boolean).join(' ');
 export function filmSearchURL(title,year){
  const url=new URL('https://thepiratebay.org/search.php');
- url.search=new URLSearchParams({q:[title,year].filter(Boolean).join(' '),all:'on',search:'Pirate Search',page:'0',orderby:''});
+ url.search=new URLSearchParams({q:searchText(title,year),all:'on',search:'Pirate Search',page:'0',orderby:''});
  return url.href;
+}
+
+export function renderSearchLinks(container,{title,year,season},{brave=true,seasonRow=false}={}){
+ const query=searchText(title,season==null?year:'S'+String(season).padStart(2,'0'));
+ const term=encodeURIComponent(query.trim().toLowerCase()).replaceAll('%20','+');
+ const sites=[['The Pirate Bay',filmSearchURL(query)],['1337x','https://1337x.to/search/'+term+'/1/']];
+ container.replaceChildren(...sites.map(([name,href],index)=>{
+  const link=container.ownerDocument.createElement('a');
+  link.className=seasonRow?'secondary season-search':'primary film-search';
+  if(seasonRow)link.id='season-search-'+season+(index?'-1337x':'');
+  link.textContent='Search '+name;
+  link.href=href;link.target='_blank';link.rel='noopener noreferrer';
+  if(brave)link.title='Opens in Brave';
+  link.setAttribute('aria-label',link.textContent+' for '+query+(brave?' in Brave':''));
+  return link;
+ }));
 }
 
 // Only visible collection cards enter the background queue. Opening a film can jump the queue.

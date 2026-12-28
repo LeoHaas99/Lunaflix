@@ -542,13 +542,23 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       await start(app);
       const {token}=await(await fetch(base+'/api/session')).json();
       const open=url=>fetch(base+'/api/open-external',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({url})});
-      for(const url of [filmSearchURL('The Prestige','2006'),filmSearchURL('Café & Co. #2',null),'https://letterboxd.com/films/','https://www.themoviedb.org/movie/1124']){
+      for(const url of [
+        filmSearchURL('The Prestige','2006'),filmSearchURL('Café & Co. #2',null),
+        'https://1337x.to/search/the+keep+1983/1/','https://1337x.to/search/test+show+s02/1/',
+        'https://1337x.to/search/caf%C3%A9+%26+co.+%232%2F4%2B1%3F/1/',
+        'https://letterboxd.com/films/','https://www.themoviedb.org/movie/1124'
+      ]){
         const response=await open(url);assert.equal(response.status,200,await response.text());
         const invocation=JSON.parse(await fs.readFile(path.join(app,'launch.json'),'utf8'));
         assert.ok(invocation.Browser.endsWith(path.sep+bravePath));assert.ok((await fs.stat(invocation.Browser)).isFile());
         assert.equal(invocation.Arguments,'"'+url+'"');
       }
-      for(const url of ['not a URL','https://example.org/','https://thepiratebay.org/','https://thepiratebay.org/search.php?q=+++']){
+      for(const url of [
+        'not a URL','https://example.org/','https://thepiratebay.org/','https://thepiratebay.org/search.php?q=+++',
+        'https://1337x.to/','https://1337x.to/search/++%20/1/','https://1337x.to/search/extra/path/1/',
+        'https://1337x.to/search/test/1/?redirect=elsewhere','https://1337x.to/search/%ZZ/1/',
+        'http://1337x.to/search/test/1/','https://1337x.to.example.org/search/test/1/'
+      ]){
         assert.equal((await open(url)).status,400,url);
       }
     });

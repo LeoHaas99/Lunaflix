@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DirectorReview} from '../app/director-review.mjs';
 import {DirectorFilmography,missingFilms} from '../app/director-filmography.mjs';
-import {createFilmography,filmSearchURL} from '../app/public/director-filmography.js';
+import {createFilmography,filmSearchURL,renderSearchLinks} from '../app/public/director-filmography.js';
 import {setImmediate as tick} from 'node:timers/promises';
 
 const film=(tmdbId,title,date)=>({tmdbId,title,originalTitle:title,releaseDate:date,overview:'',poster:null,backdrop:null});
@@ -74,6 +74,28 @@ test('the search button builds the encoded title query and omits unknown years',
  for(const [title,year] of [['Café & Co. #2','1995'],['4+1?',null]]){
   const url=new URL(filmSearchURL(title,year));assert.equal(url.searchParams.get('q'),[title,year].filter(Boolean).join(' '));assert.equal(url.origin,'https://thepiratebay.org');
  }
+});
+test('missing titles offer both searches, with the season in place of the year for season cards and rows',()=>{
+ const container={
+  ownerDocument:{createElement:tag=>({tag,setAttribute(key,value){this[key]=value;}})},
+  replaceChildren(...links){this.links=links;}
+ };
+ const check=(title,options,query,path)=>{
+  renderSearchLinks(container,title,options);
+  assert.deepEqual(container.links.map(a=>a.textContent),['Search The Pirate Bay','Search 1337x']);
+  const [pirate,other]=container.links;
+  assert.equal(pirate.href,filmSearchURL(query));
+  assert.equal(other.href,'https://1337x.to/search/'+path+'/1/');
+  for(const link of container.links){
+   assert.equal(link.tag,'a');assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');
+   assert.equal(link['aria-label'],link.textContent+' for '+query+(options.brave===false?'':' in Brave'));
+  }
+ };
+ check({title:'The Keep',year:'1983'},{},'The Keep 1983','the+keep+1983');
+ check({title:'Café & Co. #2/4+1?'},{brave:false},'Café & Co. #2/4+1?','caf%C3%A9+%26+co.+%232%2F4%2B1%3F');
+ check({title:'Test Show',season:2,year:'2020'},{},'Test Show S02','test+show+s02');
+ check({title:'Test Show',season:12},{seasonRow:true},'Test Show S12','test+show+s12');
+ assert.equal(new Set(container.links.map(a=>a.id)).size,2);
 });
 test('feature filtering checks individual missing movies and shares cached details across scopes and refreshes',async()=>{
  const {get,put,art,directors,files}=fixture();put('directorPeople',{101:[{id:1,name:'Director'}]});
