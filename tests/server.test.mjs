@@ -523,7 +523,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       child.kill();await done;await start();
       assert.deepEqual(await read('main'),expected);assert.deepEqual(await read(friend),allViews(b));
     });
-    await t.test('missing movie searches reach Brave with their title and year intact',{skip:process.platform!=='win32'},async()=>{
+    await t.test('title searches reach Brave individually or as three tabs in one launch',{skip:process.platform!=='win32'},async()=>{
       child.kill();await done;
       const app=at('browser-test'),bravePath=path.join('BraveSoftware','Brave-Browser','Application','brave.exe'),userBrave=at(bravePath);
       await fs.mkdir(app);await fs.mkdir(path.dirname(userBrave),{recursive:true});await fs.writeFile(userBrave,'');
@@ -534,14 +534,14 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       // Exercise the real Windows helper up to process creation, without launching a browser or contacting a site.
       await fs.copyFile(path.join(source,'Open-Brave.ps1'),path.join(app,'Check-Brave.ps1'));
       await fs.writeFile(path.join(app,'Open-Brave.ps1'),[
-        'param([string]$Browser,[string]$Url)',"$ErrorActionPreference='Stop'",
-        "$info = & (Join-Path $PSScriptRoot 'Check-Brave.ps1') -Browser $Browser -Url $Url -ValidateOnly",
+        'param([string]$Browser,[string]$Url,[string]$SecondUrl,[string]$ThirdUrl)',"$ErrorActionPreference='Stop'",
+        "$info = & (Join-Path $PSScriptRoot 'Check-Brave.ps1') @PSBoundParameters -ValidateOnly",
         'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }',
         "[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'launch.json'),[string]$info)"
       ].join('\n'));
       await start(app);
       const {token}=await(await fetch(base+'/api/session')).json();
-      const open=url=>fetch(base+'/api/open-external',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify({url})});
+      const open=body=>fetch(base+'/api/open-external',{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
       for(const url of [
         filmSearchURL('The Prestige','2006'),filmSearchURL('Café & Co. #2',null),
         'https://1337x.to/search/the+keep+1983/1/','https://1337x.to/search/test+show+s02/1/',
@@ -550,10 +550,19 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
         'https://ext.to/browse/?q=caf%C3%A9+%26+co.+%232%2F4%2B1%3F',
         'https://letterboxd.com/films/','https://www.themoviedb.org/movie/1124'
       ]){
-        const response=await open(url);assert.equal(response.status,200,await response.text());
+        const response=await open({url});assert.equal(response.status,200,await response.text());
         const invocation=JSON.parse(await fs.readFile(path.join(app,'launch.json'),'utf8'));
         assert.ok(invocation.Browser.endsWith(path.sep+bravePath));assert.ok((await fs.stat(invocation.Browser)).isFile());
         assert.equal(invocation.Arguments,'"'+url+'"');
+      }
+      for(const [searchAll,term] of [['Digger 2026','digger+2026'],['Test Show S02','test+show+s02'],['Café & Co. #2/4+1?','caf%C3%A9+%26+co.+%232%2F4%2B1%3F']]){
+        const response=await open({searchAll});assert.equal(response.status,200,await response.text());
+        const invocation=JSON.parse(await fs.readFile(path.join(app,'launch.json'),'utf8'));
+        const urls=[filmSearchURL(searchAll),'https://1337x.to/search/'+term+'/1/','https://ext.to/browse/?q='+term];
+        assert.equal(invocation.Arguments,urls.map(url=>'"'+url+'"').join(' '));
+      }
+      for(const body of [{searchAll:''},{searchAll:'   '},{searchAll:['https://example.org/']},{searchAll:'Test',url:'https://letterboxd.com/'}]){
+        assert.equal((await open(body)).status,400);
       }
       for(const url of [
         'not a URL','https://example.org/','https://thepiratebay.org/','https://thepiratebay.org/search.php?q=+++',
@@ -564,7 +573,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
         'https://ext.to/browse/?q=test&redirect=elsewhere','https://ext.to/browse/?q=test#other',
         'http://ext.to/browse/?q=test','https://ext.to.example.org/browse/?q=test'
       ]){
-        assert.equal((await open(url)).status,400,url);
+        assert.equal((await open({url})).status,400,url);
       }
     });
     await t.test('deletion persists, preserves remaining avatars and protects the last viewer',async()=>{

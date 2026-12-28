@@ -75,13 +75,17 @@ test('the search button builds the encoded title query and omits unknown years',
   const url=new URL(filmSearchURL(title,year));assert.equal(url.searchParams.get('q'),[title,year].filter(Boolean).join(' '));assert.equal(url.origin,'https://thepiratebay.org');
  }
 });
-test('missing titles offer all three searches, with the season in place of the year for season cards and rows',()=>{
+test('Search all and individual sites agree on the title, year and season for each screen',()=>{
  const container={
   ownerDocument:{createElement:tag=>({tag,setAttribute(key,value){this[key]=value;}})},
-  replaceChildren(...links){this.links=links;}
+  replaceChildren(all,...links){this.all=all;this.links=links;}
  };
  const check=(title,options,query,path)=>{
   renderSearchLinks(container,title,options);
+  const all=container.all;
+  assert.equal(all.tag,'button');assert.equal(all.type,'button');assert.equal(all.textContent,'Search all');
+  assert.equal(all['data-search-all'],options.brave===false?undefined:query);
+  assert.equal(all['aria-label'],'Search all sites for '+query+(options.brave===false?'':' in Brave'));
   assert.deepEqual(container.links.map(a=>a.textContent),['Search The Pirate Bay','Search 1337x','Search EXT.to']);
   const [pirate,x,ext]=container.links;
   assert.equal(pirate.href,filmSearchURL(query));
@@ -97,6 +101,7 @@ test('missing titles offer all three searches, with the season in place of the y
  check({title:'Café & Co. #2/4+1?'},{brave:false},'Café & Co. #2/4+1?','caf%C3%A9+%26+co.+%232%2F4%2B1%3F');
  check({title:'Test Show',season:2,year:'2020'},{},'Test Show S02','test+show+s02');
  check({title:'Test Show',season:12},{seasonRow:true},'Test Show S12','test+show+s12');
+ assert.equal(container.all.id,'season-search-12-all');
  assert.deepEqual(container.links.map(a=>a.id),['season-search-12','season-search-12-1337x','season-search-12-ext']);
 });
 test('feature filtering checks individual missing movies and shares cached details across scopes and refreshes',async()=>{

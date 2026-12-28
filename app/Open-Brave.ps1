@@ -1,4 +1,9 @@
-param([Parameter(Mandatory=$true)][string]$Browser,[Parameter(Mandatory=$true)][string]$Url,[switch]$ValidateOnly)
+param(
+ [Parameter(Mandatory=$true)][string]$Browser,
+ [Parameter(Mandatory=$true)][string]$Url,
+ [string]$SecondUrl,[string]$ThirdUrl,
+ [switch]$ValidateOnly
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -38,24 +43,29 @@ public static class LunaflixBraveWindow {
  }
 }
 '@
-$link = [Uri]$Url
-if (!$link.IsAbsoluteUri -or $link.Scheme -ne 'https' -or $link.UserInfo -or !$link.IsDefaultPort) { throw 'Unsupported external link.' }
-$catalogueSite = $link.Host -in @('letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org')
-$filmSearch = $false
-if ($link.Host -eq 'thepiratebay.org' -and $link.AbsolutePath -ceq '/search.php') {
- Add-Type -AssemblyName System.Web
- $query = [System.Web.HttpUtility]::ParseQueryString($link.Query)
- $filmSearch = ![string]::IsNullOrWhiteSpace($query['q'])
-} elseif (!$link.Fragment -and (
- ($link.Host -eq '1337x.to' -and !$link.Query -and $link.AbsolutePath -cmatch '^/search/([^/]+)/1/$') -or
- ($link.Host -eq 'ext.to' -and $link.AbsolutePath -ceq '/browse/' -and $link.Query -cmatch '^\?q=([^&]+)$')
-)) {
- $filmSearch = ![string]::IsNullOrWhiteSpace([Uri]::UnescapeDataString($Matches[1].Replace('+',' ')))
+# Validate every tab before launching Brave once with separate quoted URLs.
+$arguments = foreach ($address in @($Url,$SecondUrl,$ThirdUrl)) {
+ if (!$address) { continue }
+ $link = [Uri]$address
+ if (!$link.IsAbsoluteUri -or $link.Scheme -ne 'https' -or $link.UserInfo -or !$link.IsDefaultPort) { throw 'Unsupported external link.' }
+ $catalogueSite = $link.Host -in @('letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org')
+ $filmSearch = $false
+ if ($link.Host -eq 'thepiratebay.org' -and $link.AbsolutePath -ceq '/search.php') {
+  Add-Type -AssemblyName System.Web
+  $query = [System.Web.HttpUtility]::ParseQueryString($link.Query)
+  $filmSearch = ![string]::IsNullOrWhiteSpace($query['q'])
+ } elseif (!$link.Fragment -and (
+  ($link.Host -eq '1337x.to' -and !$link.Query -and $link.AbsolutePath -cmatch '^/search/([^/]+)/1/$') -or
+  ($link.Host -eq 'ext.to' -and $link.AbsolutePath -ceq '/browse/' -and $link.Query -cmatch '^\?q=([^&]+)$')
+ )) {
+  $filmSearch = ![string]::IsNullOrWhiteSpace([Uri]::UnescapeDataString($Matches[1].Replace('+',' ')))
+ }
+ if (!$catalogueSite -and !$filmSearch) { throw 'Unsupported external link.' }
+ '"' + $link.AbsoluteUri + '"'
 }
-if (!$catalogueSite -and !$filmSearch) { throw 'Unsupported external link.' }
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
 $startInfo.FileName = $Browser
-$startInfo.Arguments = '"' + $link.AbsoluteUri + '"'
+$startInfo.Arguments = $arguments -join ' '
 $startInfo.UseShellExecute = $true
 $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Normal
 if ($ValidateOnly) {

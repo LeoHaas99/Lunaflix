@@ -7,24 +7,53 @@ export function filmSearchURL(title,year){
  return url.href;
 }
 
+export function titleSearchSites(query){
+ const term=encodeURIComponent(query.trim().toLowerCase()).replaceAll('%20','+');
+ return [
+  {name:'The Pirate Bay',href:filmSearchURL(query),suffix:''},
+  {name:'1337x',href:'https://1337x.to/search/'+term+'/1/',suffix:'-1337x'},
+  {name:'EXT.to',href:'https://ext.to/browse/?q='+term,suffix:'-ext'}
+ ];
+}
+
 export function renderSearchLinks(container,{title,year,season},{brave=true,seasonRow=false}={}){
  const query=searchText(title,season==null?year:'S'+String(season).padStart(2,'0'));
- const term=encodeURIComponent(query.trim().toLowerCase()).replaceAll('%20','+');
- const sites=[
-  ['The Pirate Bay',filmSearchURL(query),''],
-  ['1337x','https://1337x.to/search/'+term+'/1/','-1337x'],
-  ['EXT.to','https://ext.to/browse/?q='+term,'-ext']
- ];
- container.replaceChildren(...sites.map(([name,href,suffix])=>{
-  const link=container.ownerDocument.createElement('a');
-  link.className=seasonRow?'secondary season-search':'primary film-search';
-  if(seasonRow)link.id='season-search-'+season+suffix;
+ const doc=container.ownerDocument;
+ const prefix=seasonRow?'season-search-'+season:container.id?container.id+'-search':'';
+ const links=titleSearchSites(query).map(({name,href,suffix})=>{
+  const link=doc.createElement('a');
+  link.className=seasonRow?'secondary season-search':'secondary film-search';
+  if(prefix)link.id=prefix+suffix;
   link.textContent='Search '+name;
   link.href=href;link.target='_blank';link.rel='noopener noreferrer';
   if(brave)link.title='Opens in Brave';
   link.setAttribute('aria-label',link.textContent+' for '+query+(brave?' in Brave':''));
   return link;
- }));
+ });
+ const all=doc.createElement('button');
+ all.type='button';all.textContent='Search all';
+ all.className=seasonRow?'secondary season-search search-all':'primary search-all';
+ if(prefix)all.id=prefix+'-all';
+ all.title=brave?'Open all three searches in separate Brave tabs':'Open all three searches in separate tabs';
+ all.setAttribute('aria-label','Search all sites for '+query+(brave?' in Brave':''));
+ if(brave)all.setAttribute('data-search-all',query);
+ else all.onclick=()=>{
+  // Phone browsers can restrict a single tap to one new tab.
+  const notice=container.querySelector('[role=status]');
+  notice?.remove();
+  for(const link of links){
+   const tab=window.open('about:blank','_blank');
+   if(!tab){
+    const message=doc.createElement('small');
+    message.setAttribute('role','status');
+    message.textContent='Your browser blocked some tabs. Use the individual links to open them.';
+    container.append(message);break;
+   }
+   tab.opener=null;
+   tab.location.replace(link.href);
+  }
+ };
+ container.replaceChildren(all,...links);
 }
 
 // Only visible collection cards enter the background queue. Opening a film can jump the queue.

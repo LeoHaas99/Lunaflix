@@ -313,7 +313,7 @@
       <h2 id="missing-title"></h2>
       <small id="missing-date"></small>
       <p id="missing-overview"></p>
-      <div id="missing-searches"></div>
+      <div id="missing-searches" class="title-searches"></div>
     </dialog>
     <dialog id="detail" aria-labelledby="title">
       <div class="detail-head">
@@ -348,6 +348,10 @@
             <button id="remove-saved" hidden>Delete</button>
           </div>
           <div id="detail-prompts"></div>
+          <details id="movie-search-options" hidden>
+            <summary>File &amp; options</summary>
+            <div id="movie-searches" class="title-searches"></div>
+          </details>
           <p id="synopsis"></p>
           <button id="read-more" aria-expanded="false" aria-controls="synopsis" hidden>Read more</button>
           <div id="director"></div>

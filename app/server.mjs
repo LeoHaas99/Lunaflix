@@ -3,6 +3,7 @@ import {PlayerExitMonitor} from './player-exit.mjs';
 import {Profiles} from './profiles.mjs';
 import {favoriteCatalog,updateFavorites} from './public/favorites.js';
 import {groupLibrary,directorCounts} from './public/director-links.js';
+import {titleSearchSites} from './public/director-filmography.js';
 import {ProfilePictures} from './profile-pictures.mjs';
 import {ProfilePlayback} from './profile-playback.mjs';
 import {readBrowseDefaults,updateBrowseDefaults,collectionDiscoveryDefaults} from './public/browse-defaults.js';
@@ -283,6 +284,10 @@ function isTitleSearch(link){
  if(link.hostname==='ext.to'&&link.pathname==='/browse/')term=link.search.match(/^\?q=([^&]+)$/)?.[1];
  if(!term)return false;
  try{return !!decodeURIComponent(term.replaceAll('+',' ')).trim();}catch{return false;}
+}
+function supportedExternalLink(link){
+ if(link?.protocol!=='https:'||link.username||link.password||link.port)return false;
+ return ['boxd.it','letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link.hostname)||isTitleSearch(link);
 }
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
 const server=http.createServer(async(req,res)=>{
@@ -585,13 +590,18 @@ const server=http.createServer(async(req,res)=>{
     }finally{downloads.busy=false;}
    }
    if(url.pathname==='/api/open-external') {
-    const link=URL.parse(arg?.url);
-    const catalogueSite=['boxd.it','letterboxd.com','www.letterboxd.com','themoviedb.org','www.themoviedb.org'].includes(link?.hostname);
-    if(link?.protocol!=='https:'||link.username||link.password||link.port||!(catalogueSite||isTitleSearch(link)))return json(res,400,{error:'This external link is not supported.'});
+    // A multi-tab launch takes one title. Only Lunaflix chooses the destinations.
+    const query=arg?.searchAll;
+    const links=typeof query==='string'&&query.trim()&&query.isWellFormed()&&arg.url===undefined
+     ?titleSearchSites(query).map(site=>URL.parse(site.href))
+     :[query===undefined&&typeof arg?.url==='string'?URL.parse(arg.url):null];
+    if(!links.every(supportedExternalLink))return json(res,400,{error:'This external link is not supported.'});
+    const args=['-Url',links[0].href];
+    if(links.length===3)args.push('-SecondUrl',links[1].href,'-ThirdUrl',links[2].href);
     const candidates=[path.join(process.env.ProgramFiles||'C:\\Program Files','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env['ProgramFiles(x86)']||'C:\\Program Files (x86)','BraveSoftware','Brave-Browser','Application','brave.exe'),path.join(process.env.LOCALAPPDATA||'','BraveSoftware','Brave-Browser','Application','brave.exe')];
     const brave=candidates.find(p=>fs.existsSync(p));if(!brave)throw Error('Brave was not found. Install Brave to open external links.');
     await new Promise((resolve,reject)=>{
-     const child=spawn(path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(base,'Open-Brave.ps1'),'-Browser',brave,'-Url',link.href],{windowsHide:true,stdio:'ignore'});
+     const child=spawn(path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(base,'Open-Brave.ps1'),'-Browser',brave,...args],{windowsHide:true,stdio:'ignore'});
      child.once('error',()=>reject(Error('Could not start the Brave window helper.')));
      child.once('close',code=>code===0?resolve():reject(Error('Brave could not be brought forward. Reopen Lunaflix from the Start menu and try again.')));
     });

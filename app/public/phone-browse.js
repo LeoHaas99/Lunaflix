@@ -293,9 +293,16 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   currentFile=file;
   const row=$('suggestion-cards'),links=$('shelf-links');
   row.replaceChildren();links.replaceChildren();
+  const options=$('movie-search-options');
+  options.hidden=file.kind!=='movie'||!!file.offline;
+  options.open=false;
   $('suggestions').hidden=true;
   if(file.offline)return;
   const group=library.byId.get(file.groupId);
+  if(!options.hidden){
+   options.querySelector('summary').textContent=group.files.length===1?'File & options':'Versions & options';
+   renderSearchLinks($('movie-searches'),group,{brave:false});
+  }
   for(const shelf of group.shelves){
    const link=el('button','',shelf.name);
    link.dataset.type=shelf.type;

@@ -814,8 +814,10 @@ function showMissingDetails(g,loadDirectors,target){
   const heading=g.seriesId?'TV show · '+seasonName(g.season):show?'TV show':names?.length?names.join(' · '):lookup?(names?'Director unavailable':'Loading director…'):'';
   const date=dateLabel(g,g.art);
   $('#missingMovieContent').innerHTML=`<div class="detail-top">${poster(g)}<div class="detail-copy"><div id="missingMovieDirectors" class="eyebrow">${esc(heading)}</div><h2 id="missingMovieTitle">${esc(g.title)}</h2><p class="muted">${esc([show&&date?'First aired '+date:date,'Missing from your library'].filter(Boolean).join(' · '))}</p><p>${esc(g.art.overview)}</p><div class="actions"></div></div></div>`;
-  const actions=$('#missingMovieContent .actions');
-  renderSearchLinks(actions,g);
+  const actions=$('#missingMovieContent .actions'),searches=document.createElement('div');
+  searches.className='title-searches';
+  renderSearchLinks(searches,g);
+  actions.append(searches);
   if(target){
    const button=document.createElement('button');button.className='secondary';button.textContent=(target.hidden?'Unhide':'Hide')+(g.missingFromOwned?' missing seasons':g.seriesId?' show':'');
    button.onclick=()=>toggleHidden(target,button);
@@ -873,6 +875,12 @@ function detail(id,wholeShow=false,previous=null){
  const cinemaDetails=cinematic()&&!selection;
  if(cinemaDetails)decorateDetails(content,g,library,p,watched(g));
  if(!selection)tools.attach(content,g,p);
+ if(g.kind==='movie'){
+  const searches=document.createElement('div');
+  searches.id='movieSearches';searches.className='title-searches';
+  renderSearchLinks(searches,{title:g.title,year:yearLabel(g,library.artwork?.[g.id])});
+  content.querySelector('.title-options .versions').after(searches);
+ }
  updateRecommendations(content,cinemaDetails?g:null,library,groups,previous);
  const wasOpen=dialog.open;if(!wasOpen)dialog.showModal();
  if(!same){dialog.scrollTop=0;if(wasOpen)content.querySelector('.primary.play')?.focus({preventScroll:true});}
@@ -1374,9 +1382,16 @@ for(const dialog of document.querySelectorAll('dialog')){
 
 // External destinations open in Brave; the library remains in its app window.
 document.addEventListener('click',async e=>{
- const link=e.target.closest('a[target="_blank"]');if(!link||!link.href.startsWith('https://'))return;
+ const link=e.target.closest('a[target="_blank"],button[data-search-all]');
+ if(!link)return;
+ const query=link.dataset.searchAll;
+ if(!query&&!link.href?.startsWith('https://'))return;
  e.preventDefault();
- try{await post('open-external',{url:link.href});}catch(err){toast(err.message);}
+ if(link.hasAttribute('aria-busy'))return;
+ link.setAttribute('aria-busy','true');
+ try{await post('open-external',query?{searchAll:query}:{url:link.href});}
+ catch(err){toast(err.message);}
+ finally{link.removeAttribute('aria-busy');}
 });
 
 var storageBusy;
