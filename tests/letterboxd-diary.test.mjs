@@ -52,10 +52,10 @@ test('combined statistics use measured playback for an overlap and preserve ever
  assert.deepEqual(only.rankings.titles,[]);
 });
 
-test('statistics omit Letterboxd scores for matched and unmatched movies without changing viewing history',async()=>{
+test('statistics omit Letterboxd ratings, likes and review status without changing viewing history',async()=>{
  const source=[
   {...history[0],rating:4.5,liked:true,reviewed:true,uri:'https://letterboxd.com/example/'},
-  {...history[2],rating:3}
+  {...history[2],rating:3,liked:false,reviewed:false}
  ];
  const saved=structuredClone(source);
  const read=insights({groups:()=>[movie],get:key=>key===diaryKey(viewer.id)?{entries:source}:null,
@@ -64,8 +64,10 @@ test('statistics omit Letterboxd scores for matched and unmatched movies without
  const [matched,unmatched]=report.diary.entries;
  assert.equal(matched.groupId,movie.id);
  assert.equal(unmatched.groupId,undefined);
- assert.ok(report.diary.entries.every(e=>!Object.hasOwn(e,'rating')));
- assert.ok(matched.rewatch&&matched.liked&&matched.reviewed);
+ for(const key of ['rating','liked','reviewed']){
+  assert.ok(report.diary.entries.every(e=>!Object.hasOwn(e,key)));
+ }
+ assert.equal(matched.rewatch,true);
  assert.equal(matched.uri,source[0].uri);
  assert.deepEqual(source,saved);
 });

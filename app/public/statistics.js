@@ -246,7 +246,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    const remove=tab==='log'?`<button type="button" data-remove-viewing="${esc(entry.key)}" title="Remove from stats"
     aria-label="Remove ${esc(entry.title)} on ${viewingDate(entry)} from stats">${icon('circle-minus')}</button>`:'';
    return `<article class="recap-card">${titleLink(t,`<span class="recap-still">${icon('film')}${still(t)}
-     <span class="recap-flags">${label?'<span>'+label+'</span>':''}${entry.liked?icon('heart'):''}${entry.reviewed?icon('edit'):''}</span>
+     <span class="recap-flags">${label?'<span>'+label+'</span>':''}</span>
      <span class="recap-date"><time datetime="${esc(entry.date)}">${viewingDate(entry)}</time>${duration}</span>
     </span><strong>${esc(summary?t.title:entry.title)}${year?' <span>'+esc(year)+'</span>':''}</strong>
     ${role?'<span class="recap-role">'+esc(role)+'</span>':''}`,'recap-title')}${link}${remove}</article>`;

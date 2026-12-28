@@ -16,7 +16,7 @@ export function filterLog(entries,term,filter,sort){
 }
 
 export function diaryReport(body,entries,card,time,controls={}){
- const filters=[['all','All entries'],['rewatch','Rewatches'],['liked','Liked'],['reviewed','Reviewed'],['missing','Missing runtime']]
+ const filters=[['all','All entries'],['rewatch','Rewatches'],['missing','Missing runtime']]
   .filter(([key])=>key==='all'||entries.some(e=>key==='missing'?!duration(e):e[key]));
  body.innerHTML=`<div class="recap-tools">
   <h2>Viewing log <span role="status"></span></h2>

@@ -127,9 +127,7 @@
  .recap-still::after{content:"";background:linear-gradient(transparent 54%,#03060ad9)}
  .recap-flags,.recap-date{display:flex;align-items:center;padding:.7em .8em;gap:.45em}
  .recap-date{justify-content:space-between;text-shadow:0 1px 3px #000}
- .recap-flags>span,.recap-flags>.icon{background:#090f1dcc;border-radius:.34em;padding:.22em .47em}
- .recap-flags>.icon{padding:.32em;width:1.8em;height:1.8em}
- .recap-flags .icon:has(use[href$=heart]){color:#ff859c;fill:currentColor}
+ .recap-flags>span{background:#090f1dcc;border-radius:.34em;padding:.22em .47em}
  button.recap-title:hover .recap-still{outline:2px solid var(--recap-accent);outline-offset:2px}
  .diary-list section+section{margin-top:var(--recap-gap)}
  .diary-list h3{display:flex;align-items:baseline;gap:.8em;flex-wrap:wrap;margin:.35em 0 1em;font-size:1.28em;font-weight:600}
