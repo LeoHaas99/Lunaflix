@@ -46,6 +46,7 @@ function unionCredits(lists,field){
  for(const list of lists)for(const film of list[field]){
   const old=films.get(film.tmdbId);
   if(!old){films.set(film.tmdbId,{...film});continue;}
+  if(old.voteCount==null&&film.voteCount!=null)old.voteCount=film.voteCount;
   if(film.genreIds?.length)old.genreIds=unique([...(old.genreIds||[]),...film.genreIds]);
   for(const field of ['title','originalTitle','releaseDate','overview','poster','backdrop'])if(!old[field]&&film[field])old[field]=film[field];
  }
@@ -134,12 +135,13 @@ export class CollectionSources {
   }
   return picks;
  }
- async catalogue(source,refresh=false,media='movie',signal){
+ async catalogue(source,refresh=false,media='movie',signal,highlights=false){
   signal?.throwIfAborted();
   const tv=media==='tv',k=key(source,media),shared=this.catalogues.get(k);
   if(shared){shared.clients.add(signal);const result=await shared.task;signal?.throwIfAborted();return result;}
   const cached=this.get(k,null);
-  if(!refresh&&cached&&this.now()-cached.saved<week){this.art.cacheHit?.();return {...cached,stale:false};}
+  // Upgrade a pre-Highlights catalogue in one source lookup, never one request per missing title.
+  if(!refresh&&cached&&this.now()-cached.saved<week&&(!highlights||cached.withVotes)){this.art.cacheHit?.();return {...cached,stale:false};}
   const flight={clients:new Set([signal])};let pages;
   // A departing browser may share this studio's page requests with another open shelf.
   const checkWanted=()=>{
@@ -175,7 +177,7 @@ export class CollectionSources {
       for(const {value} of group)rows=rows.concat(value.results);
      }
     }
-    const result={...(tv?{shows:creditSeries(rows)}:{films:creditMovies(rows)}),saved:this.now(),truncated};this.put(k,result);if(tv)this.tvRevision++;return {...result,stale:false};
+    const result={...(tv?{shows:creditSeries(rows)}:{films:creditMovies(rows)}),saved:this.now(),truncated,withVotes:true};this.put(k,result);if(tv)this.tvRevision++;return {...result,stale:false};
    }catch(e){
     if(e.name==='AbortError'||e.retryAt){
      if(pages?.size){this.studioPages.set(k,{pages,until:Math.max(this.now(),e.retryAt||0)+15*60000});if(this.studioPages.size>4)this.studioPages.delete(this.studioPages.keys().next().value);}
@@ -337,11 +339,11 @@ export class CollectionSources {
   owned.push(...matchSeriesLibrary(shows,files,this.art.metadata).owned,...this.localMatches(links,files));
   return {...record,manualMembers:record.members,members:unique([...record.members,...owned])};
  }
- async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,offset=0,batchSize=48,tvFilter=collectionDiscoveryDefaults().tv,excluded}={},signal){
+ async shelf(record,readItems,{showMissing=true,releasedOnly=true,scope='all',refresh=false,highlights=false,offset=0,batchSize=48,tvFilter=collectionDiscoveryDefaults().tv,excluded}={},signal){
   signal?.throwIfAborted();
   const links=collectionLinks(record),picks=record.tmdbMovies||[];
   if(!links.length&&!picks.length)throw new CollectionInputError('Open a collection with linked sources or TMDB movies first.');
-  if(![showMissing,releasedOnly,refresh].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0||!Number.isInteger(batchSize)||batchSize<1||batchSize>48)throw new CollectionInputError('Choose valid collection filters.');
+  if(![showMissing,releasedOnly,refresh,highlights].every(v=>typeof v==='boolean')||!['all','features'].includes(scope)||!Number.isSafeInteger(offset)||offset<0||!Number.isInteger(batchSize)||batchSize<1||batchSize>48)throw new CollectionInputError('Choose valid collection filters.');
   if(!validCollectionTV(tvFilter))throw new CollectionInputError('Choose a valid filter for missing TV shows.');
   const includeTV=links.length>0&&tvFilter.enabled,needTV=includeTV&&showMissing,movies=[],tv=[],unavailableSources=[];let error;
   // Each source's movie and TV credits expire independently and are reused across collections.
@@ -351,7 +353,7 @@ export class CollectionSources {
     // Continuations use the source lists from the first batch, including when TMDB is offline.
     const saved=offset?this.get(key(source,media),null):null;
     if(offset&&!saved)throw Error('Source credits unavailable.');
-    (media==='tv'?tv:movies).push(saved?{...saved,stale:this.now()-saved.saved>=week}:await this.catalogue(source,refresh,media,signal));
+    (media==='tv'?tv:movies).push(saved?{...saved,stale:this.now()-saved.saved>=week}:await this.catalogue(source,refresh,media,signal,highlights));
    }catch(e){if(e.name==='AbortError'||e.retryAt)throw e;error=e;unavailableSources.push(source.name+(needTV?(media==='tv'?' (TV)':' (movies)'):''));}
   }
   const lists=[...movies,...tv];if(!lists.length&&!picks.length)throw error;
@@ -379,6 +381,10 @@ export class CollectionSources {
   const nextTV=needsTypes&&offset+batchSize<missingShows.length?offset+batchSize:null;
   const progress={checked:(filtered.progress?.checked||0)+(needsTypes?Math.min(offset+tvPage.length,missingShows.length):0),total:(filtered.progress?.total||0)+(needsTypes?missingShows.length:0)};
   const staleTypes=check.some(s=>{const t=this.typeInfo(s.tmdbId);return t&&this.now()-t.saved>=week;});
-  return {...filtered,progress,...(includeTV?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),owned:unique([...matchMovies().owned,...series.owned,...this.localMatches(links,readItems())]),unverified:(filtered.unverified||0)+unknown,stale:filtered.stale||!localOK||staleTypes||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
+  const films=matchMovies();
+  return {...filtered,progress,...(includeTV?{shows,...(needsTypes?{nextOffset:filtered.nextOffset??nextTV}:{})}:{}),
+   owned:unique([...films.owned,...series.owned,...this.localMatches(links,readItems())]),
+   ...(!offset&&lists.every(c=>c.withVotes)?{ownedVotes:{...films.ownedVotes,...series.ownedVotes}}:{}),
+   unverified:(filtered.unverified||0)+unknown,stale:filtered.stale||!localOK||staleTypes||lists.some(c=>c.stale)||!!unavailableSources.length,unavailableSources,truncated:lists.some(c=>c.truncated)};
  }
 }

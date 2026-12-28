@@ -1,5 +1,5 @@
 import {matchedId} from './director-review.mjs';
-import {queryTitle} from './tmdb.mjs';
+import {queryTitle,titleVotes} from './tmdb.mjs';
 import {validReleaseDate} from './public/release-dates.js';
 
 const week=7*24*60*60*1000;
@@ -31,8 +31,10 @@ function creditTitles(rows,tv){
  for(const c of rows){
   if(!c)continue;
   const originalTitle=cleanTitle(tv?c.original_name:c.original_title),title=cleanTitle(tv?c.name:c.title)||originalTitle;
-  if(!Number.isSafeInteger(c.id)||c.id<1||!title||films.has(c.id))continue;
-  films.set(c.id,{tmdbId:c.id,...(tv?{media:'tv',...(Array.isArray(c.genre_ids)?{genreIds:c.genre_ids.filter(Number.isSafeInteger)}:{})}:{}),title,originalTitle,releaseDate:validReleaseDate(tv?c.first_air_date:c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
+  if(!Number.isSafeInteger(c.id)||c.id<1||!title)continue;
+  const prior=films.get(c.id);
+  if(prior){if(prior.voteCount==null)Object.assign(prior,titleVotes(c));continue;}
+  films.set(c.id,{tmdbId:c.id,...titleVotes(c),...(tv?{media:'tv',...(Array.isArray(c.genre_ids)?{genreIds:c.genre_ids.filter(Number.isSafeInteger)}:{})}:{}),title,originalTitle,releaseDate:validReleaseDate(tv?c.first_air_date:c.release_date),overview:cleanTitle(c.overview),poster:image(c.poster_path,'w342'),backdrop:image(c.backdrop_path,'w780')});
  }
  return [...films.values()];
 }
@@ -45,7 +47,7 @@ export function matchSeriesLibrary(credits,files,artwork={}){
  return matchLibraryCredits(credits,files,artwork,{},'series');
 }
 function matchLibraryCredits(credits,files,artwork,records,kind){
- const ids=new Set(credits.map(f=>f.tmdbId)),aliases=new Map(),byTmdbId=new Map(),groups=new Set(),seen=new Set();
+ const votes=new Map(credits.map(f=>[f.tmdbId,f.voteCount])),ownedVotes={},aliases=new Map(),byTmdbId=new Map(),groups=new Set(),seen=new Set();
  for(const film of credits){
   if(!film.releaseDate)continue;
   for(const t of [film.title,film.originalTitle].filter(Boolean)){
@@ -67,13 +69,14 @@ function matchLibraryCredits(credits,files,artwork,records,kind){
    const matches=new Set(fileTitleKeys(f).map(k=>aliases.get(year+'|'+k)).filter(Boolean));
    if(matches.size===1)id=[...matches][0];
   }
-  if(ids.has(id)){
+  if(votes.has(id)){
    groups.add(f.groupId);
+   if(votes.get(id)!=null)ownedVotes[f.groupId]=votes.get(id);
    // A single recommendation opens the matched group in preference to a filename alias.
    if(match||!byTmdbId.has(id))byTmdbId.set(id,f.groupId);
   }
  }
- return {owned:[...groups],missing:credits.filter(f=>!byTmdbId.has(f.tmdbId)),byTmdbId};
+ return {owned:[...groups],missing:credits.filter(f=>!byTmdbId.has(f.tmdbId)),byTmdbId,ownedVotes};
 }
 export function missingFilms(credits,files,artwork,records){return matchFilmLibrary(credits,files,artwork,records).missing;}
 export function localDateKey(time){
@@ -82,14 +85,14 @@ export function localDateKey(time){
 }
 export class DirectorFilmography {
  constructor(get,put,art,directors,now=Date.now){Object.assign(this,{get,put,art,directors,now});this.pending=new Map();}
- async credits(id,refresh=false){
+ async credits(id,refresh=false,highlights=false){
   const key='directorFilmography.'+id,cached=this.get(key,null);
   if(this.pending.has(id))return this.pending.get(id);
-  if(!refresh&&cached&&this.now()-cached.saved<week)return {...cached,stale:false};
+  if(!refresh&&cached&&this.now()-cached.saved<week&&(!highlights||cached.withVotes))return {...cached,stale:false};
   const request=(async()=>{
    try{
     const films=directingCredits(await this.art.api('person/'+id+'/movie_credits',{language:'en-US'}));
-    const result={films,saved:this.now()};this.put(key,result);return {...result,stale:false};
+    const result={films,saved:this.now(),withVotes:true};this.put(key,result);return {...result,stale:false};
    }catch(e){if(cached)return {...cached,stale:true};throw e;}
   })().finally(()=>this.pending.delete(id));
   this.pending.set(id,request);return request;
@@ -121,10 +124,15 @@ export class DirectorFilmography {
   })().finally(()=>this.pending.delete(key));
   this.pending.set(key,request);return request;
  }
- async shelf(shelf,readItems,{scope='all',refresh=false,releasedOnly=false}={}){
-  const person=await this.directors.personForShelf(shelf,readItems()),credits=await this.credits(person.id,refresh);
-  const missing=()=>missingFilms(credits.films,readItems(),this.art.metadata,this.get('movieDirectorLinks',{}));
-  return {director:person.name,...await this.selectMissing(credits,missing,{scope,refresh,releasedOnly})};
+ async shelf(shelf,readItems,{scope='all',refresh=false,releasedOnly=false,highlights=false}={}){
+  const person=await this.directors.personForShelf(shelf,readItems()),credits=await this.credits(person.id,refresh,highlights);
+  let matches;
+  const missing=()=>{
+   matches=matchFilmLibrary(credits.films,readItems(),this.art.metadata,this.get('movieDirectorLinks',{}));
+   return matches.missing;
+  };
+  const result=await this.selectMissing(credits,missing,{scope,refresh,releasedOnly});
+  return {director:person.name,...result,...(credits.withVotes?{ownedVotes:matches.ownedVotes}:{})};
  }
  async selectMissing(credits,missing,{scope,refresh,releasedOnly,offset=0,limit=Infinity,dateOnly=false,excluded,pickedTypes,signal}){
   signal?.throwIfAborted();

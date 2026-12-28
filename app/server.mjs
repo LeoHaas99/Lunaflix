@@ -470,9 +470,9 @@ const server=http.createServer(async(req,res)=>{
     put('directorIgnored',[]);return json(res,200,{ok:true});
    }
    if(url.pathname==='/api/directors/filmography'){
-    const {scope='all',refresh=false,releasedOnly=false}=arg||{};
-    if(!['all','features'].includes(scope)||typeof refresh!=='boolean'||typeof releasedOnly!=='boolean')return json(res,400,{error:'Choose a valid filmography filter and refresh option.'});
-    try{return json(res,200,logos.rememberShelf(await filmographies.shelf(arg?.shelf,()=>items,{scope,refresh,releasedOnly})));}
+    const {scope='all',refresh=false,releasedOnly=false,highlights=false}=arg||{};
+    if(!['all','features'].includes(scope)||![refresh,releasedOnly,highlights].every(v=>typeof v==='boolean'))return json(res,400,{error:'Choose a valid filmography filter and refresh option.'});
+    try{return json(res,200,logos.rememberShelf(await filmographies.shelf(arg?.shelf,()=>items,{scope,refresh,releasedOnly,highlights})));}
     catch(e){return json(res,e instanceof DirectorShelfError?400:502,{error:e.message});}
    }
    if (url.pathname === '/api/movies/edition-labels') {
@@ -679,6 +679,10 @@ const server=http.createServer(async(req,res)=>{
     return json(res,200,suggestion);
    }
    if(url.pathname==='/api/home/categories')return json(res,200,readHomeCategories({rotate:arg?.rotate}));
+   if(url.pathname==='/api/shelf-votes'){
+    if(!Array.isArray(arg?.ids)||arg.ids.length>8||arg.ids.some(id=>typeof id!=='string'))return json(res,400,{error:'Choose up to eight titles.'});
+    return json(res,200,await info.shelfVotes(arg.ids,true));
+   }
    if(url.pathname==='/api/card-logos'){
     if(!Array.isArray(arg?.ids)||arg.ids.length>8)return json(res,400,{error:'Choose up to eight titles.'});
     return json(res,200,await logos.cards(arg.ids,true));
@@ -789,7 +793,7 @@ server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
  updates:checkUpdates,
- preview,readHomeCategories,readRecommendations,readCardLogos:logos.cards,
+ preview,readHomeCategories,readRecommendations,readCardLogos:logos.cards,readShelfVotes:info.shelfVotes,
  host:install.phone?.host,port:47832,password:install.phone?.password,ffmpeg:install.phone?.ffmpeg,
  tlsDirectory:install.phone?.tlsDirectory,accessMode:install.phone?.accessMode,
  allowShortCode:install.phone?.allowShortCode,

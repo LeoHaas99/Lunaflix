@@ -13,7 +13,7 @@ import {connectBrowse,shelfCards,renderBanners,bannerPage,refreshPreviewDirector
 import {browseView} from './browse-defaults.js';
 import {favoriteCatalog,favoriteContents,favoriteSections,connectFavorites} from './favorites.js';
 import {collectionLinks,sourceKey,hasCollectionTMDB} from './collection-links.js';
-import {createFilmography,createMovieDirectorCredits,filmSearchURL} from './director-filmography.js';
+import {createFilmography,createMovieDirectorCredits,createShelfVotes,filmSearchURL} from './director-filmography.js';
 import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
@@ -21,7 +21,7 @@ import {connectInboxCleanup} from './inbox-cleanup.js';
 import {filmDestination,importNames} from './film-destination.js';
 import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
-import {dateLabel,yearLabel,movieSeconds,runtimeSort,sortCatalogue,validReleaseDate} from './release-dates.js';
+import {dateLabel,yearLabel,movieSeconds,runtimeSort,shelfVoteCount,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
@@ -245,12 +245,13 @@ function filtered(discoverShelves=false,splitSeasons=false){
  return home?continueList(list,g=>{
   const point=progressFor(g);
   return point&&point.rank!==library.experience?.hidden?.[g.id]?point:null;
- },browse.continueKind,$('#continueSort').value):browse.sortTitles(list,library.artwork);
+ },browse.continueKind,$('#continueSort').value):list;
 }
 // The drawer and the inline tabs use the same status handlers and reset path.
 $('#filterStatus').append($('.filters .watch-switch').cloneNode(true));
 const browse=connectBrowse(()=>{if(library){collections();render();}},post,resetCataloguePosition);
-const filmography=createFilmography((shelf,options)=>post('directors/filmography',{shelf,...options}),render);
+const readShelfVotes=createShelfVotes(ids=>post('shelf-votes',{ids}),()=>{if($('#sort').value==='highlights')render();});
+const filmography=createFilmography((shelf,options,signal)=>post('directors/filmography',{shelf,...options},signal),render);
 const collectionFilms=createFilmography((id,options,signal)=>post('collections/filmography',{id,...options,tvFilter:browse.collectionTV,showHidden:$('#showHiddenTitles').checked},signal),render,(id,result)=>{
  const c=library.customCollections?.find(row=>row.id===id);
  if(hasCollectionTMDB(c)&&Array.isArray(result.owned))c.members=[...new Set([...(c.manualMembers||[]),...result.owned])];
@@ -423,8 +424,9 @@ function render(){
   const missingSeasons=split&&includeCollectionMissing&&includeTV;
   const hidden=new Set(canDiscover?library.hiddenCollectionTitles?.[record.id]:[]),showHidden=includeCollectionMissing&&$('#showHiddenTitles').checked;
   const scope=$(linked?'#collectionDiscoveryScope':'#directorDiscoveryScope').value,releasedOnly=$(linked?'#hideUnreleasedCollectionMovies':'#hideUnreleasedDirectorMovies').checked;
-  const directorRemote=filmography.open(allowMissing&&folder,library,scope,releasedOnly);
-  const collectionRemote=collectionFilms.open(linked&&record.id,library,scope,releasedOnly,includeCollectionMissing,[...links.map(sourceKey),...(record?.tmdbMovies||[]).map(f=>'movie:'+f.tmdbId)].join('|')+(includeCollectionMissing&&includeTV?'|tv:'+tvScope:'')+(showHidden?'|hidden':''),linked);
+  const highlights=$('#sort').value==='highlights'&&(!!record||folderMode&&!!folder);
+  const directorRemote=filmography.open(allowMissing&&folder,library,scope,releasedOnly,true,'',false,highlights);
+  const collectionRemote=collectionFilms.open(linked&&record.id,library,scope,releasedOnly,includeCollectionMissing,[...links.map(sourceKey),...(record?.tmdbMovies||[]).map(f=>'movie:'+f.tmdbId)].join('|')+(includeCollectionMissing&&includeTV?'|tv:'+tvScope:'')+(showHidden?'|hidden':''),linked,highlights);
   const remote=directorRemote||collectionRemote;
   enterShelf(overview?'collections':folderOverview?'directors':saved?'favorites':null);
   let list=overview||saved?[]:filtered(allowMissing&&folderOverview,split),shelfLibrary=library,missingCount=0;
@@ -448,8 +450,10 @@ function render(){
    const q=searchKey($('#search').value.trim());
    const extra=remote.titles.filter(g=>(showHidden||!hidden.has(hiddenKey(g)))&&(!q||searchKey([g.title,g.year,...g.directors].join(' ')).includes(q))&&(!$('#missingCovers').checked||!g.art.poster));
    missingCount=extra.length;shelfLibrary={...library,artwork:{...library.artwork,...remote.artwork}};
-   list=browse.sortTitles([...list,...extra],shelfLibrary.artwork);
+   list=[...list,...extra];
   }
+  const loadingVotes=highlights&&(!remote?.loading||remote.ready)&&readShelfVotes(list,shelfLibrary.artwork,remote?.ownedVotes);
+  if(!home&&!overview&&!saved)list=browse.sortTitles(list,shelfLibrary.artwork);
   const seasonStatus=seasonDates.set(split?record.id:null,split?seasonShows(list,shelfLibrary.artwork):[]);
   seasonCards=new Map();
   if(split){
@@ -466,15 +470,17 @@ function render(){
    else if(checking&&progress?.total)note='Checking missing titles… '+progress.checked+' of '+progress.total+' checked.';
    else if(remote?.refreshing)note=includeTV?'Checking TMDB for new movies and TV shows…':'Checking TMDB for new movies…';
    else if(remote?.loading)note=linked?(links.length?'Loading collection credits from TMDB…':'Loading saved movies…'):'Loading directing credits from TMDB…';
+   else if(loadingVotes)note='Loading TMDB vote counts…';
    else if(remote?.unverified)note='TMDB could not verify '+countLabel(remote.unverified,'title')+'. Refresh to try again.';
    else if(remote?.stale)note='TMDB could not update this list. Showing saved results.';
+   else if(highlights&&list.length>1&&shelfVoteCount(list[0],shelfLibrary.artwork)==null)note='TMDB vote counts are unavailable. Showing titles A–Z.';
    else if(remote?.notice)note=remote.notice;
    else if(discover&&folder&&!allowMissing||showCollectionMissing&&!includeCollectionMissing)note='Choose All or Unwatched to include missing titles.';
   }
   if(collectionRemote?.unavailableSources?.length)note=[note,'Could not load credits for '+collectionRemote.unavailableSources.join(', ')+'.'].filter(Boolean).join(' ');
   if(collectionRemote?.truncated)note=[note,'TMDB limits each studio search to 10,000 results.'].filter(Boolean).join(' ');
   if(!note&&seasonStatus)note=seasonStatus.error||(seasonStatus.loading?'Checking season premiere dates…':seasonStatus.stale?'Some season dates are unavailable. Showing saved information.':'');
-  const status=$('#filmographyStatus');status.hidden=!note;status.classList.toggle('checking',checking&&!collectionRemote.waiting||!!seasonStatus?.loading);
+  const status=$('#filmographyStatus');status.hidden=!note;status.classList.toggle('checking',checking&&!collectionRemote.waiting||!!seasonStatus?.loading||loadingVotes);
   if(status.textContent!==note)status.textContent=note;
   const refresh=$('#refreshFilmography');refresh.hidden=!directorRemote;refresh.disabled=!!directorRemote?.loading;
   const cr=$('#refreshCollectionMovies');cr.hidden=!links.length;cr.disabled=!!collectionRemote?.loading;cr.title=(includeTV?'Check TMDB for new movies and TV shows now':'Check TMDB for new movies now')+(collectionRemote?.checkedAt?' · Last checked '+new Date(collectionRemote.checkedAt).toLocaleString():'');

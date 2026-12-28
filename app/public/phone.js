@@ -44,6 +44,7 @@ const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversi
  }
 }});
 const browse=phoneBrowse({openGroup,openRelated,change,downloads,loadCategories:()=>api('/api/home/categories'),
+ loadVotes:ids=>api('/api/shelf-votes',{body:{ids}}),
  loadRecommendations:id=>api('/api/recommendations/'+id),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
 const episodes=episodeList({play,change:mark,api,handleError,downloads});
 const movies=movieDetails({api,handleError,play,makeCard:browse.makeCard,showTitle,openRelated,downloads});

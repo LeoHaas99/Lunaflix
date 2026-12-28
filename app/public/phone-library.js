@@ -7,6 +7,8 @@ export const titleSorts={title:'Title A–Z',newest:'Newest first',oldest:'Oldes
 export const resumeSorts={recent:'Last watched',remaining:'Fewest minutes left',oldest:'Least recently watched',title:'Title A–Z'};
 export const shelfSorts={name:'Name A–Z',nameDesc:'Name Z–A',mostTitles:'Most titles',fewestTitles:'Fewest titles',random:'Random'};
 const seriesSorts={title:titleSorts.title,newest:titleSorts.newest,oldest:titleSorts.oldest,random:titleSorts.random};
+const shelfTitleSorts={highlights:'Highlights',...titleSorts};
+const shelfSeriesSorts={highlights:'Highlights',...seriesSorts};
 const favoriteSorts={title:'Name A–Z',nameDesc:'Name Z–A',random:'Random'};
 const directorSorts={...shelfSorts,name:'Family name A–Z',nameDesc:'Family name Z–A'};
 const byName=(a,b)=>a.name.localeCompare(b.name);
@@ -14,12 +16,12 @@ const directoryKind=kind=>kind==='director'||kind==='collection';
 const byEpisode=(a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0)||
  (a.edition||a.episodeTitle||'').localeCompare(b.edition||b.episodeTitle||'');
 
-export function phoneLibrary(items,{dates={},names={},shelves=[],directorFamilies={}}={}){
+export function phoneLibrary(items,{dates={},votes={},names={},shelves=[],directorFamilies={}}={}){
  const byId=new Map(),art={};
  for(const file of items){
   const {groupId:id,title,kind,poster,backdrop}=file;
   if(!byId.has(id)){
-   art[id]={releaseDate:dates[id]};
+   art[id]={releaseDate:dates[id],voteCount:votes[id]};
    const year=yearLabel(file,art[id])||file.seriesYear;
    byId.set(id,{id,type:'title',kind,title,year,poster,backdrop,files:[],directors:names[id]||[],shelves:[]});
   }
@@ -82,8 +84,9 @@ export function browseControls(view,kind='',shelf){
   collection:!shortcuts&&!directory&&shelf?.type!=='collection',
   length:!shortcuts&&!tv,year:!shortcuts,missing:!shortcuts
  };
- const sorts=saved?favoriteSorts:resume?resumeSorts:view==='director'?directorSorts:
-  view==='collection'?shelfSorts:tv?seriesSorts:titleSorts;
+ const inShelf=view==='shelf';
+ const sorts=saved?favoriteSorts:resume?resumeSorts:view==='director'?directorSorts:view==='collection'?shelfSorts:
+  tv?(inShelf&&shelf?shelfSeriesSorts:seriesSorts):inShelf?shelfTitleSorts:titleSorts;
  const tab=saved||view==='director'?null:resume?'kind':view==='collection'?'source':'status';
  return {fields,sorts,tab};
 }

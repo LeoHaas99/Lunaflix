@@ -182,10 +182,11 @@ export function phoneBrowse(files,art,credits,links,collections){
  const groups=groupLibrary(files,links,credits);
  const counts=directorCounts(groups,art);
  const targets=favoriteCatalog(counts.keys(),credits);
- const directors=new Map(),dates={},names={},ids=new Set();
+ const directors=new Map(),dates={},votes={},names={},ids=new Set();
  for(const group of groups){
   ids.add(group.id);
   if(art[group.id]?.releaseDate)dates[group.id]=art[group.id].releaseDate;
+  if(art[group.id]?.voteCount!=null)votes[group.id]=art[group.id].voteCount;
   if(group.kind!=='movie')continue;
   names[group.id]=group.directors;
   for(const name of group.collections){
@@ -197,10 +198,10 @@ export function phoneBrowse(files,art,credits,links,collections){
   type:'collection',id:c.id,name:c.name,members:[...new Set(c.members.filter(member=>ids.has(member)))],
   linkTypes:collectionLinkTypes(c)
  }));
- return {dates,names,shelves:[...directors.values(),...shelves]};
+ return {dates,votes,names,shelves:[...directors.values(),...shelves]};
 }
 
-export function createPhoneServer({updates=checkUpdates,host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,movieDirectors=()=>({}),
+export function createPhoneServer({updates=checkUpdates,host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,readShelfVotes,movieDirectors=()=>({}),
  directorLinks=()=>({}),readDirectorFamilies,collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),readRecommendations,onPreferences=()=>{},
  profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
@@ -347,6 +348,11 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/updates')return json(res,200,await updates());
    if(req.method==='GET'&&route==='/api/home/categories'&&readHomeCategories)return json(res,200,readHomeCategories());
+   if(req.method==='POST'&&route==='/api/shelf-votes'&&readShelfVotes){
+    const {ids}=await readJSON(req)||{};
+    if(!Array.isArray(ids)||ids.length>8||ids.some(id=>typeof id!=='string'))return json(res,400,{error:'Choose up to eight titles.'});
+    return json(res,200,await readShelfVotes(ids));
+   }
    if(req.method==='POST'&&route==='/api/card-logos'&&readCardLogos){
     const {ids}=await readJSON(req)||{};
     if(!Array.isArray(ids)||ids.length>8)return json(res,400,{error:'Choose up to eight titles.'});

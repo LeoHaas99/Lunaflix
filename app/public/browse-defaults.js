@@ -5,17 +5,18 @@ export function browseView(section,movieLayout){
 }
 export const movieView=key=>key==='titles'||key==='directors';
 export const canShuffleTitles=key=>browseViews.includes(key);
+export const canHighlightTitles=key=>key==='directors'||key==='collections';
 const directorSorts=['name','nameDesc','mostMovies','fewestMovies','random'];
 const collectionSorts=['name','nameDesc','mostTitles','fewestTitles','random'];
 const validPair=(p,key)=>p&&['','unwatched','watched'].includes(p.status)&&
  (['title','oldest','newest'].includes(p.sort)||canShuffleTitles(key)&&p.sort==='random'||
-  movieView(key)&&['shortest','longest','lastAdded','firstAdded'].includes(p.sort));
+  canHighlightTitles(key)&&p.sort==='highlights'||movieView(key)&&['shortest','longest','lastAdded','firstAdded'].includes(p.sort));
 export const watchlistFilters=['all','available','missing','upcoming'];
 export const defaultFilmography=Object.freeze({
  tab:'highlights',media:'',status:'',highlightsSort:'prominence',allSort:'newest',
  owned:false,released:false,features:false,roles:false
 });
-export const actorSortView=media=>media==='movie'||media==='features'?'titles':'collections';
+export const actorSortView=media=>media==='movie'||media==='features'?'titles':'series';
 export function validActorSort(sort,media){
  return sort==='prominence'||validPair({status:'',sort},actorSortView(media));
 }

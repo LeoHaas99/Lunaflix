@@ -1,3 +1,5 @@
+import {shelfVoteCount} from './release-dates.js';
+
 export function filmSearchURL(title,year){
  const url=new URL('https://thepiratebay.org/search.php');
  url.search=new URLSearchParams({q:[title,year].filter(Boolean).join(' '),all:'on',search:'Pirate Search',page:'0',orderby:''});
@@ -45,6 +47,31 @@ export function missingTitle(art,kind,director){
  return {id,title:art.title,year:art.releaseDate?.slice(0,4)||'',kind,missing:true,directors:kind==='movie'&&director?[director]:[],art};
 }
 
+// Prefer the votes already returned with the credits. Only older library
+// matches and saved picks need individual checks, one small batch per redraw.
+export function createShelfVotes(load,redraw){
+ const checked=new WeakSet();
+ let reading=false;
+ return (list,artwork,ownedVotes={})=>{
+  const batch=[];
+  for(const title of list){
+   if(ownedVotes[title.id]!=null)title.voteCount=ownedVotes[title.id];
+   if(reading||batch.length===8||shelfVoteCount(title,artwork)!=null||checked.has(title))continue;
+   if(title.missing&&!title.art?.saved)continue;
+   batch.push(title);
+  }
+  if(!batch.length)return reading;
+  reading=true;
+  load(batch.map(t=>t.id)).then(counts=>{
+   for(const title of batch)if(counts[title.id]!=null)title.voteCount??=counts[title.id];
+  }).catch(()=>{}).finally(()=>{
+   for(const title of batch)checked.add(title);
+   reading=false;redraw();
+  });
+  return true;
+ };
+}
+
 export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch){
  let active=null,lastLibrary=null,lastTV=false,signature='';
  function footprint(library,includeTV){
@@ -69,7 +96,7 @@ export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch)
     signal.throwIfAborted();
     const start=Date.now();let result;
     try{
-     result=await load(state.shelf,{scope:state.scope,releasedOnly:state.releasedOnly,refresh:refresh&&offset===0,...(collection?{showMissing:state.showMissing,offset,batchSize}:{})},signal);
+     result=await load(state.shelf,{scope:state.scope,releasedOnly:state.releasedOnly,refresh:refresh&&offset===0,...(state.highlights?{highlights:true}:{}),...(collection?{showMissing:state.showMissing,offset,batchSize}:{})},signal);
     }catch(e){
      signal.throwIfAborted();
      if(!collection||!Number.isFinite(e.retryAfterMs)||e.retryAfterMs<=0)throw e;
@@ -81,6 +108,7 @@ export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch)
     }
     signal.throwIfAborted();
     received(state.shelf,result);
+    if(!offset)state.ownedVotes=result.ownedVotes;
     for(const [kind,credits] of [['movie',result.movies],['series',result.shows||[]]])for(const art of credits){
      const title=missingTitle(art,kind,result.director);
      byId.set(title.id,title);artwork[title.id]=art;
@@ -107,12 +135,14 @@ export function createFilmography(load,redraw,received=()=>{},wait=waitForBatch)
   finally{if(active===state){state.loading=false;state.refreshing=false;state.waiting=false;redraw();}}
  }
  return {
-  open(shelf,library,scope='features',releasedOnly=true,showMissing=true,variant='',includeTV=false){
+  open(shelf,library,scope='features',releasedOnly=true,showMissing=true,variant='',includeTV=false,highlights=false){
    if(!shelf){active?.controller.abort();active=null;return null;}
    const stamp=footprint(library,includeTV),day=releasedOnly?new Date().toDateString():'';
-   if(active?.shelf===shelf&&active.variant===variant&&active.includeTV===includeTV&&active.showMissing===showMissing&&active.scope===scope&&active.releasedOnly===releasedOnly&&active.day===day&&active.stamp===stamp)return active;
+   // New credit lists already include votes. Only reopen a legacy cache when
+   // switching to Highlights, keeping ordinary sort changes local.
+   if(active?.shelf===shelf&&active.variant===variant&&active.includeTV===includeTV&&active.showMissing===showMissing&&active.scope===scope&&active.releasedOnly===releasedOnly&&active.day===day&&active.stamp===stamp&&(!highlights||active.highlights||active.ownedVotes))return active;
    active?.controller.abort();
-   const state=active={shelf,stamp,scope,releasedOnly,day,showMissing,variant,includeTV,controller:new AbortController(),ready:false,stale:false,checkedAt:null,titles:[],byId:new Map(),artwork:{}};
+   const state=active={shelf,stamp,scope,releasedOnly,day,showMissing,variant,includeTV,highlights,controller:new AbortController(),ready:false,stale:false,checkedAt:null,titles:[],byId:new Map(),artwork:{}};
    request(state,false);
    return state;
   },

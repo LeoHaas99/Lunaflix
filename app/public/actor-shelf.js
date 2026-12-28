@@ -96,10 +96,10 @@ export function actorControls(tabs,draw){
    else field.value=saved[field.name];
   }
  }
- // Use Collection sorts for mixed credits and Director sorts for movies.
+ // Actor highlights use Top roles. Keep the shelf-only vote order out of this list.
  // The profile editor can hide its movie options independently of this view.
  const movieOnly=[];
- for(const option of document.querySelectorAll('#browseDefaultsForm [name=sort] option')){
+ for(const option of document.querySelectorAll('#browseDefaultsForm [name=sort] option:not([data-shelf-sort])')){
   const copy=new Option(option.text,option.value);
   if(option.hasAttribute('data-movie-sort'))movieOnly.push(copy);
   order.add(copy);

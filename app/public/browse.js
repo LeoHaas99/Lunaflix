@@ -1,7 +1,7 @@
 import {yearLabel,sortCatalogue,sortDirectors,sortCollections} from './release-dates.js';
 import {cinematic,decorateFeature,previewInfo,bannerMode,expandedSize,expandedPosition,previewStart,formatBadges} from './cinema.js';
 import {continueFor} from './continue.js';
-import {movieView,canShuffleTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults,defaultFilmography,actorSortView,validActorSort} from './browse-defaults.js';
+import {movieView,canShuffleTitles,canHighlightTitles,browseViews,readBrowseDefaults,collectionDiscoveryDefaults,defaultFilmography,actorSortView,validActorSort} from './browse-defaults.js';
 const $=s=>document.querySelector(s);
 const directorNames=g=>(g?.directors||[]).join(' · ');
 // Controls used occasionally live off the browse surface. Native dialogs keep focus inside each panel.
@@ -95,6 +95,7 @@ export function connectBrowse(redraw,post,resetPosition){
   for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.status===value));
  }
  function titleSortOptions(select,key){
+  for(const option of select.querySelectorAll('[data-shelf-sort]'))option.hidden=option.disabled=!canHighlightTitles(key);
   for(const option of select.querySelectorAll('[data-movie-sort]'))option.hidden=option.disabled=!movieView(key);
   for(const option of select.querySelectorAll('[data-random-sort]'))option.hidden=option.disabled=!canShuffleTitles(key);
  }

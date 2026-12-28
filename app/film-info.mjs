@@ -1,7 +1,8 @@
 import {creditMovies,creditSeries} from './director-filmography.mjs';
 import {movieLabel} from './movie-formats.mjs';
 import {languageCode} from './public/audio.js';
-import {creditedDirectors} from './director-review.mjs';
+import {creditedDirectors,matchedId} from './director-review.mjs';
+import {titleVotes} from './tmdb.mjs';
 
 const day=86400000;
 const realId=n=>Number.isSafeInteger(n)&&n>0;
@@ -10,6 +11,7 @@ const artwork=p=>/^\/[\w-]+\.jpg$/i.test(p)?'https://image.tmdb.org/t/p/w185'+p:
 export function titleFacts(m,tv){
  const credits=(tv?m.aggregate_credits:m.credits)?.cast||[];
  return {
+  ...titleVotes(m),
   genres:(m.genres||[]).map(g=>g.name).filter(Boolean),
   ...(!tv&&Array.isArray(m.credits?.crew)?{directors:creditedDirectors(m.credits)}:{}),
   cast:credits.filter(c=>realId(c.id)&&c.name).slice(0,40).map(c=>({
@@ -58,6 +60,36 @@ export function filmInfo({art,provider,get,put,probe}){
    return titles.sort((a,b)=>(b.releaseDate||'').localeCompare(a.releaseDate||''));
   });
  }
+ // Older matches and handpicked movies may predate vote counts. Resolve only
+ // library groups or saved picks, never arbitrary TMDB IDs supplied by a client.
+ async function shelfVotes(ids,includePicks=false){
+  const requested=new Set(ids),matches=new Map(),links=get('movieDirectorLinks',{});
+  for(const {groupId,kind} of art.items()){
+   if(!requested.has(groupId)||matches.has(groupId))continue;
+   const meta=art.metadata[groupId],tv=kind==='series';
+   const tmdbId=tv?(meta?.media!=='movie'&&meta?.tmdbId):matchedId(meta,links[groupId]);
+   if(realId(tmdbId))matches.set(groupId,{tmdbId,media:tv?'tv':'movie'});
+  }
+  if(includePicks&&ids.some(id=>id.startsWith('tmdb-missing:'))){
+   for(const c of get('customCollections',[]))for(const {tmdbId} of c.tmdbMovies||[]){
+    const key='tmdb-missing:'+tmdbId;
+    if(requested.has(key)&&realId(tmdbId))matches.set(key,{media:'movie',tmdbId});
+   }
+  }
+  const configured=art.status().configured;
+  return Object.fromEntries(await Promise.all([...matches].map(async([group,{media,tmdbId}])=>{
+   const key='votes.'+media+'.'+tmdbId;
+   const known=cached({media,tmdbId})?.voteCount??(media==='movie'?get('home.'+tmdbId)?.title?.voteCount:null);
+   if(known!=null)return [group,known];
+   if(!configured)return [group,get('external.tmdb.'+key)?.value??null];
+   const count=await provider.cached('tmdb',key,7*day,async()=>{
+    const result=await art.api(media+'/'+tmdbId,{language:'en-US'});
+    if(result?.id!==tmdbId||titleVotes(result).voteCount==null)throw Error('Missing TMDB vote count.');
+    return result.vote_count;
+   });
+   return [group,count];
+  })));
+ }
  const active=new Map();
  function technical(file){
   const key='technical.'+file.id,prior=get(key);
@@ -75,5 +107,5 @@ export function filmInfo({art,provider,get,put,probe}){
   }).catch(()=>null).finally(()=>active.delete(key));
   active.set(key,work);return work;
  }
- return {facts,actor,cached,technical};
+ return {facts,actor,cached,shelfVotes,technical};
 }

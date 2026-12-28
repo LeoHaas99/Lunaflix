@@ -32,6 +32,7 @@ export function tmdbPacer(now=Date.now,wait=sleep){
  };
 }
 const releaseDate=(r,media)=>validReleaseDate(media==='movie'?r.release_date:r.first_air_date);
+export const titleVotes=r=>Number.isSafeInteger(r?.vote_count)&&r.vote_count>=0?{voteCount:r.vote_count}:{};
 const hasMatch=m=>m?.status==='matched'&&Number.isSafeInteger(m.tmdbId)&&m.tmdbId>0;
 const needsDate=(m,retry)=>m.releaseDate===null?retry:!validReleaseDate(m.releaseDate);
 
@@ -123,7 +124,7 @@ export class Artwork {
  }
  async matchedRecord(r,media){
   const key=media+'-'+r.id,poster=await this.image(r.poster_path,'poster',key),backdrop=await this.image(r.backdrop_path,'backdrop',key);
-  return {status:'matched',tmdbId:r.id,media,releaseDate:releaseDate(r,media),originalLanguage:languageCode(r.original_language),
+  return {status:'matched',tmdbId:r.id,media,...titleVotes(r),releaseDate:releaseDate(r,media),originalLanguage:languageCode(r.original_language),
    poster,backdrop,overview:r.overview||'',title:tmdbTitle(r),url:`https://www.themoviedb.org/${media}/${r.id}`};
  }
  async image(imagePath,kind,id){if(!imagePath||!/^\/[a-zA-Z0-9_-]+\.(jpg|png)$/.test(imagePath))return null;const filename=`${id}-${kind}${path.extname(imagePath)}`,file=path.join(this.data,'artwork',filename);if(fs.existsSync(file))return '/artwork/'+filename;let response;try{response=await this.fetch('https://image.tmdb.org/t/p/'+(kind==='poster'?'w500':'w780')+imagePath,{signal:AbortSignal.timeout(25000)});}catch{throw Error('An artwork download failed. Retry missing covers.');}if(!response.ok||!response.headers.get('content-type')?.startsWith('image/'))throw Error('An artwork download failed. Retry missing covers.');const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>8000000)throw Error('Artwork image was too large.');await fsp.writeFile(file+'.tmp',bytes);await fsp.rename(file+'.tmp',file);return '/artwork/'+filename;}
@@ -138,7 +139,7 @@ export class Artwork {
  async refreshMatch(item,prior,retry){
   const media=prior.media||(item.kind==='movie'?'movie':'tv'),r=await this.api(media+'/'+prior.tmdbId,{language:'en-US'});
   if(r.id!==prior.tmdbId)throw Error('TMDB returned a different title. Please retry.');
-  const next={...prior,releaseDate:releaseDate(r,media)||validReleaseDate(prior.releaseDate),
+  const next={...prior,...titleVotes(r),releaseDate:releaseDate(r,media)||validReleaseDate(prior.releaseDate),
    originalLanguage:languageCode(r.original_language)||prior.originalLanguage||null};
   if(retry&&!prior.manual&&!prior.poster){
    const key=media+'-'+r.id;

@@ -72,6 +72,22 @@ test('phone shelves share desktop identities, group editions and expose only own
  assert.equal(JSON.stringify(browse).includes('private'),false);
 });
 
+test('phone Highlights orders titles inside directors and collections, including TV-only filters',()=>{
+ const data=phoneBrowse(files,{film:{voteCount:50},film2:{voteCount:1},show:{voteCount:2}},credits,{},collections);
+ const mobile=phoneLibrary(files,data);
+ const filters=rememberedFilters('shelf',{sort:'highlights'});
+ assert.equal(filters.sort,'highlights');
+ for(const view of ['movie','series','director','collection','favorites'])assert.equal(browseControls(view).sorts.highlights,undefined);
+ const selection=id=>{
+  const shelf=mobile.shelves.find(s=>s.id===id);
+  assert.equal(browseControls('shelf','',shelf).sorts.highlights,'Highlights');
+  return ids(filterLibrary(mobile,history,{view:'shelf',shelf,filters}).titles);
+ };
+ assert.deepEqual(selection('person:42'),['film','film2']);
+ assert.deepEqual(selection('pair'),['film','show']);
+ assert.equal(browseControls('shelf','series',mobile.shelves.find(s=>s.id==='pair')).sorts.highlights,'Highlights');
+});
+
 test('mobile search combines accents, dates, shelves and viewer-specific filters',()=>{
  assert.deepEqual(ids(query('search',{},'chloe').titles),['film2','film']);
  assert.deepEqual(ids(query('search',{},'Double bill').titles),['show','film']);
@@ -171,6 +187,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
   data:'.',items:()=>files,artwork:()=>art,movieDirectors:()=>credits,collections:()=>collections,profiles,
   readDirectorFamilies:people=>({directorFamilies:{[people.film[0].shelf]:'Winter'},familyLookupPending:false}),
   readHomeCategories:()=>({rows:[],loading:true}),
+  readShelfVotes:ids=>Object.fromEntries(ids.map(id=>[id,12])),
   cache:()=>({}),ready:async()=>{},onProgress:()=>{},onPreferences:p=>notices.push(p.id),
   favoritesFor,saveFavorite:(p,arg)=>favorites.set(p.id,updateFavorites(favoritesFor(p),arg,targets)),
   readEpisodes:file=>({[file.episode]:{summary:'Episode synopsis'}})});
@@ -186,6 +203,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.equal((await fetch(base+season)).status,401);
  assert.equal((await fetch(base+'/api/home/categories')).status,401);
  assert.equal((await fetch(base+'/api/director-families')).status,401);
+ assert.equal((await post('/api/shelf-votes',{ids:['film']})).status,401);
  for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','director-names.js','theme.js','profile-transition.js','home-categories.js','director-filmography.js']){
   assert.match((await fetch(base+'/'+asset)).headers.get('content-type'),/javascript/);
  }
@@ -199,6 +217,8 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  const families={directorFamilies:{Winter:'Winter'},familyLookupPending:false};
  assert.deepEqual(catalog.browse,{...browse,...families});
  assert.deepEqual(await (await get('/api/director-families')).json(),families);
+ assert.deepEqual(await (await post('/api/shelf-votes',{ids:['film']},headers)).json(),{film:12});
+ assert.equal((await post('/api/shelf-votes',{ids:Array(9).fill('film')},headers)).status,400);
  assert.deepEqual(await (await get(season)).json(),{overview:'A series.',episodes:{1:{summary:'Episode synopsis'}}});
  assert.equal((await get('/api/season/'+files[0].id)).status,404);
  assert.equal((await post('/api/favorites',favorite,{...headers,Origin:'https://example.com'})).status,403);

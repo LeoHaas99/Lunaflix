@@ -46,8 +46,13 @@ export function sortCollections(entries,sort,ranks){
   id:({c})=>c.id,compare:(a,b)=>a.c.name.localeCompare(b.c.name),count:({titles})=>titles.length
  });
 }
+export const shelfVoteCount=(group,artwork)=>group.voteCount??artwork?.[group.id]?.voteCount??group.art?.voteCount;
 export function sortCatalogue(groups,artwork,sort,ranks){
  if(sort==='random')return shuffled(groups,group=>group.id,ranks);
+ if(sort==='highlights'){
+  const votes=group=>shelfVoteCount(group,artwork)??-1;
+  return groups.slice().sort((a,b)=>votes(b)-votes(a)||byTitle(a,b));
+ }
  if(sort==='lastAdded'||sort==='firstAdded'){
   const direction=sort==='firstAdded'?1:-1;
   return groups.map(group=>{

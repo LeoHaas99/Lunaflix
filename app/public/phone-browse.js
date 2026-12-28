@@ -1,7 +1,7 @@
 import {glyph} from './avatar-presets.js';
 import {continueOnPhone as continueFor} from './continue.js';
 import {movieRuntime} from './phone-movies.js';
-import {filmSearchURL,missingTitle} from './director-filmography.js';
+import {createShelfVotes,filmSearchURL,missingTitle} from './director-filmography.js';
 import {directorNameParts,directorNameOrder} from './director-names.js';
 import {connectCategories,categoryTitles,addMovieLogo,connectCardLogos} from './home-categories.js';
 import {initialFilters,filterLibrary,isWatched,playbackTarget,savedEntry,browseControls,effectiveFilters,rememberedFilters,resumeSorts} from './phone-library.js';
@@ -37,8 +37,9 @@ function chip(icon){
  return badge;
 }
 
-export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategories,loadLogos,loadRecommendations}){
+export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategories,loadLogos,loadRecommendations,loadVotes}){
  const cardLogos=connectCardLogos(loadLogos);
+ const readVotes=createShelfVotes(loadVotes,()=>{if(screen?.filters.sort==='highlights')draw(true);});
  const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
  const fields=form.elements,order=$('order'),section=$('section');
  const tabs={status:$('watch'),source:$('collection-tabs'),kind:$('continue-tabs')};
@@ -423,7 +424,8 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   const canSort=titles.length+shelves.length>1;
   order.parentElement.hidden=!canSort;
   $('reshuffle').hidden=!canSort||filters.sort!=='random';
-  $('count').textContent=resultCount({titles,shelves},view);
+  const loadingVotes=filters.sort==='highlights'&&readVotes(titles,library.art);
+  $('count').textContent=resultCount({titles,shelves},view)+(loadingVotes?' · Loading votes…':'');
   $('results').replaceChildren();
   const empty=!titles.length&&!shelves.length;
   const filtered=active||tab&&filters[tab]||screen.query.trim();
