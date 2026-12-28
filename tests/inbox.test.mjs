@@ -174,16 +174,18 @@ test('an original that changes during automatic matching survives and the failed
  await assert.rejects(fs.stat(at('Movies','Solo','(2020) Daylight.mkv')),{code:'ENOENT'});
 });
 
-test('the settings count follows reviewable films and excludes subtitles, episodes and reserved imports',async t=>{
+test('the settings count includes films and TV downloads but excludes subtitles and reserved imports',async t=>{
  const {worker,write,plan}=await fixture(t);
  for(const name of ['First.mkv','First.en.srt','Second.mp4','Show.S01E02.mkv','Waiting.mkv.!qB'])await write(name);
  const jobs=new ImportJobs(async()=>{await tick();throw Error('Drive unavailable');},async()=>{});
  const inbox=worker(-1000,file=>jobs.reserved(file));
  assert.equal(inbox.status().reviewMovies,0);
+ assert.equal(inbox.status().reviewSeries,0);
  await inbox.check();
  const snapshot=inbox.list([]);
  assert.equal(snapshot.inbox.ready,4);
  assert.equal(snapshot.inbox.reviewMovies,2);
+ assert.equal(snapshot.inbox.reviewSeries,1);
  const first=snapshot.files.find(f=>f.name==='First.mkv');
  jobs.add('first',plan(inbox,[{sourceId:first.sourceId,name:'(2020) First.mkv'}]));
  assert.equal(inbox.status().reviewMovies,1);
@@ -195,6 +197,32 @@ test('the settings count follows reviewable films and excludes subtitles, episod
  await inbox.cleanup('remove',cleanup.files.filter(f=>['First.mkv','Second.mp4'].includes(f.name)).map(f=>f.key));
  assert.equal(inbox.status().ready,2);
  assert.equal(inbox.status().reviewMovies,0);
+ assert.equal(inbox.status().reviewSeries,1);
+});
+
+test('each episode folder counts once, disappears during import and returns on failure',async t=>{
+ const {worker,write,settings}=await fixture(t);
+ for(const name of ['Show/Show.S01E01.mkv','Show/Show.S01E02.mkv','Show/Show.S01E01.en.srt',
+  'Other.S01E01.mp4','Waiting.S01E01.mkv.!qB'])await write(name);
+ const jobs=new ImportJobs(async()=>{await tick();throw Error('Drive unavailable');},async()=>{});
+ const inbox=worker(-1000,file=>jobs.reserved(file));
+ await inbox.check();
+ const {files,inbox:status}=inbox.list([]);
+ assert.equal(status.reviewMovies,0);
+ assert.equal(status.reviewSeries,2);
+ const episodes=files.filter(f=>f.kind==='series'&&f.name.startsWith('Show.'));
+ assert.equal(episodes.length,2);
+ jobs.add('show',planImport({kind:'series',folder:'Show',files:episodes.map(f=>({
+  sourceId:f.sourceId,name:'(2020) '+f.name
+ }))},settings.series,inbox.downloads,[]));
+ assert.equal(inbox.status().reviewSeries,1);
+ assert.equal(inbox.list([]).inbox.reviewSeries,1);
+ while(jobs.busy)await tick();
+ assert.equal(inbox.status().reviewSeries,2);
+ const cleanup=await inbox.reviewCleanup();
+ await inbox.cleanup('remove',cleanup.files.filter(f=>!f.name.endsWith('.srt')).map(f=>f.key));
+ assert.equal(inbox.status().ready,1);
+ assert.equal(inbox.status().reviewSeries,0);
 });
 
 test('cleanup removes selected copies, keeps originals, and skips unchanged downloads until restored',async t=>{

@@ -4,6 +4,7 @@ import {createReadStream,createWriteStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {Downloads,duplicateCandidates,hashFile,inside,same} from './downloads.mjs';
+import {inboxGroups} from './public/inbox-review.js';
 import {isVideo,pairSubtitle} from './public/subtitles.js';
 
 const snapshot=({dev,ino,size,mtimeMs,ctimeMs})=>({dev,ino,size,mtimeMs,ctimeMs});
@@ -94,8 +95,10 @@ export class Inbox{
   return [...this.ready.values()].filter(file=>!this.reserved(this.downloads.entries.get(file.sourceId).path));
  }
  status(available=this.available()){
-  const reviewMovies=available.filter(f=>f.kind==='movie'&&isVideo(f.name)).length;
-  return {current:this.current,checking:!!this.work,ready:available.length,reviewMovies,revision:this.revision,warnings:this.warnings};
+  const groups=inboxGroups(available);
+  const reviewMovies=groups.filter(group=>group.kind==='movie').length;
+  const reviewSeries=groups.length-reviewMovies;
+  return {current:this.current,checking:!!this.work,ready:available.length,reviewMovies,reviewSeries,revision:this.revision,warnings:this.warnings};
  }
  list(items){
   const files=[];

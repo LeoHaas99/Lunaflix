@@ -763,6 +763,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/director-links.js']='director-links.js';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';
+  assets['/inbox-review.js']='inbox-review.js';
   assets['/pointers.svg']='pointers.svg';
   assets['/updates.js']='updates.js';
   assets['/favorites.js']='favorites.js';

@@ -18,6 +18,7 @@ import {connectTV,keepFocus,pageSize,resetCataloguePosition} from './tv.js';
 import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {connectInboxCleanup} from './inbox-cleanup.js';
+import {inboxGroups} from './inbox-review.js';
 import {filmDestination,importNames} from './film-destination.js';
 import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
@@ -1570,21 +1571,14 @@ $('#importRows').addEventListener('change',updateSubtitleNames);
 
 
 let downloadFiles=[],inboxRevision=-1,downloadBusy=false,downloadChoices=new Map(),manualSubtitles=new Set();
-connectInboxCleanup({post,esc,refresh:()=>scanDownloads(true)});
+connectInboxCleanup({post,esc,refresh:()=>scanDownloads({listOnly:true})});
 function visibleDownloadVideos(){
  const kind=$('#downloadsKind').value,showEpisodes=kind==='movie'&&$('#downloadsShowEpisodes').checked;
  return downloadFiles.filter(f=>isVideo(f.name)&&(f.kind===kind||showEpisodes))
   .map(f=>f.kind===kind?f:{...f,kind,duplicates:f.movieDuplicates});
 }
 function downloadGroups(){
- const entries=new Map();
- for(const f of visibleDownloadVideos()){
-  const path=(f.webkitRelativePath||f.name).replaceAll('\\','/'),folder=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
-  const key=f.kind==='series'&&folder?'folder:'+folder.toLowerCase():'file:'+f.sourceId;
-  if(!entries.has(key))entries.set(key,{name:f.kind==='series'&&folder?folder:f.name,files:[]});
-  entries.get(key).files.push(f);
- }
- return [...entries.values()];
+ return inboxGroups(visibleDownloadVideos());
 }
 function toggleDownloadGroup(index){
  const group=downloadGroups()[index];if(!group)return;
@@ -1616,12 +1610,14 @@ function renderDownloads(){
 }
 function showInbox(inbox){
  if(!inbox)return;
- const {current,ready,checking,revision,warnings,reviewMovies=0}=inbox;
- const hint=reviewMovies?countLabel(reviewMovies,'film')+(reviewMovies===1?' needs':' need')+' review in Import from Downloads.':'';
+ const {current,ready,checking,revision,warnings,reviewMovies=0,reviewSeries=0}=inbox;
+ const total=reviewMovies+reviewSeries;
+ const titles=[reviewMovies&&countLabel(reviewMovies,'film'),reviewSeries&&countLabel(reviewSeries,'TV download')].filter(Boolean).join(' and ');
+ const hint=total?titles+(total===1?' needs':' need')+' review in Import from Downloads.':'';
  $('#filmReviewHint').textContent=hint;
  for(const badge of [$('#filmReviewBadge'),$('#filmReviewCount')]){
-  badge.hidden=!reviewMovies;
-  badge.textContent=reviewMovies?String(reviewMovies):'';
+  badge.hidden=!total;
+  badge.textContent=total?String(total):'';
  }
  const fraction=current?current.bytes/current.size:0;
  const status=current?`${current.phase} · ${Math.floor(fraction*100)}% · ${current.name}`:checking?'Checking Downloads…':countLabel(ready,'file')+' ready in the inbox';
@@ -1631,25 +1627,33 @@ function showInbox(inbox){
  $('#inboxProgress').hidden=!current;
  $('#inboxProgress').value=fraction;
  $('#inboxWarnings').textContent=warnings.join(' · ');
- if((revision!==inboxRevision||ready!==downloadFiles.length)&&!downloadBusy)void scanDownloads(true);
+ if((revision!==inboxRevision||ready!==downloadFiles.length)&&!downloadBusy)void scanDownloads({listOnly:true});
 }
-async function scanDownloads(refresh=false){
+async function scanDownloads({listOnly=false,opening=false}={}){
  if(downloadBusy)return;
  downloadBusy=true;$('#sourceConfirm').disabled=true;$('#scanDownloads').disabled=true;
- if(refresh!==true){
+ if(!listOnly){
   $('#sourceMessage').textContent='Checking the inbox…';
   downloadFiles=[];downloadChoices.clear();manualSubtitles.clear();$('#sourceEntries').replaceChildren();
  }
  try{
-  const data=await post('import/downloads',{listOnly:refresh===true});
+  const data=await post('import/downloads',{listOnly});
   downloadFiles=data.files;inboxRevision=data.inbox.revision;
+  const {reviewMovies,reviewSeries}=data.inbox;
+  const kind=$('#downloadsKind');
+  kind.options[0].textContent=reviewMovies?'Movies ('+reviewMovies+')':'Movies';
+  kind.options[1].textContent=reviewSeries?'Series ('+reviewSeries+')':'Series';
+  if(opening){
+   if(reviewSeries&&!reviewMovies)kind.value='series';
+   if(reviewMovies&&!reviewSeries)kind.value='movie';
+  }
   $('#downloadsPath').textContent=data.path||'';
   showInbox(data.inbox);renderDownloads();
  }catch(e){$('#sourceMessage').textContent='Could not check the inbox. '+e.message;}
  finally{downloadBusy=false;$('#scanDownloads').disabled=false;}
 }
-function openDownloads(){if(importSubmitting)return;importGeneration++;if(importDialog.open)importDialog.close();$('#downloadsMulti').checked=false;$('#downloadsShowEpisodes').checked=false;$('#downloadsKind').value=$('#importKind').value;$('#downloadsShowEpisodesLabel').hidden=$('#downloadsKind').value!=='movie';$('#sourceDialog').showModal();scanDownloads();}
-$('#chooseImportSources').onclick=openDownloads;$('#scanDownloads').onclick=scanDownloads;$('#downloadsKind').onchange=()=>{downloadChoices.clear();manualSubtitles.clear();renderDownloads();};
+function openDownloads(){if(importSubmitting)return;importGeneration++;if(importDialog.open)importDialog.close();$('#downloadsMulti').checked=false;$('#downloadsShowEpisodes').checked=false;$('#downloadsKind').value=$('#importKind').value;$('#downloadsShowEpisodesLabel').hidden=$('#downloadsKind').value!=='movie';$('#sourceDialog').showModal();scanDownloads({opening:true});}
+$('#chooseImportSources').onclick=openDownloads;$('#scanDownloads').onclick=()=>scanDownloads();$('#downloadsKind').onchange=()=>{downloadChoices.clear();manualSubtitles.clear();renderDownloads();};
 $('#downloadsShowEpisodes').onchange=()=>{
  for(const f of downloadFiles)if(f.kind==='series')downloadChoices.delete(f.sourceId);
  renderDownloads();
