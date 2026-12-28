@@ -243,7 +243,7 @@ html[data-look=cinema] {
     #settings {font-weight:620;gap:.85em;background:var(--wash)}
     #settings::after {content:"";margin-left:auto;margin-right:.35em;width:.43em;height:.43em;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
     .tool-list :is(button,a):hover,#settings:hover {background:var(--hover)}
-    #importJobCount {margin-left:auto;border-radius:var(--action-corner)}
+    #importJobCount,#filmReviewCount {margin-left:auto;border-radius:var(--action-corner)}
     .close {inset:calc(var(--ui) * .7) calc(var(--ui) * -.25) auto auto}
   }
   #toolsDialog::backdrop {background:#01040a66;backdrop-filter:none}

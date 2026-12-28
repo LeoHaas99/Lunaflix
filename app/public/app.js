@@ -1616,7 +1616,13 @@ function renderDownloads(){
 }
 function showInbox(inbox){
  if(!inbox)return;
- const {current,ready,checking,revision,warnings}=inbox;
+ const {current,ready,checking,revision,warnings,reviewMovies=0}=inbox;
+ const hint=reviewMovies?countLabel(reviewMovies,'film')+(reviewMovies===1?' needs':' need')+' review in Import from Downloads.':'';
+ $('#filmReviewHint').textContent=hint;
+ for(const badge of [$('#filmReviewBadge'),$('#filmReviewCount')]){
+  badge.hidden=!reviewMovies;
+  badge.textContent=reviewMovies?String(reviewMovies):'';
+ }
  const fraction=current?current.bytes/current.size:0;
  const status=current?`${current.phase} · ${Math.floor(fraction*100)}% · ${current.name}`:checking?'Checking Downloads…':countLabel(ready,'file')+' ready in the inbox';
  $('#inboxActivity').textContent=status;
@@ -1625,7 +1631,7 @@ function showInbox(inbox){
  $('#inboxProgress').hidden=!current;
  $('#inboxProgress').value=fraction;
  $('#inboxWarnings').textContent=warnings.join(' · ');
- if(revision!==inboxRevision&&!downloadBusy)void scanDownloads(true);
+ if((revision!==inboxRevision||ready!==downloadFiles.length)&&!downloadBusy)void scanDownloads(true);
 }
 async function scanDownloads(refresh=false){
  if(downloadBusy)return;

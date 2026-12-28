@@ -66,12 +66,13 @@ async function inboxPath(settings,downloads,kind,create=true){
 // One writer per PC. The index survives restarts. No entry is importable until
 // the entire download folder, including subtitles, has passed verification.
 export class Inbox{
- constructor({downloads,settings,get,put,quietMs=60000,autoImport}){
+ constructor({downloads,settings,get,put,quietMs=60000,autoImport,reserved=()=>false}){
   this.downloads=downloads;
   this.scanner=new Downloads(downloads.override);
   this.settings=settings;
   this.quietMs=quietMs;
   this.autoImport=autoImport;
+  this.reserved=reserved;
   this.records=get('downloadInbox',{});
   this.save=()=>put('downloadInbox',this.records);
   this.ignored=new Set(get('ignoredDownloads',[]));
@@ -89,12 +90,16 @@ export class Inbox{
   if(!this.work)this.work=this.run().catch(e=>{this.warnings=[e.message];}).finally(()=>{this.work=null;this.current=null;});
   return this.work;
  }
- status(){
-  return {current:this.current,checking:!!this.work,ready:this.ready.size,revision:this.revision,warnings:this.warnings};
+ available(){
+  return [...this.ready.values()].filter(file=>!this.reserved(this.downloads.entries.get(file.sourceId).path));
+ }
+ status(available=this.available()){
+  const reviewMovies=available.filter(f=>f.kind==='movie'&&isVideo(f.name)).length;
+  return {current:this.current,checking:!!this.work,ready:available.length,reviewMovies,revision:this.revision,warnings:this.warnings};
  }
  list(items){
   const files=[];
-  for(const file of this.ready.values()){
+  for(const file of this.available()){
    const source=this.downloads.entries.get(file.sourceId);
    const {name,webkitRelativePath:relative,kind}=file;
    const duplicates=isVideo(name)?duplicateCandidates(name,items,relative,kind):[];
@@ -102,7 +107,7 @@ export class Inbox{
    source.duplicates=[...duplicates,...movieDuplicates];
    files.push({...file,duplicates,movieDuplicates});
   }
-  return {path:this.folders?.join(' · '),files,warnings:this.warnings,inbox:this.status()};
+  return {path:this.folders?.join(' · '),files,warnings:this.warnings,inbox:this.status(files)};
  }
  imported(id){
   this.ready.delete(id);

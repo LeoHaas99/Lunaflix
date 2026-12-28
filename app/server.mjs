@@ -201,6 +201,7 @@ const writingFiles = new Set();
 const importJobs = new ImportJobs(transferFile, scan);
 let scanWork, scanAgain = false;
 const inbox=new Inbox({downloads,settings:()=>settings,get,put,
+ reserved:file=>importJobs.reserved(file),
  autoImport:automaticMovieImport({art,directorReview,downloads,jobs:importJobs,items:()=>items,root:()=>settings.movies,waitForScan:()=>scanWork}),
  quietMs:process.env.REELROOM_DATA&&downloads.override?Number(process.env.REELROOM_DOWNLOAD_QUIET_MS||60000):60000});
 function scan() {
@@ -547,9 +548,7 @@ const server=http.createServer(async(req,res)=>{
    }
    if(url.pathname==='/api/import/downloads'){
     if(!arg.listOnly)void inbox.check();
-    const result=inbox.list(items);
-    result.files=result.files.filter(f=>!importJobs.reserved(downloads.entries.get(f.sourceId).path));
-    return json(res,200,result);
+    return json(res,200,inbox.list(items));
    }
    if(url.pathname==='/api/import/jobs'){
     if(typeof arg.requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(arg.requestId))throw Error('Reopen the import review and try again.');

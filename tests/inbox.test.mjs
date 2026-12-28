@@ -25,7 +25,7 @@ async function fixture(t){
  };
  const state=new Map();
  const get=(key,fallback)=>structuredClone(state.get(key)??fallback),put=(key,next)=>state.set(key,structuredClone(next));
- const worker=(quietMs=-1000)=>new Inbox({settings:()=>settings,downloads:new Downloads(at('Downloads')),quietMs,get,put});
+ const worker=(quietMs=-1000,reserved)=>new Inbox({settings:()=>settings,downloads:new Downloads(at('Downloads')),quietMs,get,put,reserved});
  const automatic=async({directors=['First','Second'],search,configured=true}={})=>{
   const inbox=worker(),queries=[];
   const art={metadata:{},status:()=>({configured}),api:async(route,{query}={})=>{
@@ -163,14 +163,38 @@ test('an original that changes during automatic matching survives and the failed
  const {write,from,at,automatic}=await fixture(t);
  const file='Daylight.2020.mkv';
  await write(file);
- const {run,jobs}=await automatic({directors:['Solo'],search:async()=>{
+ const {run,jobs,inbox}=await automatic({directors:['Solo'],search:async()=>{
   await write(file,'new download');
   return [{id:42,title:'Daylight',release_date:'2020-01-02'}];
  }});
  assert.deepEqual(await run(),[file]);
  assert.equal(jobs.list()[0].status,'failed');
+ assert.equal(inbox.status().reviewMovies,1);
  assert.equal(await fs.readFile(from(file),'utf8'),'new download');
  await assert.rejects(fs.stat(at('Movies','Solo','(2020) Daylight.mkv')),{code:'ENOENT'});
+});
+
+test('the settings count follows reviewable films and excludes subtitles, episodes and reserved imports',async t=>{
+ const {worker,write,plan}=await fixture(t);
+ for(const name of ['First.mkv','First.en.srt','Second.mp4','Show.S01E02.mkv','Waiting.mkv.!qB'])await write(name);
+ const jobs=new ImportJobs(async()=>{await tick();throw Error('Drive unavailable');},async()=>{});
+ const inbox=worker(-1000,file=>jobs.reserved(file));
+ assert.equal(inbox.status().reviewMovies,0);
+ await inbox.check();
+ const snapshot=inbox.list([]);
+ assert.equal(snapshot.inbox.ready,4);
+ assert.equal(snapshot.inbox.reviewMovies,2);
+ const first=snapshot.files.find(f=>f.name==='First.mkv');
+ jobs.add('first',plan(inbox,[{sourceId:first.sourceId,name:'(2020) First.mkv'}]));
+ assert.equal(inbox.status().reviewMovies,1);
+ assert.equal(inbox.list([]).inbox.reviewMovies,1);
+ assert.ok(!inbox.list([]).files.some(f=>f.sourceId===first.sourceId));
+ while(jobs.busy)await tick();
+ assert.equal(inbox.status().reviewMovies,2);
+ const cleanup=await inbox.reviewCleanup();
+ await inbox.cleanup('remove',cleanup.files.filter(f=>['First.mkv','Second.mp4'].includes(f.name)).map(f=>f.key));
+ assert.equal(inbox.status().ready,2);
+ assert.equal(inbox.status().reviewMovies,0);
 });
 
 test('cleanup removes selected copies, keeps originals, and skips unchanged downloads until restored',async t=>{

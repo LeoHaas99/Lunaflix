@@ -20,7 +20,7 @@
  <div class="rail-bottom">
   <section class="letterboxd-links"><button type="button" id="letterboxdToggle" aria-label="Letterboxd shortcuts" aria-expanded="false" aria-controls="letterboxdLinks"><i class="lb-mark" aria-hidden="true"><i></i><i></i><i></i></i><span>Letterboxd</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button><div id="letterboxdLinks" hidden><a href="https://letterboxd.com/films/" target="_blank" rel="noopener noreferrer">Browse films ↗</a><a data-letterboxd-profile hidden target="_blank" rel="noopener noreferrer">My profile ↗</a></div></section>
   <button type="button" id="blackScreen" aria-label="Black screen" title="Black screen · Press any button to return" class="rail-settings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 21h8m-4-3v3M12 6.5a4 4 0 1 0 4 5 4.5 4.5 0 0 1-4-5Z"/></svg><svg class="icon cinema-only" aria-hidden="true"><use href="/icons.svg#moon"></use></svg><span>Black screen</span></button>
-  <button id="settings" aria-label="Settings" title="Settings" class="rail-settings"><svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"></use></svg><span>Settings</span></button>
+  <button id="settings" aria-label="Settings" aria-describedby="filmReviewHint" title="Settings" class="rail-settings"><i class="settings-icon" aria-hidden="true"><svg class="icon"><use href="/icons.svg#settings"></use></svg><b id="filmReviewBadge" hidden></b></i><span>Settings</span></button>
   <button type="button" id="closeApp" aria-label="Close Lunaflix" title="Close Lunaflix" class="rail-settings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v10M6 5.5a9 9 0 1 0 12 0"/></svg><svg class="icon window-close cinema-only" aria-hidden="true"><use href="/icons.svg#close"></use></svg><span>Close Lunaflix</span></button>
  </div>
 </aside>
@@ -40,7 +40,7 @@
     <svg class="icon" aria-hidden="true"><use href="/icons.svg#jobs"></use></svg>
    </button>
   </div>
-  <button id="libraryTools" aria-label="Library tools" title="Library tools" class="header-button" aria-haspopup="dialog" aria-controls="toolsDialog"><svg class="icon" aria-hidden="true"><use href="/icons.svg#tools"></use></svg><span>Library tools</span></button>
+  <button id="libraryTools" aria-label="Library tools" aria-describedby="filmReviewHint" title="Library tools" class="header-button" aria-haspopup="dialog" aria-controls="toolsDialog"><i class="settings-icon" aria-hidden="true"><svg class="icon"><use href="/icons.svg#tools"></use></svg></i><span>Library tools</span></button>
   <button id="chooseProfile" class="profile-chip" aria-haspopup="dialog" aria-controls="profilesDialog" aria-label="Switch profile"><span id="chipAvatar"></span><span id="chipName">Profile</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#chevron"></use></svg></button>
  </header>
  <p id="update-notice" role="status" hidden></p>
@@ -168,7 +168,8 @@
  <div class="actions"><button id="doneFilters" class="primary" aria-live="polite">Done</button><button id="clearFilters" class="secondary">Reset filters</button></div></dialog>
 <dialog id="toolsDialog" class="panel-dialog" aria-labelledby="toolsHeading">
  <div class="panel-heading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2></div>
- <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia">Import from Downloads</button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
+ <span id="filmReviewHint" hidden></span>
+ <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia" aria-describedby="filmReviewHint">Import from Downloads <span id="filmReviewCount" aria-hidden="true" hidden></span></button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
  <div class="tool-label">My library</div>
  <button id="openStats">Viewing statistics</button><button id="openHealth">Library health</button>
  <div class="tool-label">Organize</div><button id="organizeDirectors">File loose movies by director</button><button id="manageCollections">Manage collections</button>

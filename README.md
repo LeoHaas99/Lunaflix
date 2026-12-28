@@ -276,6 +276,8 @@ In **Collections**, sort by **Oldest first**, then choose **Filters → Show TV 
 
 Automatic and manual imports use the same NTFS hard links. Once each file is verified in the library, Lunaflix removes the inbox link and the unchanged original from Downloads, then removes folders left empty by the import. Check **Running imports** for progress or errors. Uncertain matches, possible duplicates, TV episodes and files needing a folder or subtitle choice stay in **Import from Downloads** for review.
 
+The number on the **Settings** gear and beside **Import from Downloads** counts films waiting for review. It excludes subtitles, TV episodes and imports already queued or running. The number disappears when no films need review.
+
 **Clean up the inbox.** Open **Library tools → Import from Downloads → Clean up inbox**. Select unwanted videos, subtitles or unfinished copies, then choose **Review removal** to check the files and their total size. Deletion is permanent. If an original is missing or has changed, Lunaflix warns you before deleting what may be your only copy. Cleanup leaves Downloads and your library untouched. Lunaflix skips the same unchanged downloads even after a restart. To bring one back, open **Skipped downloads**, select it and choose **Copy to inbox**.
 
 **Import titles.** With TMDB connected, Lunaflix uses the matched movie or show title for the suggested filename. If TMDB also uses all caps, Lunaflix looks for the same title with its original capitalization, then uses title case for longer names. Existing matches get the capitalization fix in the library without renaming files on disk.

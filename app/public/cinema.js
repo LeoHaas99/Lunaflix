@@ -339,6 +339,7 @@ function arrangeControls() {
     move('.rail .brand', '.topbar', '.search');
     move('#libraryNav', '.topbar', '.search');
     move('#blackScreen', '.topbar', '#libraryTools');
+    move('#filmReviewBadge', '#libraryTools .settings-icon');
     move('#settings', '#toolsDialog .tool-list', '#toolsDialog .tool-label');
     move('#closeApp', '.topbar');
   }

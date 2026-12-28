@@ -88,7 +88,14 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 .download-card{padding:0}.download-pick{display:flex;align-items:center;gap:14px;padding:18px 16px}.download-pick input{width:18px;height:18px;flex-shrink:0;accent-color:var(--accent)}.download-card:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}.download-card.selected{background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 3px 0 var(--accent)}.download-pick:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.download-duplicate{padding:0 16px 16px}
 
 #showImportJobs { white-space: nowrap; }
-#importJobCount { margin-left: .2em; padding: .1em .45em; border-radius: 1em; background: var(--accent); color: var(--on-accent); font-variant-numeric: tabular-nums; }
+#importJobCount, #filmReviewCount { margin-left: .2em; padding: .1em .45em; border-radius: 1em; background: var(--accent); color: var(--on-accent); font-variant-numeric: tabular-nums; }
+.settings-icon { position: relative; display: inline-flex; flex: none; font-style: normal; }
+#filmReviewBadge:not([hidden]) {
+  position: absolute; top: 50%; left: 50%; translate: calc(-50% + .95em) calc(-50% - .95em);
+  display: grid; place-items: center; min-width: 1.55em; height: 1.55em; padding-inline: .37em;
+  border-radius: 1em; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 .13em var(--bg);
+  font: 750 max(11px,.72em)/1 "Segoe UI",sans-serif; font-variant-numeric: tabular-nums; pointer-events: none;
+}
 #importJobsDialog { max-width: 640px; }
 .film-destination { display: grid; gap: 8px; min-width: 0; }
 .import-path { color: var(--muted); font-size: .85em; overflow-wrap: anywhere; }
