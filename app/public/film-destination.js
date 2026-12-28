@@ -1,6 +1,10 @@
 const exactKey = name => name.normalize('NFC').toLowerCase();
 const looseKey = name => exactKey(name).normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
 
+export function needsMovieYear(kind, name) {
+  return kind === 'movie' && !/^\((?:19|20)\d{2}\)\s+\S/.test(name);
+}
+
 // Reserve version numbers across folders and extensions. A linked version
 // may have a different spelling on disk from the title on its card.
 export function importNames(kind, items) {

@@ -5,7 +5,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import {setImmediate as tick} from 'node:timers/promises';
 import {ImportJobs, planImport, copyImportFile} from '../app/import-jobs.mjs';
+import {suggest} from '../app/importer.mjs';
 import {parseFile} from '../app/library.mjs';
+import {subtitleName} from '../app/public/subtitles.js';
 
 function entry(name) {
   const target=path.resolve('fixture-hdd',name), source=path.resolve('fixture-downloads',name);
@@ -66,6 +68,24 @@ test('batch approval resolves subtitles to their selected video and validates th
   assert.throws(()=>plan([movie,{...sub,name:'(2025) Other.en.srt'}]),/must match/);
   assert.throws(()=>plan([movie,movie]),/same source or destination/);
   assert.throws(()=>plan([movie],'..'),/valid Windows/);
+});
+
+test('a yearless series suggestion and its subtitle can be approved together, while films still need a year',async()=>{
+  const root=path.resolve('fixture-hdd'),folder='Example Show/Season 03';
+  const sourceId='Example Show - S03E22 - Home Again.mkv';
+  const entries=new Map([sourceId,'sub.srt'].map(id=>[id,{path:path.resolve('fixture-downloads',id)}]));
+  const plan=(kind,files)=>planImport({kind,folder,files},root,{entries},[]);
+  const offline={status:()=>({configured:true}),api:async()=>{throw Error('Offline');}};
+  const {name,note}=await suggest(sourceId,'series',offline);
+  const video={sourceId,name},sub={sourceId:'sub.srt',videoSourceId:sourceId,name:subtitleName(name,'.en','sub.srt')};
+  const [episode,track]=plan('series',[video,sub]);
+  assert.doesNotMatch(note,/year/i);
+  assert.equal(episode.target,path.join(root,folder,'Example Show S03E22 - Home Again.mkv'));
+  assert.equal(track.target,path.join(root,folder,'Example Show S03E22 - Home Again.en.srt'));
+  const item=parseFile(episode.target,root,'series',100);
+  assert.deepEqual([item.title,item.season,item.episode,item.year],['Example Show',3,22,'']);
+  assert.throws(()=>plan('series',[video,{...sub,name:'Other.en.srt'}]),/must match/);
+  assert.throws(()=>plan('movie',[video]),/year/i);
 });
 
 test('film folders are independent, validated per video, and an explicit Unsorted overrides the batch default',()=>{

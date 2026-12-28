@@ -19,7 +19,7 @@ import {connectDirectorReview} from './directors.js';
 import {connectImportJobs} from './import-jobs.js';
 import {connectInboxCleanup} from './inbox-cleanup.js';
 import {inboxGroups} from './inbox-review.js';
-import {filmDestination,importNames} from './film-destination.js';
+import {filmDestination,importNames,needsMovieYear} from './film-destination.js';
 import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,shelfVoteCount,sortCatalogue,validReleaseDate} from './release-dates.js';
@@ -1149,7 +1149,7 @@ function importDestination(){
  $('#seriesFolderHelper').hidden=!series||!creating;
  $('#importSeason').disabled=!series||!creating;
  $('#newSeason').hidden=!series||!mode.startsWith('folder:');
- $('#importHint').textContent=series?'Show and season are suggested from the selected filenames. Check the destination before importing. Episode numbers and titles are preserved from filenames.':'Review the destination for each film. You can change any suggestion before importing.';
+ $('#importHint').textContent=series?'Check the suggested show and season before importing. Episode numbers and titles come from the filenames. The year is optional.':'Review the destination for each film. You can change any suggestion before importing.';
  previewImportTarget();
 }
 $('#importShow').oninput=fillSeriesPath;
@@ -1186,7 +1186,7 @@ async function prepareImports(generation,kind){
  importQueue=[];$('#importRows').innerHTML='';$('#importSubmit').disabled=true;$('#importSubmit').textContent='Approve & import';
  const selected=selectedImportFiles;
  if(selected.length>300){$('#importMessage').textContent='Choose up to 300 files at a time.';return;}
- $('#importMessage').textContent=selected.length?(kind==='movie'?'Looking up film titles and directors…':'Looking up titles and years…'):'';
+ $('#importMessage').textContent=selected.length?(kind==='movie'?'Looking up film titles and directors…':'Looking up series titles…'):'';
  const videos=selected.filter(f=>isVideo(f.name)),subtitles=selected.filter(f=>isSubtitle(f.name));
  if(selected.length&&!videos.length){$('#importMessage').textContent='Select the matching video files together with their subtitles.';return;}
  if(videos.length+subtitles.length!==selected.length){$('#importMessage').textContent='Supported subtitles: SRT, ASS, SSA and VTT.';return;}
@@ -1195,7 +1195,7 @@ async function prepareImports(generation,kind){
   try{
    const replacement=file.action==='replace'?file.duplicates.find(d=>d.id===file.replaceId):null;
    const suggestion=replacement&&kind==='movie'?{}:await post('import/suggest',{kind,name:file.name,sourceId:file.sourceId,action:file.action,replaceId:file.replaceId});
-   if(replacement){suggestion.name=replacement.name.replace(/\.[^.]+$/,'.'+file.name.split('.').pop().toLowerCase());suggestion.year=true;suggestion.note='Replaces '+replacement.path;}
+   if(replacement){suggestion.name=replacement.name.replace(/\.[^.]+$/,'.'+file.name.split('.').pop().toLowerCase());suggestion.note='Replaces '+replacement.path;}
    const name=reserveName(suggestion.name,file.action);
    if(name!==suggestion.name){
     suggestion.name=name;
@@ -1204,7 +1204,7 @@ async function prepareImports(generation,kind){
    }
    if(generation!==importGeneration||!importDialog.open)return;
    const index=importQueue.length,entry={file,suggestion};importQueue.push(entry);
-   $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>${esc(file.name)} · ${(file.size/1e9).toFixed(2)} GB</small><label>Filename on HDD<input data-import-name="${index}" value="${esc(suggestion.name)}" ${file.action==='replace'?'readonly':''} required></label><small>${esc(suggestion.note)}${!suggestion.year?' Year unknown — please add (YYYY).':''}</small></div>`);
+   $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>${esc(file.name)} · ${(file.size/1e9).toFixed(2)} GB</small><label>Filename on HDD<input data-import-name="${index}" value="${esc(suggestion.name)}" ${file.action==='replace'?'readonly':''} required></label><small>${esc(suggestion.note)}${needsMovieYear(kind,name)?' Year unknown — please add (YYYY).':''}</small></div>`);
 
    if(kind==='movie'){
     entry.destination=filmDestination({root:library.settings.movies,folders:importFolderOptions,suggestion,replacePath:replacement?.path,sourceName:file.name,onChange:updateSubtitleNames});
@@ -1242,7 +1242,7 @@ $('#importForm').onsubmit=async e=>{
  for(let i=0;i<importQueue.length;i++)if(importQueue[i].subtitle&&!names[i]){$('#importMessage').textContent='Choose a video for every subtitle and use a suffix such as .en or .de.forced.';return;}
  for(let i=0;i<names.length;i++){
   if(!(isVideo(names[i])||isSubtitle(names[i]))||names[i].split('.').pop().toLowerCase()!==importQueue[i].file.name.split('.').pop().toLowerCase()){$('#importMessage').textContent='Keep each file’s original extension.';return;}
-  if(!/^\((?:19|20)\d{2}\)\s+\S/.test(names[i])){$('#importMessage').textContent='Please use (Year) Title.ext for each filename, for example (2016) Arrival.mkv.';return;}
+  if(needsMovieYear(kind,names[i])){$('#importMessage').textContent='Please use (Year) Title.ext for each movie, for example (2016) Arrival.mkv.';return;}
  }
  const files=importQueue.map((entry,i)=>{
   const {sourceId,action,replaceId}=entry.file;

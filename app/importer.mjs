@@ -5,6 +5,7 @@ import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {createHash,randomUUID} from 'node:crypto';
 import {chooseMatch,normalized,tmdbTitle} from './tmdb.mjs';
+import {needsMovieYear} from './public/film-destination.js';
 
 const subtitle=/\.(srt|ass|ssa|vtt)$/i;
 const video=/\.(mkv|mp4|avi|m4v|mov|wmv)$/i;
@@ -57,7 +58,10 @@ export async function suggest(name,kind,art,readDirectors,relativePath){
     catch{directorNote='Director credits are unavailable right now.';}
    }
   }
- }catch{note='TMDB unavailable. Review the name and year manually.';directorNote='Director lookup is unavailable right now.';}}
+ }catch{
+  note=kind==='movie'?'TMDB unavailable. Review the name and year manually.':'TMDB unavailable. Check the show and episode details.';
+  directorNote='Director lookup is unavailable right now.';
+ }}
  return {...result,name:`${result.year?'('+result.year+') ':''}${result.title}${result.episode?' '+result.episode:''}${result.episodeTitle?' - '+result.episodeTitle:''}${result.extension}`,note,...(kind==='movie'?{tmdbId,directors,directorNote}:{})};
 }
 export async function folders(root,kind,maxDepth=8){
@@ -77,8 +81,8 @@ export function validateDestination(kind,folder,name,mediaName=null){
  component(name);const sub=subtitle.test(name);
  if(!video.test(name)&&!sub)throw Error('Choose a supported video or subtitle extension.');
  if(sub){component(mediaName);if(!video.test(mediaName))throw Error('Choose the matching video.');const stem=mediaName.slice(0,-path.extname(mediaName).length),subStem=name.slice(0,-path.extname(name).length);if(subStem!==stem&&!subStem.startsWith(stem+'.'))throw Error('Subtitle filename must match its video.');}
- if(!/^\((?:19|20)\d{2}\)\s+\S/.test(name))throw Error('Use (Year) Title.ext for the destination filename.');
  if(kind!=='movie'&&kind!=='series')throw Error('Choose Film or Series.');
+ if(needsMovieYear(kind,name))throw Error('Use (Year) Title.ext for the movie filename.');
  if(typeof folder!=='string')throw Error('Choose a destination folder.');
  const parts=folder?folder.split('/'):[];
  if(kind==='series'&&!parts.length)throw Error('Series must be inside a series subfolder.');
