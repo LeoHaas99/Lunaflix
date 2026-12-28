@@ -432,6 +432,21 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.equal((await api('favorites',friend,director)).status,404);
       await api('favorites','main',{...director,starred:false});assert.deepEqual(await read('main'),[]);
     });
+    await t.test('playback refresh and the library both drop a movie marked watched',async()=>{
+      const post=(route,body={})=>fetch(base+'/api/'+route,{method:'POST',headers:{Origin:base,'X-Reelroom-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const read=async route=>(await fetch(base+'/api/'+route)).json();
+      const file=at('movies/(1999) Watchlist fixture.mkv');
+      await fs.writeFile(file,'fixture');
+      await post('scan');
+      const {groupId:id}=(await read('library')).items.find(f=>f.path===file);
+      const [entry]=await (await post('insights/watchlist',{id})).json();
+      assert.deepEqual((await read('progress')).watchlistKeys,[entry.key]);
+      assert.equal((await post('state',{id,watched:true})).status,200);
+      assert.deepEqual((await read('progress')).watchlistKeys,[]);
+      assert.deepEqual((await read('library')).experience.watchlist,[]);
+      await fs.unlink(file);
+      await post('scan');
+    });
     await t.test('automatic episode marking is opt-in, per profile and persistent',async()=>{
       const headers=id=>({Origin:base,'X-Reelroom-Token':token,'X-Lunaflix-Profile':id,'Content-Type':'application/json'});
       const read=async id=>(await (await fetch(base+'/api/library',{headers:headers(id)})).json()).autoMarkEpisodes;

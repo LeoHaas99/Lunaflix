@@ -42,8 +42,8 @@ function upgradeMovieHistory(p,items){
 }
 
 export class Profiles {
- constructor(get,put,items=[]){
-  this.put=put;this.data=get(key,null);
+ constructor(get,put,items=[],metadata={}){
+  this.put=put;this.data=get(key,null);this.metadata=metadata;
   if(this.data){
    for(const p of this.data.people){
     upgradeMovieHistory(p,items);
@@ -161,11 +161,21 @@ export class Profiles {
   this.#commitProfile(p,{...p,states});
   return true;
  }
+ #removeWatchlistMovie(p,groupId,at){
+  if(!groupId||!p.watchlist?.length)return;
+  const tmdbId=this.metadata[groupId]?.tmdbId;
+  p.watchlist=p.watchlist.filter(entry=>{
+   // A late offline sync must preserve a movie saved again for a rewatch.
+   if(entry.saved>at||entry.media==='tv')return true;
+   return entry.groupId!==groupId&&(!tmdbId||entry.tmdbId!==tmdbId);
+  });
+ }
  #applyWatched(p,id,watched,items,at=Date.now()){
   if(typeof watched!=='boolean')throw Error('Choose watched or unwatched.');
   p.watchedAt??={};
   p.states[id]={...p.states[id],watched};
-  for(const f of items.filter(x=>x.groupId===id)){
+  const group=items.filter(x=>x.groupId===id);
+  for(const f of group){
    p.states[f.id]={...p.states[f.id],watched};
    p.watchedAt[f.id]=at;
   }
@@ -177,7 +187,11 @@ export class Profiles {
     delete p.states[single.groupId].watched;
    }
   }
-  if(watched)p.prompts=p.prompts.filter(e=>e.id!==id&&!items.some(f=>f.id===e.id&&f.groupId===id));
+  if(watched){
+   const item=single||group[0];
+   if(item?.kind==='movie')this.#removeWatchlistMovie(p,item.groupId,at);
+   p.prompts=p.prompts.filter(e=>e.id!==id&&!group.some(f=>f.id===e.id));
+  }
  }
  #commitProfile(p,next){
   const people=this.data.people.map(person=>person===p?next:person);
@@ -197,6 +211,7 @@ export class Profiles {
   const watched=p.states[item.id]?.watched??p.states[item.groupId]?.watched;
   const date=localAirDate(new Date(at)),{groupId:id,title,year}=item;
   if(item.kind==='movie'){
+   this.#removeWatchlistMovie(p,id,at);
    const play={key:randomUUID(),id,title,year,at,date,
     duration:p.positions[item.id].duration,watched:!!watched};
    if(p.movieTime?.[id]){

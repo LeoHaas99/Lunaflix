@@ -1389,13 +1389,22 @@ async function refreshPlayback(fresh=false){
   const headers=viewerHeaders();
   const r=await fetch('/api/progress'+(fresh?'?fresh=1':''),{headers});
   if(!r.ok)return;
-  const {states,...next}=await r.json();
+  const {states,watchlistKeys,...next}=await r.json();
   if(headers['X-Lunaflix-Profile']!==viewerHeaders()['X-Lunaflix-Profile'])return;
   // Replacing the grid would dismiss the preview under the pointer or remote.
   // The next poll picks up any changes once the user leaves the card.
-  if(!previewActive()&&library?.profile.id===headers['X-Lunaflix-Profile']&&
-     (JSON.stringify(next)!==JSON.stringify(library.playback)||JSON.stringify(states)!==JSON.stringify(library.states))){
-   library.playback=next;library.states=states;render();if($('#details').open)detail(current);
+  if(!previewActive()&&library?.profile.id===headers['X-Lunaflix-Profile']){
+   const saved=library.experience.watchlist;
+   if(watchlistKeys&&(watchlistKeys.length!==saved.length||watchlistKeys.some((key,i)=>key!==saved[i].key))){
+    // A finish or a watched mark on another device can remove a saved movie.
+    await load();
+    if(library.profile.id!==headers['X-Lunaflix-Profile'])return;
+    if($('#details').open)detail(current);
+    return showWatchedPrompt(library.playback.confirmations||[]);
+   }
+   if(JSON.stringify(next)!==JSON.stringify(library.playback)||JSON.stringify(states)!==JSON.stringify(library.states)){
+    library.playback=next;library.states=states;render();if($('#details').open)detail(current);
+   }
   }
   showWatchedPrompt(next.confirmations||[]);
  }catch{}

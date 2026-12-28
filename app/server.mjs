@@ -88,7 +88,9 @@ function itemsWithEditionLabels() {
   });
 }
 const playback=new PlaybackProgress(get,put);
-const profiles=new Profiles(get,put,items);
+const provider=providers(get,put);
+const art=new Artwork(data,get,put,()=>items,(url,opts)=>provider.send(new URL(url).hostname==='image.tmdb.org'?'images':'tmdb',url,opts));
+const profiles=new Profiles(get,put,items,art.metadata);
 profiles.sample=viewingLog(()=>profiles.save());
 const pictures=new ProfilePictures(get,put);
 const windowStartup=()=>({desktop:true,tv:true,...get('windowStartup',{})});
@@ -111,9 +113,7 @@ function saveFavorite(profile,change){
  return next;
 }
 const viewers=()=>profiles.list().map((p,i)=>pictures.describe(p,i));
-const provider=providers(get,put);
 const checkUpdates=updateChecker(appVersion,(url,opts)=>provider.send('github',url,opts));
-const art=new Artwork(data,get,put,()=>items,(url,opts)=>provider.send(new URL(url).hostname==='image.tmdb.org'?'images':'tmdb',url,opts));
 art.cacheHit=()=>provider.hit('tmdb');
 const readEpisodes=episodeGuide(art,get,put);
 const markers=markerService({get,put,provider,ffmpeg:install.phone?.ffmpeg||'ffmpeg',art,items:()=>items,guide:readEpisodes});
@@ -303,7 +303,8 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='GET' && url.pathname==='/api/progress'){
    await sessions.ready();const profile=viewer();
-   return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states});
+   const watchlistKeys=(profile.watchlist||[]).map(entry=>entry.key);
+   return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states,watchlistKeys});
   }
   if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:episodeCatalogue(itemsWithEditionLabels(),art.metadata,get),experience:{...experience(p),watchlist:watchTitles(p,get,logos)},onlineSegments:get('onlineSegments',true),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
   if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});

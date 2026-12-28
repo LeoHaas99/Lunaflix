@@ -21,7 +21,7 @@ function fixture(diary=[]){
  const db=new Map(),get=(k,v)=>structuredClone(db.get(k)??v),put=(k,v)=>db.set(k,structuredClone(v));
  put('letterboxdDiary.main',{entries:diary});
  const restart=()=>{
-  const profiles=new Profiles(get,put,files),p=profiles.get();
+  const profiles=new Profiles(get,put,files,metadata),p=profiles.get();
   profiles.sample=viewingLog(()=>profiles.save());
   const api=insights({profiles,get,groups:()=>groups,art:{metadata},info:{cached:()=>({cast:['Actor']})}});
   const report=(year=0,month=0)=>api('statistics',{year,month},p);
@@ -32,6 +32,69 @@ function fixture(diary=[]){
  return restart();
 }
 const rows=async f=>logEntries((await f.report()).diary);
+
+test('finishing a movie removes only that viewer’s matching watchlist entry before the watched prompt',async()=>{
+ const f=fixture(),other=f.profiles.get(f.profiles.add('Other').id);
+ const tv={key:'tv:11',media:'tv',tmdbId:11};
+ const missing={key:'movie:11',media:'movie',tmdbId:11,missingWhenSaved:true};
+ f.p.watchlist=[missing,tv];
+ await f.api('watchlist',{id:remake.groupId},f.p);
+ await f.api('watchlist',{id:movie.groupId},other);
+ const original=structuredClone(f.p.watchlist);
+ f.progress(1500,false,true);
+ f.progress(3550); // A heartbeat during credits is not a finish.
+ assert.deepEqual(f.p.watchlist,original);
+ f.progress(3550,false,true);
+ assert.deepEqual(f.p.watchlist,[original[0],tv]);
+ assert.equal(other.watchlist.length,1);
+ f.profiles.acknowledge(f.p,f.p.prompts[0].key,false,files);
+ assert.deepEqual(f.restart().p.watchlist,[original[0],tv]);
+ await f.api('watchlist',{id:movie.groupId},f.p);
+ f.progress(3550,false,true); // A duplicate stop must preserve the new save.
+ assert.equal(f.p.watchlist.length,3);
+ f.progress(3600,true,true,cut);
+ assert.deepEqual(f.p.watchlist,[original[0],tv]);
+});
+
+test('marking a movie watched by title or file clears a local save, while TV and unwatched marks leave it alone',()=>{
+ const {profiles,p,restart}=fixture();
+ const ep={id:'ep',groupId:'show',kind:'series',title:'Show'};
+ const local={key:'local:film',media:'movie',groupId:'film'};
+ const show={key:'local:show',media:'tv',groupId:'show'};
+ p.watchlist=[local,show];
+ profiles.setWatched(p,movie.groupId,false,files);
+ profiles.setWatched(p,ep.groupId,true,[ep]);
+ profiles.recordBrowserPlayback(p,ep,1800,1800,true,true);
+ assert.deepEqual(p.watchlist,[local,show]);
+ profiles.setWatched(p,movie.groupId,true,files);
+ assert.deepEqual(restart().p.watchlist,[show]);
+ p.watchlist=[local,show];
+ profiles.setWatched(p,movie.id,true,files);
+ assert.deepEqual(p.watchlist,[show]);
+ assert.deepEqual(p.moviePlays,[]);
+ p.watchlist=[local,show];
+ profiles.recordBrowserPlayback(p,movie,3600,3600,true,true);
+ assert.deepEqual(p.watchlist,[show]);
+ assert.deepEqual(p.prompts,[]);
+});
+
+test('offline finishes and watched marks update the watchlist atomically and preserve newer saves',()=>{
+ const f=fixture(),at=Date.now()-10000;
+ const saved={key:'movie:11',media:'movie',tmdbId:11,saved:at+1};
+ f.p.watchlist=[saved,{key:'movie:12',media:'movie',tmdbId:12,saved:at-1}];
+ const sync=()=>f.profiles.syncOffline(f.p,[
+  {id:movie.id,at,position:3600,duration:3600,ended:true},
+  {id:remake.id,at:at+1,watched:true}
+ ],files);
+ f.profiles.put=()=>{throw Error('failed');};
+ assert.throws(sync,/failed/);
+ assert.equal(f.p.watchlist.length,2);
+ f.profiles.put=f.put;
+ assert.deepEqual(sync(),['saved','saved']);
+ assert.deepEqual(f.restart().p.watchlist,[saved]);
+ f.profiles.syncOffline(f.p,[{id:cut.id,at:at+2,position:3600,duration:3600,ended:true}],files);
+ assert.deepEqual(f.p.watchlist,[]);
+});
 
 test('only a finish logs a movie, and the same-day replay is separate even after restarts and repeated stop reports',async()=>{
  let f=fixture();
@@ -123,6 +186,7 @@ test('Dual TV resumes the same movie and logs each finish once, even if a closed
 
 test('the desktop receiver attributes EOF once even when the shared player history resets or repeats',async()=>{
  const f=fixture();
+ await f.api('watchlist',{id:movie.groupId},f.p);
  const settle=position=>f.profiles.settle({readable:true,positions:{f:{position,duration:3600,historyPath:movie.path}}},files,{});
  const start=(position,before)=>f.profiles.started(f.p,movie,position,{position:before,historyPath:movie.path});
  const old=start(0,0);
@@ -131,7 +195,9 @@ test('the desktop receiver attributes EOF once even when the shared player histo
  f.profiles.nativeProgress(f.p,movie,old,3600,3600,true);
  settle(2300);
  assert.deepEqual(await rows(f),[]);
+ assert.equal(f.p.watchlist.length,1);
  start(2300,2300);settle(3500);
+ assert.deepEqual(f.p.watchlist,[]);
  start(0,3500);settle(3500); // same other player's record, no evidence of playback
  const rank=start(0,3500);
  f.profiles.nativeProgress(f.p,movie,rank,3500,3600,false);
