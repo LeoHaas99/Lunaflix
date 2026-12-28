@@ -517,6 +517,7 @@ test('phone access protects the library, supports video seeking and shares viewe
  assert.equal((await post(route,body,{Cookie:headers.Cookie})).status,400);
  assert.equal((await post(route,body,{...headers,'X-Lunaflix-Profile':'removed'})).status,410);
  for(const changes of [[],[play,{...play,duration:300}],[{...play,at:'now'}],[{...play,id:'bad'}],
+   [{...play,timing:{run:1,days:{'2027-02-31':12}}}],[{...play,timing:{run:1,days:{'2027-01-01':-10}}}],
    [{...play,ended:true}],[{...play,watched:true}],Array(17).fill(play),[play,{...play,at:at-1}]]){
   assert.equal((await post(route,{changes},headers)).status,400);
  }

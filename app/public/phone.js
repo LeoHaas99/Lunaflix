@@ -8,6 +8,7 @@ import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition,markDownload} from './phone-storage.js';
 import {offlineHistory} from './phone-offline.js';
 import {phoneSync} from './phone-sync.js';
+import {offlineTiming} from './playback-time.js';
 import {localSubtitles,showSubtitleImages} from './phone-subtitles.js';
 import {episodeList} from './phone-episodes.js';
 import {movieDetails} from './phone-movies.js';
@@ -318,12 +319,13 @@ function checkpoint(ended = false, stopped = false, leaving = false){
  const {file,viewer} = active;
  const position = ended ? video.duration : Math.min(video.currentTime,video.duration);
  if(active.offline){
+  const timing=offlineTiming(active,position);
   // Leaving a long-paused window is not a new viewing event.
   if(active.saved===position&&(active.stopped||!stopped)&&active.ended===ended)return;
   active.saved=position;
   active.stopped=stopped||ended;
   active.ended=ended;
-  const at=sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped,movieRun:active.movieRun});
+  const at=sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped,timing,movieRun:active.movieRun});
   savePosition(file.id,ended?0:position,video.duration,ended,viewer,at);
   return;
  }
@@ -777,18 +779,19 @@ video.addEventListener('loadedmetadata',()=>{
 video.addEventListener('playing',()=>{
  if(!active||active.interrupted)return;
  clearTimeout(active.waiting);
- if(active.offline&&active.file.kind==='movie'&&(!active.started||active.ended)){
-  active.movieRun=Date.now();
+ if(active.offline&&(!active.started||active.ended)){
+  active.previous=active.timing=undefined;
+  if(active.file.kind==='movie')active.movieRun=Date.now();
   active.ended=false;
  }
  active.started=true;
+ checkpoint();
  $('player-status').textContent='';
  $('player-actions').replaceChildren();
 });
 video.addEventListener('waiting',()=>{if(active)watchBuffer(active);});
-// Pausing in the credits saves progress. Only leaving or reaching the end
-// can finish a movie.
-video.addEventListener('pause',()=>{if(!video.ended)checkpoint(false,active?.file.kind!=='movie');});
+// Pausing in the credits saves progress without ending a movie or episode.
+video.addEventListener('pause',()=>{if(!video.ended)checkpoint();});
 video.addEventListener('ended',()=>checkpoint(true));
 video.addEventListener('error',()=>{
  if(!active||active.interrupted)return;

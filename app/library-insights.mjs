@@ -123,7 +123,7 @@ const movieGenres={12:'Adventure',14:'Fantasy',16:'Animation',18:'Drama',27:'Hor
  35:'Comedy',36:'History',37:'Western',53:'Thriller',80:'Crime',99:'Documentary',878:'Science Fiction',
  9648:'Mystery',10402:'Music',10749:'Romance',10751:'Family',10752:'War',10770:'TV Movie'};
 
-export function insights({art,provider,info,get,logos,profiles,groups,items,guide,collections,filmographies,homeMovies=()=>[]}){
+export function insights({art,provider,info,get,logos,profiles,groups,items,guide,collections,filmographies,homeMovies=()=>[],diaryYear}){
  const present=()=>new Map(groups().map(g=>[g.id,g]));
  async function updateList(p,arg){
   const local=present().get(arg.id);
@@ -157,7 +157,8 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
   if(route==='statistics'||route==='statistics-credits'||route==='statistics-remove'){
    const metadata=art.metadata,library=groups();
    const entries=get(diaryKey(p.id))?.entries||[];
-   const diary=resolveDiary(entries,library,metadata,homeMovies,p);
+   const historyRows=diaryYear?entries.filter(e=>e.date.startsWith(diaryYear+'-')):entries;
+   const diary=resolveDiary(historyRows,library,metadata,homeMovies,p);
    const history=new Map(diary.map(t=>[t.id,t]));
    if(route==='statistics-remove'){
     const {entries,playback}=viewingHistory(p,metadata,diary);

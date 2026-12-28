@@ -10,11 +10,25 @@ const dayLabel=date=>new Date(date+'T00:00:00').toLocaleDateString('en-GB',{day:
 const plural=(n,label)=>n+' '+label+(n===1?'':'s');
 const pad=n=>String(n).padStart(2,'0');
 const categories={directors:'Top directors',actors:'Top actors',genres:'Top genres',decades:'Top decades'};
-const tabs={overview:'Overview',log:'Viewing log',directors:'Directors',actors:'Actors'};
+const tabs={overview:'Overview',daily:'Daily activity',log:'Viewing log',directors:'Directors',actors:'Actors'};
 const icon=name=>`<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
 const dateText=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'});
 const clockText=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'});
 const viewingDate=e=>dateText.format(new Date(e.date+'T00:00:00'))+(e.at?' · '+clockText.format(e.at):'');
+const weekday=new Intl.DateTimeFormat('en-GB',{weekday:'long'});
+const elapsed=s=>s>=60&&s%60?time(s)+' '+Math.floor(s%60)+'s':time(s);
+
+export function finishLabel(row,date){
+ const {finishes,kind,pending}=row;
+ if(!finishes.length)return kind==='movie'?'In progress':'';
+ const moments=finishes.map(f=>{
+  const when=f.date===date?'':dateText.format(new Date(f.date+'T00:00:00'));
+  return [when,f.at&&clockText.format(f.at)].filter(Boolean).join(' · ');
+ }).filter(Boolean);
+ let status=finishes.length===1?(finishes[0].rewatch?'Rewatch finished':'Finished'):'Finished '+finishes.length+' times';
+ if(kind==='series')status=finishes.length===1?'Episode finished':finishes.length+' episodes finished';
+ return [status,moments.join(', '),pending&&'In progress'].filter(Boolean).join(' · ');
+}
 
 // Consecutive calendar dates, including days with a film of unknown length.
 // Compare UTC midnights so daylight saving never breaks a streak.
@@ -64,21 +78,21 @@ function yearChart(months,year){
  </section>`;
 }
 
-function monthCalendar(year,month,calendar,titles,still,esc){
+function monthCalendar(year,month,calendar,daily,still,esc){
  const start=(new Date(year,month-1,1).getDay()+6)%7;
  let grid=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<b>${d}</b>`).join('');
  for(let i=0;i<start;i++)grid+='<span></span>';
  for(let d=1;d<=new Date(year,month,0).getDate();d++){
   const date=year+'-'+pad(month)+'-'+pad(d);
   if(!Object.hasOwn(calendar,date)){grid+=`<span>${d}</span>`;continue;}
-  const rows=titles.filter(t=>Object.hasOwn(t.days,date)).sort((a,b)=>b.days[date]-a.days[date]);
-  const label=dayLabel(date)+' · '+(calendar[date]?time(calendar[date]):'Runtime unknown')+' · '+rows.map(t=>t.title).join(', ');
-  grid+=`<button type="button" data-day="${date}" aria-pressed="false" title="${esc(label)}" aria-label="${esc(label)}">
+  const rows=daily[date];
+  const label=dayLabel(date)+' · '+(calendar[date]?elapsed(calendar[date]):'Time unknown')+' · '+rows.map(t=>t.title).join(', ');
+  grid+=`<button type="button" data-day="${date}" title="${esc(label)}" aria-label="${esc(label)}">
    ${still(rows[0])}<strong>${d}</strong></button>`;
  }
  return `<section class="recap-activity">
   <div class="recap-heading"><h2>${monthName(month)} ${year}</h2><button type="button" data-period="${year}">Full year</button></div>
-  <div class="recap-calendar">${grid}</div><div class="recap-day"></div>
+  <div class="recap-calendar">${grid}</div>
  </section>`;
 }
 
@@ -211,7 +225,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   }
  }
  function paint(person){
-  const {titles,types,diary,calendar}=stats;
+  const {titles,types,diary,calendar,daily}=stats;
   const [year,month]=select.value.split('-').map(Number);
   const {longest,months}=viewingPeriod(calendar);
   const art={...library().artwork},owned=new Set(groups().map(g=>g.id));
@@ -222,7 +236,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    if(!history.has(id))history.set(id,[]);
    history.get(id).push(entry);
   }
-  const total=types.movie+types.series,days=Object.keys(calendar).length;
+  const dates=Object.keys(calendar).sort().reverse(),days=dates.length,total=types.movie+types.series;
   const movies=titles.filter(t=>t.kind==='movie').length,shows=titles.length-movies;
   const image=(src,eager=false,backup)=>src?`<img alt="" decoding="async" ${eager?'':'loading="lazy"'} src="${esc(src)}"${backup?' data-backup="'+esc(backup)+'"':''}>`:'';
   function still(t,eager=false){
@@ -252,17 +266,37 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
     ${role?'<span class="recap-role">'+esc(role)+'</span>':''}`,'recap-title')}${link}${remove}</article>`;
   }
   const members=(key,name)=>stats.credits[key][name].ids.map(id=>byId.get(id));
-  function list(rows,day,roles){
-   return `<div class="recap-grid">${rows.map(t=>{
-    const views=history.get(t.id);
-    return day?views.filter(e=>e.date===day).map(e=>card(e)).join(''):card(views[0],t,roles?.[t.id]);
-   }).join('')}</div>`;
+  function list(rows,roles){
+   return `<div class="recap-grid">${rows.map(t=>card(history.get(t.id)[0],t,roles?.[t.id])).join('')}</div>`;
+  }
+  function dailySection(date){
+   const rows=daily[date],stamp=new Date(date+'T00:00:00');
+   const duration=(seconds,estimated)=>seconds?(estimated?'≈ ':'')+elapsed(seconds):'Time unknown';
+   const items=rows.map(row=>{
+    const type=row.kind==='movie'?'Movie':'TV show';
+    const status=finishLabel(row,date);
+    return titleLink(row,`<span class="recap-thumb">${icon('film')}${still(row)}</span>
+     <span class="daily-title"><strong>${esc(row.title)}</strong><span>${type}${row.year?' · '+esc(row.year):''}</span></span>
+     <span class="daily-finish">${esc(status)}</span>
+     <strong class="daily-length">${duration(row.seconds,row.estimated)}</strong>`,'daily-row');
+   }).join('');
+   return `<section class="daily-section" data-date="${date}" tabindex="-1">
+    <div class="daily-total"><h3><time datetime="${date}">${weekday.format(stamp)}, ${dateText.format(stamp)}</time></h3>
+     <strong>${duration(calendar[date],rows.some(r=>r.estimated))}</strong></div>
+    <div class="daily-rows">${items}</div></section>`;
+  }
+  function dailyReport(preview=false){
+   const more=preview?`<button type="button" data-view-all="daily">View all ${plural(days,'day')}${icon('arrow')}</button>`:'';
+   const note=!preview&&diary.estimated?'<span>≈ Includes estimated runtime</span>':'';
+   const count=preview?'':' <span>'+plural(days,'active day')+'</span>';
+   return `<section class="daily-report"><div class="recap-heading"><h2>Daily activity${count}</h2>${more}${note}</div>
+    ${(preview?dates.slice(0,1):dates).map(dailySection).join('')}</section>`;
   }
   const frames=montage(titles,art);
   function overview(){
    const label=diary.estimated?'Estimated watch time':'Watch time';
    const item=(value,unit)=>`<div><dt>${unit}</dt><dd>${value}</dd></div>`;
-   const split=movies&&shows?`<p class="recap-split">Movies ${time(types.movie)} &nbsp; · &nbsp; TV ${time(types.series)}</p>`:'';
+   const split=types.movie&&types.series?`<p class="recap-split">Movies ${time(types.movie)} &nbsp; · &nbsp; TV ${time(types.series)}</p>`:'';
    const duration=total?time(total).replace(/([hms])/g,'<span>$1</span>'):'Unknown';
    const rewatches=entries.filter(e=>e.rewatch).length;
    return `<section class="recap-hero">
@@ -279,6 +313,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    return `<div class="recap-heading"><h2>${label}</h2><button type="button" data-view-all="${key}">View all ${count}${icon('arrow')}</button></div>`;
   }
   function recent(){
+   if(!entries.length)return '';
    return `<section>${heading('log','Recent viewings',entries.length)}
     <div class="recap-shelf">${entries.slice(0,5).map(e=>card(e)).join('')}</div></section>`;
   }
@@ -345,7 +380,7 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
     const titles=members(key,name).sort((a,b)=>history.get(b.id)[0].date.localeCompare(history.get(a.id)[0].date));
     const seconds=titles.reduce((s,t)=>s+t.seconds,0);
     const summary=[plural(titles.length,actors?'title':'film'),seconds&&time(seconds)].filter(Boolean);
-    gallery.innerHTML=`<div class="recap-heading"><h2>${esc(name)}</h2><span>${summary.join(' · ')}</span></div>${list(titles,null,stats.credits[key][name].roles)}`;
+    gallery.innerHTML=`<div class="recap-heading"><h2>${esc(name)}</h2><span>${summary.join(' · ')}</span></div>${list(titles,stats.credits[key][name].roles)}`;
     gallery.scrollTop=0;
    }
    function draw(){
@@ -400,12 +435,14 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
   body.dataset.tab=tab;
   if(!days){
    body.innerHTML=`<p class="empty-report">No dated viewing history for this profile.</p>${allTime()}`;
-  }else if(tab==='log')diaryReport(body,entries,card,time,logControls);
+  }else if(tab==='daily')body.innerHTML=dailyReport();
+  else if(tab==='log'&&!entries.length)body.innerHTML='<p class="empty-report">No completed movies or TV viewings in this period.</p>';
+  else if(tab==='log')diaryReport(body,entries,card,time,logControls);
   else if(tab==='actors'||tab==='directors')peopleView(tab);
   else{
-   const activity=month?monthCalendar(year,month,calendar,titles,still,esc):
+   const activity=month?monthCalendar(year,month,calendar,daily,still,esc):
     !year&&stats.years.length>1?yearlyActivity(calendar):yearChart(months,year||stats.years[0]);
-   body.innerHTML=`${overview()}${recent()}
+   body.innerHTML=`${overview()}${dailyReport(true)}${recent()}
     <div class="recap-columns">${activity}<section class="recap-directors"></section><section class="recap-actors"></section></div>
     ${mostWatched()}${categoriesRow('genres')}${categoriesRow('decades')}${allTime()}`;
    refreshPeople=()=>{
@@ -442,11 +479,10 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
     target.innerHTML=active?'':list(members(category,name));
    }
    if(day){
-    const active=b.getAttribute('aria-pressed')==='true';
-    for(const d of body.querySelectorAll('[data-day]'))d.setAttribute('aria-pressed',String(!active&&d===b));
-    const target=body.querySelector('.recap-day');
-    target.innerHTML=active?'':`<h3>${dayLabel(day)}</h3>${list(titles.filter(t=>Object.hasOwn(t.days,day)),day)}`;
-    if(!active)target.scrollIntoView({block:'nearest'});
+    changeTab('daily');
+    const target=body.querySelector('[data-date="'+day+'"]');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
    }
   };
  }

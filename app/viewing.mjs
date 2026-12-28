@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {continueFor} from './public/continue.js';
 import {localAirDate} from './public/collection-seasons.js';
+import {measurePlayback} from './public/playback-time.js';
 
 export const defaults={autoplay:false,spoilers:false,smartResume:true,dim:true};
 export function experience(p){
@@ -25,27 +26,63 @@ export function preferences(profiles,p,arg,files){
  return experience(p);
 }
 
-// TV still uses daily measured time. Movie entries come exclusively from
-// confirmed finishes, even when playback spans days or changes devices.
+// Track time independently from finishes. A movie's measured days move
+// into its log entry together when playback finishes, even after a restart.
 export function viewingLog(save,now=Date.now){
  const last=new Map();
- return (p,file,position,duration,session,stop=false)=>{
-  if(file.kind!=='series')return;
+ return (p,file,position,duration,session,stop=false,persist=true)=>{
   const time=now(),key=[p.id,file.id,session].join('|'),prior=last.get(key);
-  if(stop)last.delete(key);else last.set(key,{time,position});
+  const current={time,position};
+  if(stop)last.delete(key);else last.set(key,current);
   if(last.size>500)last.delete(last.keys().next().value);
-  if(!prior||time-prior.time>45000)return;
-  const delta=position-prior.position,elapsed=(time-prior.time)/1000;
-  if(delta<=0||delta>elapsed*2+2)return;
-  const seconds=Math.min(delta,Math.round(elapsed));
-  if(!seconds)return;
-  const day=localAirDate(new Date(time));
-  p.viewingDays??={};
-  const bucket=p.viewingDays[day]??={};
-  const record=bucket[file.groupId]??={seconds:0,kind:file.kind,title:file.title};
-  record.seconds+=seconds;
-  save();
+  let changed=false;
+  const observed=measurePlayback(prior,current,(at,seconds)=>{
+   addTime(p,file,localAirDate(new Date(at)),seconds);
+   changed=true;
+  });
+  // Preserve a measured zero so a seek never earns a runtime estimate.
+  if(observed&&!changed&&file.kind==='movie')movieTime(p,file);
+  if(changed&&persist)save();
  };
+}
+
+export function applyOfflineTime(p,file,timing){
+ const previous=p.positions[file.id]?.timing;
+ if(file.kind==='movie')movieTime(p,file);
+ for(const [date,total] of Object.entries(timing.days)){
+  const seconds=total-(previous?.run===timing.run?previous.days[date]||0:0);
+  if(seconds>0)addTime(p,file,date,seconds);
+ }
+}
+
+function movieTime(p,{groupId,title,year}){
+ p.movieTime??={};
+ return p.movieTime[groupId]??={title,year,days:{}};
+}
+
+function addTime(p,file,date,seconds){
+ const {groupId:id,kind,title}=file;
+ if(kind==='movie'){
+  const pending=movieTime(p,file);
+  pending.days[date]=(pending.days[date]||0)+seconds;
+ }else{
+  p.viewingDays??={};
+  const bucket=p.viewingDays[date]??={};
+  const record=bucket[id]??={seconds:0,kind,title};
+  record.seconds+=seconds;
+ }
+}
+
+// Pre-existing incomplete samples are real time, never proof of a finish.
+// Copy them once so they follow the movie when it is eventually completed.
+export function restoreMovieTime(p){
+ if(p.movieTime||!p.viewingDays)return;
+ p.movieTime={};
+ for(const [date,records] of Object.entries(p.viewingDays)){
+  for(const [id,row] of Object.entries(records)){
+   if(row.kind==='movie'&&row.completed===false)addTime(p,{...row,groupId:id},date,row.seconds);
+  }
+ }
 }
 
 // Count a person once per title, even for multiple roles or repeated viewings.
@@ -91,11 +128,14 @@ export function viewingHistory(p,metadata,diary){
    if(r.completed===false)continue;
    const id=titleId(groupId,r.kind),day=date+'|'+id;
    const sample=samples.get(day);
-   if(sample)sample.seconds+=r.seconds;
-   else samples.set(day,{key:legacyKey('daily',date,groupId),date,id,kind:r.kind,title:r.title,seconds:r.seconds});
+   const row=sample||{key:legacyKey('daily',date,groupId),date,id,kind:r.kind,title:r.title,seconds:0};
+   row.seconds+=r.seconds;
+   if(r.finishes?.length)row.finishes=[...(row.finishes||[]),...r.finishes];
+   samples.set(day,row);
   }
  }
  const plays=(p.moviePlays||[]).map(e=>({...e,id:titleId(e.id,'movie',e.tmdbId),kind:'movie'}));
+ const pending=Object.entries(p.movieTime||{}).map(([id,row])=>({...row,id:titleId(id,'movie'),kind:'movie'}));
  const entries=[],earliest=new Map();
  function remember(id,date){
   if(!earliest.has(id)||earliest.get(id)>date)earliest.set(id,date);
@@ -119,15 +159,52 @@ export function viewingHistory(p,metadata,diary){
  for(const e of plays.sort((a,b)=>a.at-b.at)){
   if(removed.has(e.key))continue;
   e.rewatch=!!e.watched||earliest.get(e.id)<=e.date;
+  if(e.days)e.seconds=Object.values(e.days).reduce((sum,n)=>sum+n,0);
   remember(e.id,e.date);
   playback.push(e);
  }
- return {entries,playback};
+ return {entries,playback,pending};
+}
+
+// Allocate time to the days on which it was watched. The viewing log and
+// its movie rankings still use the finish date. A filter must never move
+// a previous day's minutes into the month a movie was finished.
+function dailyActivity(history,prefix,library,metadata){
+ const dates=new Set(),days=new Map(),calendar={},types={movie:0,series:0};
+ let estimated=0;
+ function add(entry,date,seconds,estimate=false){
+  dates.add(date);
+  if(!date.startsWith(prefix))return;
+  const {id,kind='movie',title,year}=entry;
+  if(!days.has(date))days.set(date,new Map());
+  const day=days.get(date);
+  const row=day.get(id)||{id,kind,title,year:year||metadata[id]?.releaseDate?.slice(0,4)||library.get(id)?.year,
+   seconds:0,estimated:0,finishes:[]};
+  row.seconds+=seconds;
+  if(estimate){row.estimated+=seconds;estimated+=seconds;}
+  if(kind==='series'){
+   for(const at of entry.finishes||[])row.finishes.push({at,date});
+  }else if(entry.date){
+   row.finishes.push({date:entry.date,at:entry.at,rewatch:entry.rewatch});
+  }else row.pending=true;
+  day.set(id,row);
+  calendar[date]=(calendar[date]||0)+seconds;
+  types[kind]+=seconds;
+ }
+ for(const entry of [...history.pending,...history.playback,...history.entries]){
+  if(entry.days){
+   for(const [date,seconds] of Object.entries(entry.days))add(entry,date,seconds);
+   if(entry.date&&!Object.hasOwn(entry.days,entry.date))add(entry,entry.date,0);
+  }else add(entry,entry.date,entry.seconds??entry.duration??0,entry.seconds==null);
+ }
+ const daily={};
+ for(const [date,rows] of days)daily[date]=[...rows.values()].sort((a,b)=>b.seconds-a.seconds||String(a.title).localeCompare(b.title));
+ return {daily,calendar,types,estimated,dates:[...dates]};
 }
 
 export function statistics(p,groups,metadata,extra,year,month,diary=[]){
  const prefix=year===0?'':String(year)+(month?'-'+String(month).padStart(2,'0'):'');
- const calendar={},titles=new Map(),types={movie:0,series:0};
+ const titles=new Map();
  const shelf=new Map(),categories={genres:new Map(),decades:new Map()};
  const library=new Map(groups.map(g=>[g.id,g])),actors=new Map(),directors=new Map();
  const coverage={actors:0,directors:0};
@@ -140,8 +217,6 @@ export function statistics(p,groups,metadata,extra,year,month,diary=[]){
   row.seconds+=seconds;
   row.days[date]=(row.days[date]||0)+seconds;
   titles.set(id,row);
-  calendar[date]=(calendar[date]||0)+seconds;
-  types[kind]+=seconds;
  }
  function credit(map,person,id){
   const {name,image,id:personId}=typeof person==='string'?{name:person}:person;
@@ -158,14 +233,14 @@ export function statistics(p,groups,metadata,extra,year,month,diary=[]){
   map.set(key,entry);
  }
  const history=viewingHistory(p,metadata,diary);
- const summary={total:history.entries.length,entries:[],playback:[],days:{},estimated:0,overlaps:0,unknown:0};
+ const {daily,calendar,types,estimated,dates}=dailyActivity(history,prefix,library,metadata);
+ const summary={total:history.entries.length,entries:[],playback:[],days:{},estimated,overlaps:0,unknown:0};
  function include(entry,bucket){
   const {date,title,id,kind='movie'}=entry;
   if(!date.startsWith(prefix))return;
   const seconds=entry.seconds??entry.duration??0;
   if(entry.overlap)summary.overlaps++;
   if(!seconds)summary.unknown++;
-  if(entry.seconds==null)summary.estimated+=seconds;
   record(id,title,kind,date,seconds,entry);
   if(bucket===summary.entries)summary.days[date]=(summary.days[date]||0)+1;
   bucket.push({...entry,year:entry.year||titles.get(id).year});
@@ -214,8 +289,7 @@ export function statistics(p,groups,metadata,extra,year,month,diary=[]){
   }));
  }
  const complete=[...shelf].filter(([,v])=>v[0]>=2&&v[0]===v[1]).map(([name,v])=>[name,v[0]]).sort((a,b)=>b[1]-a[1]);
- const dates=[...history.playback,...history.entries].map(row=>row.date);
- return {types,calendar,watched,complete,count:titles.size,diary:summary,rankings,credits,coverage,titles:ordered,
+ return {types,calendar,daily,watched,complete,count:titles.size,diary:summary,rankings,credits,coverage,titles:ordered,
   periods:[...new Set(dates.map(k=>k.slice(0,7)))].sort().reverse(),
   years:[...new Set(dates.map(k=>k.slice(0,4)))]};
 }

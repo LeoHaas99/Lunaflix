@@ -8,7 +8,7 @@ const stagingKey=historyTag+'.';
 // Coalesce checkpoints within one movie play. A second offline finish
 // must not overwrite the first one while waiting for a connection.
 const key=change=>change.viewer+'.'+change.id+(change.watched!==undefined?'.mark':change.ended?'.end':'.play')+
- (change.movieRun?'.'+change.movieRun:'');
+ (change.movieRun?'.'+change.movieRun:change.timing?'.'+change.timing.run:'');
 const playerKey='lunaflix-phone-profile';
 const rosterKey='lunaflix-download-viewers';
 let database;

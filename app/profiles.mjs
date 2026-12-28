@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {inProgress} from './progress.mjs';
 import {finished} from './watch-confirmations.mjs';
 import {localAirDate} from './public/collection-seasons.js';
+import {applyOfflineTime,restoreMovieTime} from './viewing.mjs';
 import {languageCode,validTrack} from './public/audio.js';
 
 const key='viewerProfiles.v1', main='main';
@@ -44,7 +45,10 @@ export class Profiles {
  constructor(get,put,items=[]){
   this.put=put;this.data=get(key,null);
   if(this.data){
-   for(const p of this.data.people)upgradeMovieHistory(p,items);
+   for(const p of this.data.people){
+    upgradeMovieHistory(p,items);
+    restoreMovieTime(p);
+   }
    return;
   }
   const p=blank(main,'My profile');p.states=copy(get('states',{}));
@@ -191,12 +195,21 @@ export class Profiles {
  // Both players save the watched change together with the final position.
  #recordCompletion(p,item,at=Date.now()){
   const watched=p.states[item.id]?.watched??p.states[item.groupId]?.watched;
+  const date=localAirDate(new Date(at)),{groupId:id,title,year}=item;
   if(item.kind==='movie'){
-   const {groupId:id,title,year}=item;
-   const play={key:randomUUID(),id,title,year,at,date:localAirDate(new Date(at)),
+   const play={key:randomUUID(),id,title,year,at,date,
     duration:p.positions[item.id].duration,watched:!!watched};
+   if(p.movieTime?.[id]){
+    play.days=p.movieTime[id].days;
+    p.movieTime={...p.movieTime};
+    delete p.movieTime[id];
+   }
    // Copy on write so an unsuccessful offline batch cannot leak a finish.
    p.moviePlays=[...p.moviePlays,play];
+  }else if(item.kind==='series'){
+   const bucket=p.viewingDays?.[date],row=bucket?.[id]||{title,kind:'series',seconds:0};
+   const series={...row,finishes:[...(row.finishes||[]),at]};
+   p.viewingDays={...p.viewingDays,[date]:{...bucket,[id]:series}};
   }
   if(watched)return;
   if(item.kind==='series'&&p.autoMarkEpisodes===true){
@@ -224,8 +237,8 @@ export class Profiles {
   const rewind=p.experience?.smartResume!==false&&v.position>=120&&v.updated>0&&Date.now()-v.updated>=3*86400000;
   return rewind?v.position-12:v.position;
  }
- recordBrowserPlayback(p,item,position,duration,ended,stopped){
-  if(!item.sample)this.sample?.(p,item,position,duration,'browser',ended||stopped);
+ recordBrowserPlayback(p,item,position,duration,ended,stopped,session='browser'){
+  if(!item.sample)this.sample?.(p,item,position,duration,session,ended||stopped,false);
   this.#recordPlayback(p,item,position,duration,ended,stopped,Date.now(),this.rank());
   this.save();
  }
@@ -243,8 +256,12 @@ export class Profiles {
  // reorder Continue Watching. Only publish the batch after durable storage.
  syncOffline(p,changes,items){
   const next={...p,positions:{...p.positions},states:{...p.states},prompts:[...p.prompts],watchedAt:{...p.watchedAt}};
+  if(changes.some(e=>e.timing)){
+   next.movieTime=copy(p.movieTime||{});
+   next.viewingDays=copy(p.viewingDays||{});
+  }
   const files=new Map(items.map(f=>[f.id,f]));
-  const results=changes.map(({id,at,position,duration,ended,stopped,watched,movieRun})=>{
+  const results=changes.map(({id,at,position,duration,ended,stopped,watched,movieRun,timing})=>{
    const item=files.get(id);
    if(!item||at>Date.now())return 'retry';
    // A native launch may still fail and roll back its lastPlayed stamp.
@@ -257,7 +274,9 @@ export class Profiles {
     this.#applyWatched(next,id,watched,[item],at);
     next.prompts=next.prompts.filter(entry=>entry.id!==id);
    }else{
+    if(timing)applyOfflineTime(next,item,timing);
     this.#recordPlayback(next,item,Math.floor(position),Math.ceil(duration),ended,stopped,at,-at,movieRun);
+    if(timing)next.positions[id].timing=timing;
    }
    return 'saved';
   });
@@ -269,6 +288,7 @@ export class Profiles {
   p.prompts=p.prompts.filter(e=>e.id!==item.id);
   const rank=this.rank();
   this.data.sessions.push({id:item.id,path:item.path,profileId:p.id,start,before:before?{position:before.position,historyPath:before.historyPath}:null,rank});
+  this.sample?.(p,item,start,item.duration,'desktop:'+rank);
   p.states[item.id]={...p.states[item.id],lastPlayed:new Date().toISOString()};this.save();
   return rank;
  }
@@ -276,6 +296,7 @@ export class Profiles {
   const session=this.data.sessions.find(s=>s.rank===rank&&s.profileId===p.id&&s.id===item.id);
   if(!session||session.last?.ended)return;
   session.last={position,duration,ended,at:Date.now()};
+  this.sample?.(p,item,position,duration,'desktop:'+rank,ended,!ended);
   if(ended)this.save();
  }
  settle(snapshot,items,cache){
@@ -293,6 +314,7 @@ export class Profiles {
    const {position,duration:total}=useReport?s.last:raw;
    const duration=cache[s.id]?.duration||total||s.last?.duration||p.positions[s.id]?.duration||null;
    const at=useReport?s.last.at:Date.now();
+   if(!s.last?.ended)this.sample?.(p,item,position,duration,'desktop:'+s.rank,true,false);
    p.positions[s.id]={rank:s.rank,position,duration,updated:at};
    // A player exit at 0:00 is distinct from the zero saved by an explicit reset.
    if(item.kind==='series'&&position===0)p.positions[s.id].exitedAtStart=true;

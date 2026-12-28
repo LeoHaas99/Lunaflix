@@ -132,7 +132,7 @@ const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
 const info=filmInfo({art,provider,get,put,probe:formats.probe});
-const tools=insights({art,provider,info,get,logos,profiles,filmographies,
+const tools=insights({art,provider,info,get,logos,profiles,filmographies,diaryYear:2026,
  homeMovies:function*(){
   for(const row of db.prepare("SELECT value FROM kv WHERE key GLOB 'home.[0-9]*'").iterate())yield JSON.parse(row.value);
  },
@@ -169,7 +169,7 @@ function playbackEvents(profile,file,request,roomKey){
  const key=request.playKey;
  if(typeof key!=='string'||!/^[a-f0-9-]{36}$/.test(key))return {};
  const room=roomKey?'remote':'local',started=Date.now();
- return {markers,sample:(pos,total)=>profiles.sample(profile,file,pos,total,key),
+ return {markers,
   async advance(target,countdown,covered){
    for(let n=0;n<60;n++){
     await new Promise(resolve=>setTimeout(resolve,200));

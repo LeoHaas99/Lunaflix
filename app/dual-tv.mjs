@@ -162,7 +162,7 @@ export class DualTV {
   if(Number.isFinite(m.position)&&Number.isFinite(m.duration)&&m.duration>0&&m.position>=0){
    const duration=Math.ceil(m.duration);
    this.profiles.recordBrowserPlayback(s.profile,s.item,Math.min(duration,Math.floor(m.position)),duration,
-    stopped&&m.ended===true,stopped);
+    stopped&&m.ended===true,stopped,s.ticket);
    if(!s.started){
     clearTimeout(s.timeout);s.started=true;
     s.resolve({ok:true,playerWindow:{dual:true},playbackRank:s.profile.positions[s.item.id].rank});

@@ -57,6 +57,7 @@ const assets = {
  '/icons.svg':['icons.svg','image/svg+xml'],
  '/phone.css':['phone.css','text/css; charset=utf-8'],
  '/continue.js':['continue.js','text/javascript; charset=utf-8'],
+ '/playback-time.js':['playback-time.js','text/javascript; charset=utf-8'],
  '/avatar-presets.js':['avatar-presets.js','text/javascript; charset=utf-8'],
  '/avatars.svg':['avatars.svg','image/svg+xml'],
  '/lunaflix-logo.png':['icon-192.png','image/png'],
@@ -112,7 +113,15 @@ async function readJSON(req,limit=4096){
 function validOfflineChange(change){
  if(!change||typeof change.id!=='string'||!/^[a-f0-9]{24}$/.test(change.id)||
     !Number.isSafeInteger(change.at)||change.at<=0)return false;
- const {position,duration,ended,stopped,watched}=change;
+ const {position,duration,ended,stopped,watched,timing}=change;
+ if(timing!==undefined){
+  if(!Number.isSafeInteger(timing?.run)||timing.run<=0||watched!==undefined||
+     !timing.days||typeof timing.days!=='object'||Array.isArray(timing.days))return false;
+  for(const [date,seconds] of Object.entries(timing.days)){
+   if(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||
+      new Date(date).toISOString().slice(0,10)!==date||!Number.isSafeInteger(seconds)||seconds<0||seconds>90000)return false;
+  }
+ }
  if(watched!==undefined)return typeof watched==='boolean'&&position===undefined&&duration===undefined&&ended===undefined&&stopped===undefined;
  return Number.isFinite(position)&&Number.isFinite(duration)&&duration>0&&position>=0&&position<=duration&&
   typeof ended==='boolean'&&typeof stopped==='boolean'&&(!ended||position===duration);

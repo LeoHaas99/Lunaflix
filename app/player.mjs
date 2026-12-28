@@ -66,7 +66,7 @@ export function playbackTracks(profiles,viewer,item,playbackRank){
      const [,position,total]=line.split(':').map(Number);
      if(position>total||!total)continue;
      try{
-      if(item.kind==='movie'&&playbackRank!==undefined){
+      if(playbackRank!==undefined){
        profiles.nativeProgress(viewer,item,playbackRank,position,total,line.startsWith('ended:'));
       }else if(line.startsWith('tick:'))item.sample?.(position,total);
      }catch{/* Keep transport controls available if saving fails. */}
