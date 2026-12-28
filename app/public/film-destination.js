@@ -50,7 +50,9 @@ export function filmFolderChoices(directors, folders) {
     const resolved = resolve(folder);
     return {key, name, folder: resolved, existing: existing.has(resolved)};
   });
-  return {credited, suggested: credited.length === 1 ? credited[0].folder || '' : ''};
+  // Credit order breaks ties, both for existing shelves and for new ones.
+  const preferred = credited.find(d => d.existing) || credited[0];
+  return {credited, suggested: preferred?.folder || ''};
 }
 
 export function filmDestination({root, folders, suggestion, replacePath, sourceName, onChange}) {
@@ -68,7 +70,7 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
   const {credited, suggested} = filmFolderChoices(suggestion.directors || [], folders);
   const coDirected = credited.length > 1;
   const info = document.createElement('small');
-  if (coDirected) info.textContent = 'Co-directed by ' + credited.map(d => d.name).join(' and ') + '. Choose where to keep the file.';
+  if (coDirected) info.textContent = 'Co-directed by ' + credited.map(d => d.name).join(' and ') + '.';
   else if (credited.length) info.textContent = 'Directed by ' + credited[0].name + (suggested ? '.' : '. Choose a folder or keep the file in the library root.');
   else info.textContent = suggestion.directorNote || 'Choose a folder or keep the file in the library root.';
 
@@ -76,10 +78,8 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
   label.append('Destination folder', select);
   select.setAttribute('aria-label', 'Destination folder for ' + sourceName);
   select.dataset.filmFolder = '';
-  if (coDirected) {
-    const prompt = new Option('Choose a destination…', '');
-    prompt.disabled = true; select.add(prompt); select.required = true;
-  }
+  select.required = true;
+  select.add(new Option('Create a new folder…', 'new'));
   select.add(new Option('Movie library root', 'root'));
   const group = title => {const el = document.createElement('optgroup'); el.label = title; select.append(el); return el;};
   const choices = credited.filter(d => d.folder);
@@ -92,9 +92,8 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
     const g = group('Library folders');
     for (const f of others) g.append(new Option(f, 'folder:' + f));
   }
-  select.add(new Option('Create a new folder…', 'new'));
   const folderChoice = suggestion.folder ?? suggested;
-  select.value = folderChoice ? 'folder:' + folderChoice : coDirected && suggestion.folder === undefined ? '' : 'root';
+  select.value = folderChoice ? 'folder:' + folderChoice : suggestion.folder === '' ? 'root' : 'new';
 
   const customLabel = document.createElement('label'), custom = document.createElement('input');
   customLabel.append('New folder name', custom);

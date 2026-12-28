@@ -5,7 +5,10 @@ import os from 'node:os';
 import fs from 'node:fs/promises';
 import {Downloads} from '../app/downloads.mjs';
 import {Inbox} from '../app/inbox.mjs';
-import {planImport,copyImportFile} from '../app/import-jobs.mjs';
+import {ImportJobs,planImport,copyImportFile} from '../app/import-jobs.mjs';
+import {automaticMovieImport} from '../app/auto-import.mjs';
+import {DirectorReview} from '../app/director-review.mjs';
+import {setImmediate as tick} from 'node:timers/promises';
 import {scanRoot} from '../app/library.mjs';
 import {importNames} from '../app/public/film-destination.js';
 
@@ -21,13 +24,154 @@ async function fixture(t){
   await fs.writeFile(from(name),data);
  };
  const state=new Map();
- const worker=(quietMs=-1000)=>new Inbox({
-  settings:()=>settings,downloads:new Downloads(at('Downloads')),quietMs,
-  get:(key,fallback)=>structuredClone(state.get(key)??fallback),put:(key,next)=>state.set(key,structuredClone(next))
- });
+ const get=(key,fallback)=>structuredClone(state.get(key)??fallback),put=(key,next)=>state.set(key,structuredClone(next));
+ const worker=(quietMs=-1000)=>new Inbox({settings:()=>settings,downloads:new Downloads(at('Downloads')),quietMs,get,put});
+ const automatic=async({directors=['First','Second'],search,configured=true}={})=>{
+  const inbox=worker(),queries=[];
+  const art={metadata:{},status:()=>({configured}),api:async(route,{query}={})=>{
+   if(route==='search/movie'){
+    queries.push(query);
+    const results=search?await search(query):[{id:42,title:'Daylight',release_date:'2020-01-02'}];
+    return {results};
+   }
+   return {crew:directors.map((name,i)=>({name,id:i+1,job:'Director'}))};
+  }};
+  const review=new DirectorReview(get,put,art);
+  let items;
+  const scan=async()=>{items=(await scanRoot(settings.movies,'movie')).items;};
+  await scan();
+  const jobs=new ImportJobs(async file=>{
+   const result=await copyImportFile(file);
+   inbox.downloads.completed.set(file.sourceId,result);
+   inbox.imported(file.sourceId);
+   if(file.directorLinks)review.saveImport(file.directorLinks.groupId,file.directorLinks.record);
+   return result;
+  },scan);
+  inbox.autoImport=automaticMovieImport({art,directorReview:review,downloads:inbox.downloads,jobs,items:()=>items,
+   root:()=>settings.movies,waitForScan:()=>{}});
+  const run=async()=>{
+   await inbox.check();
+   while(jobs.busy)await tick();
+   return inbox.list(items).files.map(f=>f.name).sort();
+  };
+  return {run,inbox,jobs,review,queries};
+ };
  const plan=(inbox,files)=>planImport({kind:'movie',folder:'',files},settings.movies,inbox.downloads,[]);
- return {worker,from,write,plan,at,settings};
+ return {worker,from,write,plan,at,settings,automatic};
 }
+
+test('a verified arrival imports immediately with subtitles, co-director links and Downloads cleanup',async t=>{
+ const {write,from,at,automatic}=await fixture(t);
+ await fs.mkdir(at('Movies','Second'));
+ await write('Pack/Daylight.2020.1080p.mkv','film');
+ await write('Pack/Subs/Daylight.2020.1080p.en.srt','text');
+ await write('Pack/download.part','incomplete');
+ const {run,inbox,jobs,review,queries}=await automatic();
+ assert.deepEqual(await run(),[]);
+ assert.deepEqual(queries,[]);
+ await fs.unlink(from('Pack/download.part'));
+ assert.deepEqual(await run(),[],inbox.status().warnings.join(' '));
+ assert.deepEqual(jobs.list().map(j=>[j.status,j.done]),[['completed',2]]);
+ assert.deepEqual(Object.values(review.links()),[['First']]);
+ assert.deepEqual(await fs.readdir(at('Movies')),['Second']);
+ assert.equal(await fs.readFile(at('Movies','Second','(2020) Daylight.mkv'),'utf8'),'film');
+ assert.equal(await fs.readFile(at('Movies','Second','(2020) Daylight.en.srt'),'utf8'),'text');
+ assert.deepEqual(await fs.readdir(at('Downloads')),[]);
+ assert.deepEqual(await fs.readdir(at('Lunaflix Inbox')),[]);
+ await run();
+ assert.deepEqual(queries,['Daylight']);
+});
+
+test('loose film creates the first director folder, leaving unrelated subtitles and non-media files alone',async t=>{
+ const {write,from,at,automatic}=await fixture(t);
+ await write('Daylight.2020.mp4');
+ await write('Daylight.2020.de.srt','German');
+ await write('Other.2020.srt','unrelated');
+ await write('notes.txt','keep');
+ const {run}=await automatic();
+ assert.deepEqual(await run(),['Other.2020.srt']);
+ assert.deepEqual(await fs.readdir(at('Movies')),['First']);
+ assert.equal(await fs.readFile(at('Movies','First','(2020) Daylight.de.srt'),'utf8'),'German');
+ assert.equal(await fs.readFile(from('Other.2020.srt'),'utf8'),'unrelated');
+ assert.equal(await fs.readFile(from('notes.txt'),'utf8'),'keep');
+ await assert.rejects(fs.stat(from('Daylight.2020.mp4')),{code:'ENOENT'});
+});
+
+test('a mixed release imports the match once and holds a second copy and other films for review',async t=>{
+ const {write,at,from,automatic}=await fixture(t);
+ await write('Pack/Daylight.2020.mkv');
+ await write('Pack/Daylight.2020.mp4');
+ await write('Pack/Unknown.2020.mkv');
+ await write('Pack/Unknown.2020.en.srt');
+ const {run,jobs}=await automatic({directors:['Solo']});
+ const remaining=await run();
+ assert.equal(jobs.list().length,1);
+ assert.equal(jobs.list()[0].status,'completed');
+ assert.equal((await fs.readdir(at('Movies','Solo'))).length,1);
+ assert.equal(remaining.filter(name=>name.startsWith('Daylight')).length,1);
+ assert.deepEqual(remaining.filter(name=>name.startsWith('Unknown')),['Unknown.2020.en.srt','Unknown.2020.mkv']);
+ assert.deepEqual((await fs.readdir(from('Pack'))).sort(),remaining);
+});
+
+test('a film waiting for manual review before the update stays in the inbox',async t=>{
+ const {write,worker,automatic}=await fixture(t);
+ await write('Daylight.2020.mkv');
+ await worker().check();
+ const {run,queries}=await automatic();
+ assert.deepEqual(await run(),['Daylight.2020.mkv']);
+ assert.deepEqual(queries,[]);
+});
+
+test('unmatched titles, TV episodes and duplicate films stay for review without repeated lookups',async t=>{
+ const {write,from,at,automatic}=await fixture(t);
+ await fs.writeFile(at('Movies','(2020) Daylight.mkv'),'original');
+ const files=['Daylight.2020.mp4','Mystery.2020.mkv','Serial.S01E01.mkv'];
+ for(const file of files)await write(file);
+ const {run,jobs,queries}=await automatic();
+ assert.deepEqual(await run(),files);
+ assert.deepEqual(await run(),files);
+ assert.deepEqual(queries,['Mystery']);
+ assert.deepEqual(jobs.list(),[]);
+ const restart=await automatic();
+ assert.deepEqual(await restart.run(),files);
+ assert.deepEqual(restart.queries,[]);
+ assert.equal(await fs.readFile(at('Movies','(2020) Daylight.mkv'),'utf8'),'original');
+ for(const file of files)assert.equal(await fs.readFile(from(file),'utf8'),'example');
+});
+
+test('an uncertain year, missing director, destination conflict or offline lookup cannot remove a download',async t=>{
+ for(const [label,options] of [
+  ['year',{search:()=>[{id:42,title:'Daylight',release_date:'2021-01-02'}]}],
+  ['credits',{directors:[]}],['no TMDB',{configured:false}],['offline',{search:()=>{throw Error('offline');}}],
+  ['collision',{}]
+ ])await t.test(label,async t=>{
+  const {write,from,at,automatic}=await fixture(t);
+  const file='Daylight.2020.mkv';
+  await write(file);
+  const {run,jobs}=await automatic(options);
+  if(label==='collision'){
+   await fs.mkdir(at('Movies','First'));
+   await fs.writeFile(at('Movies','First','(2020) Daylight.mkv'),'occupied');
+  }
+  assert.deepEqual(await run(),[file]);
+  assert.equal(await fs.readFile(from(file),'utf8'),'example');
+  assert.deepEqual(jobs.list(),[]);
+ });
+});
+
+test('an original that changes during automatic matching survives and the failed job stays visible',async t=>{
+ const {write,from,at,automatic}=await fixture(t);
+ const file='Daylight.2020.mkv';
+ await write(file);
+ const {run,jobs}=await automatic({directors:['Solo'],search:async()=>{
+  await write(file,'new download');
+  return [{id:42,title:'Daylight',release_date:'2020-01-02'}];
+ }});
+ assert.deepEqual(await run(),[file]);
+ assert.equal(jobs.list()[0].status,'failed');
+ assert.equal(await fs.readFile(from(file),'utf8'),'new download');
+ await assert.rejects(fs.stat(at('Movies','Solo','(2020) Daylight.mkv')),{code:'ENOENT'});
+});
 
 test('cleanup removes selected copies, keeps originals, and skips unchanged downloads until restored',async t=>{
  const {worker,from,write,at,plan}=await fixture(t);
@@ -252,6 +396,8 @@ test('changed inbox files, destination collisions and modified originals never d
  assert.equal(await fs.readFile(approved.target,'utf8'),'existing');
  await fs.unlink(approved.target);
  await fs.writeFile(approved.source.staged.path,'changed');
+ // Same-sized writes can share a Windows filesystem clock tick.
+ await fs.utimes(approved.source.staged.path,new Date(),new Date(approved.source.staged.st.mtimeMs+2000));
  await assert.rejects(copyImportFile(approved),/inbox copy changed/);
  assert.equal(await fs.readFile(from('Feature.mkv'),'utf8'),'example');
  await write('Feature.mkv','new download');

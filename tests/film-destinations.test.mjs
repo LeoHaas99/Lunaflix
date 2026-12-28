@@ -64,11 +64,14 @@ test('film import uses the matched movie’s cached directing credits and suppor
  assert.equal(filmFolderChoices(first.directors,[]).suggested,'Ana López');
 });
 
-test('single, co-directed, ambiguous-folder and unusable-name cases never choose an arbitrary shelf',async()=>{
+test('co-directors prefer existing folders in credit order, then the first director',async()=>{
  const {directors}=await lookup({crew:[person(1,'Ana López'),person(2,'Robin Miles')]}).read();
  const choices=filmFolderChoices(directors,['Robin Miles','Other']);
  assert.deepEqual(choices.credited.map(d=>[d.folder,d.existing]),[['Ana López',false],['Robin Miles',true]]);
- assert.equal(choices.suggested,'');
+ assert.equal(choices.suggested,'Robin Miles');
+ assert.equal(filmFolderChoices(directors,['Robin Miles','Ana Lopez']).suggested,'Ana Lopez');
+ assert.equal(filmFolderChoices(directors,['Archive/Robin Miles']).suggested,'Ana López');
+ assert.equal(filmFolderChoices([],['Other']).suggested,'');
  assert.equal(filmFolderChoices([directors[0]],['Aña Lopez','Ana Lópež']).suggested,'');
  assert.equal(filmFolderChoices([directors[0]],['Aña Lopez','Ana López']).suggested,'Ana López');
  const bad=await lookup({crew:[person(80,'CON')]}).read();

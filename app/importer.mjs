@@ -60,9 +60,17 @@ export async function suggest(name,kind,art,readDirectors,relativePath){
  }catch{note='TMDB unavailable. Review the name and year manually.';directorNote='Director lookup is unavailable right now.';}}
  return {...result,name:`${result.year?'('+result.year+') ':''}${result.title}${result.episode?' '+result.episode:''}${result.episodeTitle?' - '+result.episodeTitle:''}${result.extension}`,note,...(kind==='movie'?{tmdbId,directors,directorNote}:{})};
 }
-export async function folders(root,kind){
+export async function folders(root,kind,maxDepth=8){
  const found=[];
- async function walk(dir,prefix='',depth=0){if(depth>8)return;for(const e of await fs.readdir(dir,{withFileTypes:true})){if(e.isDirectory()&&!e.isSymbolicLink()){if(kind==='movie'&&/^(extras?|bonus|samples?|featurettes?|subtitles|subs|screenshots)$/i.test(e.name))continue;const rel=prefix?prefix+'/'+e.name:e.name;found.push(rel);await walk(path.join(dir,e.name),rel,depth+1);}}}
+ async function walk(dir,prefix='',depth=0){
+  for(const e of await fs.readdir(dir,{withFileTypes:true})){
+   if(!e.isDirectory()||e.isSymbolicLink())continue;
+   if(kind==='movie'&&/^(extras?|bonus|samples?|featurettes?|subtitles|subs|screenshots)$/i.test(e.name))continue;
+   const rel=prefix?prefix+'/'+e.name:e.name;
+   found.push(rel);
+   if(depth<maxDepth)await walk(path.join(dir,e.name),rel,depth+1);
+  }
+ }
  await walk(root);return found.sort((a,b)=>a.localeCompare(b));
 }
 export function validateDestination(kind,folder,name,mediaName=null){

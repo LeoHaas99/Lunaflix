@@ -4,7 +4,7 @@ import {createReadStream,createWriteStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {Downloads,duplicateCandidates,hashFile,inside,same} from './downloads.mjs';
-import {isVideo} from './public/subtitles.js';
+import {isVideo,pairSubtitle} from './public/subtitles.js';
 
 const snapshot=({dev,ino,size,mtimeMs,ctimeMs})=>({dev,ino,size,mtimeMs,ctimeMs});
 const sample=file=>/(^|\/)samples?\//i.test(file.webkitRelativePath)||
@@ -15,6 +15,41 @@ const unchanged=async(file,st)=>{
 };
 
 const folderFor=library=>path.join(path.dirname(library),'Lunaflix Inbox');
+const packName=file=>file.webkitRelativePath.split('/')[0];
+
+// Keep each download folder intact. Loose films only take subtitles that
+// actually match them, even if there's just one video in Downloads.
+function inboxBatches(files,needsMatch){
+ const groups=Map.groupBy(files,f=>f.webkitRelativePath.includes('/')?packName(f):'');
+ const batches=[];
+ for(const [folder,group] of groups){
+  const videos=group.filter(f=>isVideo(f.name)),names=videos.map(v=>v.name);
+  const movies=new Map(videos.filter(needsMatch).map(v=>[v,[]]));
+  const paired=new Set();
+  for(const file of group){
+   if(!movies.size)break;
+   if(isVideo(file.name))continue;
+   const {index,suffix}=pairSubtitle(file.name,names,file.webkitRelativePath,{automatic:true});
+   if(index<0){
+    // An unassigned track in a release folder needs its video for manual review.
+    if(folder)movies.clear();
+    continue;
+   }
+   if(movies.has(videos[index])){
+    movies.get(videos[index]).push({file,suffix,original:file.name});
+    paired.add(file);
+   }
+  }
+  if(folder)batches.push({files:group,movies});
+  else for(const file of group){
+   if(paired.has(file))continue;
+   const tracks=movies.get(file);
+   batches.push({files:tracks?[file,...tracks.map(t=>t.file)]:[file],movies});
+  }
+ }
+ return batches;
+}
+
 async function inboxPath(settings,downloads,kind,create=true){
  const library=await fs.realpath(kind==='series'?settings.series:settings.movies);
  const folder=folderFor(library);
@@ -31,11 +66,12 @@ async function inboxPath(settings,downloads,kind,create=true){
 // One writer per PC. The index survives restarts. No entry is importable until
 // the entire download folder, including subtitles, has passed verification.
 export class Inbox{
- constructor({downloads,settings,get,put,quietMs=60000}){
+ constructor({downloads,settings,get,put,quietMs=60000,autoImport}){
   this.downloads=downloads;
   this.scanner=new Downloads(downloads.override);
   this.settings=settings;
   this.quietMs=quietMs;
+  this.autoImport=autoImport;
   this.records=get('downloadInbox',{});
   this.save=()=>put('downloadInbox',this.records);
   this.ignored=new Set(get('ignoredDownloads',[]));
@@ -77,6 +113,10 @@ export class Inbox{
  hide(id){
   if(this.ready.delete(id))this.revision++;
   this.downloads.entries.delete(id);
+ }
+ needsMatch(file){
+  const prior=this.records[file.sourceId];
+  return this.autoImport&&file.kind==='movie'&&isVideo(file.name)&&(!prior||prior.autoPending);
  }
  async cleanupPlan(){
   const settings={...this.settings()},root=await this.scanner.root(),folders=new Set(),warnings=new Set();
@@ -194,19 +234,15 @@ export class Inbox{
    }
   }
   if(changed)this.save();
-  const packs=new Map(),folders=new Map();
-  for(const file of scan.files){
-   if(sample(file)||this.ignored.has(file.sourceId)||this.downloads.completed.has(file.sourceId))continue;
-   const pack=file.webkitRelativePath.split('/')[0];
-   if(!packs.has(pack))packs.set(pack,[]);
-   packs.get(pack).push(file);
-  }
+  const folders=new Map();
+  const eligible=scan.files.filter(f=>!sample(f)&&!this.ignored.has(f.sourceId)&&!this.downloads.completed.has(f.sourceId));
+  const batches=inboxBatches(eligible,f=>this.needsMatch(f));
   const available=new Set(scan.files.map(f=>f.sourceId));
   for(const id of this.ready.keys())if(!available.has(id))this.hide(id);
   // Restore previously verified titles before starting another long copy.
   const pending=files=>files.some(f=>!this.records[f.sourceId]);
   let seriesInbox;
-  for(const [pack,files] of [...packs].sort((a,b)=>pending(a[1])-pending(b[1]))){
+  for(const {files,movies} of batches.sort((a,b)=>pending(a.files)-pending(b.files))){
    // When the last episode is dismissed, keep its remaining subtitles on the TV drive.
    let kind=files.find(f=>isVideo(f.name))?.kind;
    if(!kind){
@@ -229,14 +265,37 @@ export class Inbox{
     }
     if(copied){
      // Files and incomplete markers can arrive while a large copy is running.
-     const latest=await new Downloads(scan.path).scan([],{quietBefore:Date.now()-this.quietMs,onlyPack:pack});
-     if(latest.blocked.has(pack)||latest.files.some(f=>!available.has(f.sourceId)))
-      throw Error('Folder changed. Waiting for the next check.');
+     for(const pack of new Set(files.map(packName))){
+      const latest=await new Downloads(scan.path).scan([],{quietBefore:Date.now()-this.quietMs,onlyPack:pack});
+      if(latest.blocked.has(pack)||latest.files.some(f=>!available.has(f.sourceId)))
+       throw Error('Folder changed. Waiting for the next check.');
+     }
     }
+    const arriving=[];
     for(const file of files){
      const id=file.sourceId,source=this.scanner.entries.get(id);
      if(this.downloads.completed.has(id)||this.ready.has(id)||!this.records[id])continue;
      this.downloads.entries.set(id,{...source,staged:this.records[id]});
+     arriving.push(file);
+    }
+    // Decide before offering the same files for manual import. A lookup
+    // failure leaves the verified batch available for review.
+    for(const file of arriving){
+     const record=this.records[file.sourceId];
+     if(!record?.autoPending||!this.autoImport)continue;
+     const tracks=movies.get(file);
+     if(tracks&&tracks.every(t=>this.records[t.file.sourceId])){
+      this.current={sourceId:file.sourceId,name:file.name,phase:'Matching film',bytes:0,size:file.size};
+      try{await this.autoImport(file,tracks);}
+      catch(error){this.warnings.push(file.name+' — '+error.message);}
+      finally{this.current=null;}
+     }
+     delete record.autoPending;
+     this.save();
+    }
+    for(const file of arriving){
+     const id=file.sourceId;
+     if(this.downloads.completed.has(id)||!this.records[id])continue;
      this.ready.set(id,file);
      this.revision++;
     }
@@ -276,7 +335,10 @@ export class Inbox{
    }
    await fs.unlink(partial);
    created=false;
-   this.records[id]={path:final,st:snapshot(await fs.lstat(final)),file,source:{path:source.path,root:source.root,st:snapshot(source.st)}};
+   const record={path:final,st:snapshot(await fs.lstat(final)),file,source:{path:source.path,root:source.root,st:snapshot(source.st)}};
+   // Remember an interrupted arrival, but never reprocess an old review on restart.
+   if(this.needsMatch(file))record.autoPending=true;
+   this.records[id]=record;
    this.save();
   }finally{
    if(created)await fs.unlink(partial).catch(()=>{});

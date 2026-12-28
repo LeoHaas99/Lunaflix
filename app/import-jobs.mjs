@@ -111,6 +111,18 @@ export class ImportJobs {
   }
   get busy() { return this.locks.size > 0; }
   reserved(file) { return this.locks.has(pathKey(file)); }
+  pendingMovies() {
+    const movies = [];
+    for (const job of this.jobs.values()) {
+      if (!active(job)) continue;
+      for (const file of job.files) {
+        if (file.kind !== 'movie' || !isVideo(file.name)) continue;
+        const movie = parseFile(file.target, file.root, 'movie', file.source.st.size);
+        if (movie) movies.push(movie);
+      }
+    }
+    return movies;
+  }
   list() { return [...this.jobs.values()].map(job => this.summary(job)).reverse(); }
   summary(job) {
     const progress = (job.finishedBytes + job.fileProgress) / job.totalBytes;

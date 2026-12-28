@@ -23,6 +23,7 @@ import {homeCategories} from './home-categories.mjs';
 import {titleLogos} from './title-logos.mjs';
 import {Downloads} from './downloads.mjs';
 import {Inbox} from './inbox.mjs';
+import {automaticMovieImport} from './auto-import.mjs';
 import {ImportJobs,planImport,copyImportFile,suggestMovieVersion} from './import-jobs.mjs';
 import {id as mediaId} from './library.mjs';
 const downloads=new Downloads(process.env.REELROOM_DATA?process.env.REELROOM_DOWNLOADS:null);
@@ -198,9 +199,10 @@ function playbackEvents(profile,file,request,roomKey){
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;
 const writingFiles = new Set();
 const importJobs = new ImportJobs(transferFile, scan);
-const inbox=new Inbox({downloads,settings:()=>settings,get,put,
- quietMs:process.env.REELROOM_DATA&&downloads.override?Number(process.env.REELROOM_DOWNLOAD_QUIET_MS||60000):60000});
 let scanWork, scanAgain = false;
+const inbox=new Inbox({downloads,settings:()=>settings,get,put,
+ autoImport:automaticMovieImport({art,directorReview,downloads,jobs:importJobs,items:()=>items,root:()=>settings.movies,waitForScan:()=>scanWork}),
+ quietMs:process.env.REELROOM_DATA&&downloads.override?Number(process.env.REELROOM_DOWNLOAD_QUIET_MS||60000):60000});
 function scan() {
  scanAgain = true;
  if (!scanWork) {

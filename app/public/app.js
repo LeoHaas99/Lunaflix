@@ -22,7 +22,7 @@ import {filmDestination,importNames} from './film-destination.js';
 import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,shelfVoteCount,sortCatalogue,validReleaseDate} from './release-dates.js';
-import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo} from './subtitles.js';
+import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo,validSubtitleSuffix} from './subtitles.js';
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
 import {buildPages,showPage,cinematic,connectCinema,connectRecommendations,renderMovieRow,landscapePageSize,decorateDetails,decorateShelves,homeTitles,posterInfo,resumeCaption} from './cinema.js';
@@ -1556,7 +1556,7 @@ function updateSubtitleNames(){
    entry.target.textContent=dir?'Follows video to '+dir:'Choose a video and its folder to see the subtitle destination.';
   }
   const output=$(`[data-import-name="${i}"]`);
-  if(!video||(suffix&&!/^\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(suffix))){output.value='';continue;}
+  if(!video||!validSubtitleSuffix(suffix)){output.value='';continue;}
   if(!groups.has(choice))groups.set(choice,{video,tracks:[]});
   groups.get(choice).tracks.push({suffix,original:entry.file.name,output});
  }
@@ -1672,7 +1672,7 @@ $('#sourceConfirm').onclick=async()=>{
  if(!videos.length){$('#sourceMessage').textContent='Choose at least one video to import.';return;}
  const allVideos=downloadFiles.filter(f=>isVideo(f.name));
  const subtitles=downloadFiles.filter(f=>isSubtitle(f.name)).filter(f=>{const pair=pairSubtitle(f.name,allVideos.map(v=>v.name),f.webkitRelativePath);return manualSubtitles.has(f.sourceId)||pair.index>=0&&videos.some(v=>v.sourceId===allVideos[pair.index].sourceId);});
- selectedImportFiles=[...videos,...subtitles];$('#importKind').value=kind;$('#sourceSummary').textContent=`${videos.length} videos and ${subtitles.length} matched subtitles selected`;
+ selectedImportFiles=[...videos,...subtitles];$('#importKind').value=kind;$('#sourceSummary').textContent=countLabel(videos.length,'video')+' and '+countLabel(subtitles.length,'matched subtitle')+' selected';
  lastApproval=null;$('#sourceDialog').close();importDialog.showModal();$('#importSubmit').disabled=true;$('#importRows').innerHTML='';$('#importMessage').textContent='Preparing import…';try{await prepareReview();}catch(e){$('#importMessage').textContent=e.message;}
 };
 
