@@ -1,4 +1,4 @@
-import {diaryReport,logEntries,rating,searchKey} from './diary.js';
+import {diaryReport,logEntries,searchKey} from './diary.js';
 
 function time(seconds){
  if(seconds<60)return Math.floor(seconds)+'s';
@@ -15,10 +15,6 @@ const icon=name=>`<svg class="icon" aria-hidden="true"><use href="/icons.svg#${n
 const dateText=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'});
 const clockText=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'});
 const viewingDate=e=>dateText.format(new Date(e.date+'T00:00:00'))+(e.at?' · '+clockText.format(e.at):'');
-const average=rows=>{
- const scores=rows.map(rating).filter(Boolean);
- return scores.length?(scores.reduce((a,b)=>a+b)/scores.length).toFixed(1):'';
-};
 
 // Consecutive calendar dates, including days with a film of unknown length.
 // Compare UTC midnights so daylight saving never breaks a streak.
@@ -245,13 +241,12 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    const duration=seconds?(!summary&&entry.seconds==null?'≈ ':'')+time(seconds):'Runtime unknown';
    const views=summary?history.get(t.id).length:1;
    const label=views>1?views+' entries':entry.rewatch?'Rewatch':'';
-   const ratingText=rating(entry)?`<span class="recap-rating">${icon('star')}${rating(entry)}</span>`:'';
    const link=/^https:\/\/(?:www\.)?(?:letterboxd\.com|boxd\.it)\//i.test(entry.uri)?
     `<a href="${esc(entry.uri)}" aria-label="Open log for ${esc(t.title)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:'';
    const remove=tab==='log'?`<button type="button" data-remove-viewing="${esc(entry.key)}" title="Remove from stats"
     aria-label="Remove ${esc(entry.title)} on ${viewingDate(entry)} from stats">${icon('circle-minus')}</button>`:'';
    return `<article class="recap-card">${titleLink(t,`<span class="recap-still">${icon('film')}${still(t)}
-     <span class="recap-flags">${label?'<span>'+label+'</span>':''}${entry.liked?icon('heart'):''}${entry.reviewed?icon('edit'):''}${ratingText}</span>
+     <span class="recap-flags">${label?'<span>'+label+'</span>':''}${entry.liked?icon('heart'):''}${entry.reviewed?icon('edit'):''}</span>
      <span class="recap-date"><time datetime="${esc(entry.date)}">${viewingDate(entry)}</time>${duration}</span>
     </span><strong>${esc(summary?t.title:entry.title)}${year?' <span>'+esc(year)+'</span>':''}</strong>
     ${role?'<span class="recap-role">'+esc(role)+'</span>':''}`,'recap-title')}${link}${remove}</article>`;
@@ -269,14 +264,14 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
    const item=(value,unit)=>`<div><dt>${unit}</dt><dd>${value}</dd></div>`;
    const split=movies&&shows?`<p class="recap-split">Movies ${time(types.movie)} &nbsp; · &nbsp; TV ${time(types.series)}</p>`:'';
    const duration=total?time(total).replace(/([hms])/g,'<span>$1</span>'):'Unknown';
-   const avg=average(entries),rewatches=entries.filter(e=>e.rewatch).length;
+   const rewatches=entries.filter(e=>e.rewatch).length;
    return `<section class="recap-hero">
     <div class="recap-montage" aria-hidden="true">${frames.map(src=>`<div>${image(src,true)}</div>`).join('')}</div>
     <div class="recap-lead">
      <p>${label}</p><div class="recap-duration">${duration}</div>${split}
      <dl>${movies?item(movies,movies===1?'Movie':'Movies'):''}${shows?item(shows,shows===1?'TV show':'TV shows'):''}
       ${item(days,days===1?'Active day':'Active days')}${item(plural(longest,'day'),'Longest streak')}
-      ${rewatches?item(rewatches,rewatches===1?'Rewatch':'Rewatches'):''}${avg?item(avg+' / 5','Avg. rating'):''}</dl>
+      ${rewatches?item(rewatches,rewatches===1?'Rewatch':'Rewatches'):''}</dl>
     </div>
    </section>`;
   }
@@ -348,8 +343,8 @@ export function viewingStatistics({open,api,library,groups,detail,esc}){
      return;
     }
     const titles=members(key,name).sort((a,b)=>history.get(b.id)[0].date.localeCompare(history.get(a.id)[0].date));
-    const seconds=titles.reduce((s,t)=>s+t.seconds,0),avg=average(titles.flatMap(t=>history.get(t.id)));
-    const summary=[plural(titles.length,actors?'title':'film'),seconds&&time(seconds),avg&&avg+' / 5 avg. rating'].filter(Boolean);
+    const seconds=titles.reduce((s,t)=>s+t.seconds,0);
+    const summary=[plural(titles.length,actors?'title':'film'),seconds&&time(seconds)].filter(Boolean);
     gallery.innerHTML=`<div class="recap-heading"><h2>${esc(name)}</h2><span>${summary.join(' · ')}</span></div>${list(titles,null,stats.credits[key][name].roles)}`;
     gallery.scrollTop=0;
    }

@@ -52,7 +52,10 @@ export function resolveDiary(entries,groups,art,homeMovies,profile){
   const explicit=matched?.length===1?matched[0]:'tmdb:'+entry.tmdbId;
   const id=entry.tmdbId?explicit:ids?.size===1?[...ids][0]:null;
   const movie=catalogue.get(id);
-  return {...entry,id:id||'diary:'+filmKey(entry),groupId:movie?.groupId,
-   tmdbId:movie?.tmdbId||entry.tmdbId,backdrop:movie?.backdrop,duration:entry.runtime||movie?.duration||0};
+  // Only pass viewing details to statistics. Scores stay in the source diary.
+  const {date,title,year,rewatch,liked,reviewed,uri,runtime,overlapped}=entry;
+  return {date,title,year,rewatch,liked,reviewed,uri,runtime,overlapped,
+   id:id||'diary:'+filmKey(entry),groupId:movie?.groupId,
+   tmdbId:movie?.tmdbId||entry.tmdbId,backdrop:movie?.backdrop,duration:runtime||movie?.duration||0};
  });
 }

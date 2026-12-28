@@ -130,8 +130,6 @@
  .recap-flags>span,.recap-flags>.icon{background:#090f1dcc;border-radius:.34em;padding:.22em .47em}
  .recap-flags>.icon{padding:.32em;width:1.8em;height:1.8em}
  .recap-flags .icon:has(use[href$=heart]){color:#ff859c;fill:currentColor}
- .recap-rating{display:inline-flex;align-items:center;gap:.36em;margin-left:auto}
- .recap-rating .icon{color:#ffd775;fill:currentColor;width:1em;height:1em}
  button.recap-title:hover .recap-still{outline:2px solid var(--recap-accent);outline-offset:2px}
  .diary-list section+section{margin-top:var(--recap-gap)}
  .diary-list h3{display:flex;align-items:baseline;gap:.8em;flex-wrap:wrap;margin:.35em 0 1em;font-size:1.28em;font-weight:600}

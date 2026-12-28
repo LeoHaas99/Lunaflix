@@ -136,7 +136,7 @@ test('a credit refresh uses the current profile, covers diary-only titles and re
 });
 
 test('the log searches across all entries, preserves repeat viewings and sorts measured and estimated runtimes',()=>{
- const entries=Array.from({length:160},(_,i)=>({title:'Café',date:'2025-01-01',duration:600+i,rating:i%5+1}));
+ const entries=Array.from({length:160},(_,i)=>({title:'Café',date:'2025-01-01',duration:600+i,liked:i%5===0}));
  const play={date:'2026-01-01',title:'Second',seconds:650,year:1990};
  const all=logEntries({entries:[...entries,{...entries[0],rewatch:true,duration:0}],playback:[play]});
  assert.equal(all.length,162);
@@ -145,7 +145,7 @@ test('the log searches across all entries, preserves repeat viewings and sorts m
  assert.equal(filterLog(all,'','missing','time').length,1);
  assert.equal(filterLog(all,'1990','all','oldest')[0],play);
  assert.equal(filterLog(all,'','rewatch','time').length,1);
- assert.equal(filterLog(all,'','all','rating')[0].rating,5);
+ assert.equal(filterLog(all,'','liked','time')[0].duration,755);
  assert.equal(filterLog(all,'','all','time')[0].duration,759);
  assert.equal(filterLog(all,'','all','oldest').at(-1),play);
  assert.equal(all[0],play);

@@ -1,6 +1,5 @@
 const monthLabel=date=>new Date(date+'T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
 const duration=e=>e.seconds??e.duration;
-export const rating=e=>Number(e.rating)||0;
 export const searchKey=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
 export function logEntries({entries,playback}){
@@ -12,13 +11,12 @@ export function filterLog(entries,term,filter,sort){
  const rows=entries.filter(e=>(!key||searchKey(e.title+' '+(e.year||'')).includes(key))&&
   (filter==='all'||(filter==='missing'?!duration(e):e[filter])));
  if(sort==='oldest')rows.sort((a,b)=>a.date.localeCompare(b.date)||(a.at||0)-(b.at||0));
- if(sort==='rating')rows.sort((a,b)=>rating(b)-rating(a));
  if(sort==='time')rows.sort((a,b)=>duration(b)-duration(a));
  return rows;
 }
 
 export function diaryReport(body,entries,card,time,controls={}){
- const filters=[['all','All entries'],['rewatch','Rewatches'],['liked','Liked'],['reviewed','Reviewed'],['rating','Rated'],['missing','Missing runtime']]
+ const filters=[['all','All entries'],['rewatch','Rewatches'],['liked','Liked'],['reviewed','Reviewed'],['missing','Missing runtime']]
   .filter(([key])=>key==='all'||entries.some(e=>key==='missing'?!duration(e):e[key]));
  body.innerHTML=`<div class="recap-tools">
   <h2>Viewing log <span role="status"></span></h2>
@@ -28,7 +26,7 @@ export function diaryReport(body,entries,card,time,controls={}){
    ${filters.map(([key,name])=>`<option value="${key}">${name}</option>`).join('')}</select></label>
   <label class="select-control"><select aria-label="Sort viewing log">
    <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
-   ${entries.some(rating)?'<option value="rating">Highest rated</option>':''}<option value="time">Longest first</option>
+   <option value="time">Longest first</option>
   </select></label>
  </div><div class="diary-list"></div>`;
  const list=body.lastChild,q=body.querySelector('input'),[filter,sort]=body.querySelectorAll('select');
@@ -45,7 +43,7 @@ export function diaryReport(body,entries,card,time,controls={}){
   body.scrollTop=0;
   if(!rows.length){list.innerHTML='<p class="empty-report">No entries match.</p>';return;}
   const grid=group=>`<div class="recap-grid">${group.map(e=>card(e)).join('')}</div>`;
-  if(sort.value==='time'||sort.value==='rating'){list.innerHTML=grid(rows);return;}
+  if(sort.value==='time'){list.innerHTML=grid(rows);return;}
   const months=new Map();
   for(const row of rows){
    const key=row.date.slice(0,7);

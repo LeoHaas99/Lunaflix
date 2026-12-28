@@ -52,6 +52,24 @@ test('combined statistics use measured playback for an overlap and preserve ever
  assert.deepEqual(only.rankings.titles,[]);
 });
 
+test('statistics omit Letterboxd scores for matched and unmatched movies without changing viewing history',async()=>{
+ const source=[
+  {...history[0],rating:4.5,liked:true,reviewed:true,uri:'https://letterboxd.com/example/'},
+  {...history[2],rating:3}
+ ];
+ const saved=structuredClone(source);
+ const read=insights({groups:()=>[movie],get:key=>key===diaryKey(viewer.id)?{entries:source}:null,
+  art:{metadata:{}},info:{cached:()=>null}});
+ const report=await read('statistics',{year:0},viewer);
+ const [matched,unmatched]=report.diary.entries;
+ assert.equal(matched.groupId,movie.id);
+ assert.equal(unmatched.groupId,undefined);
+ assert.ok(report.diary.entries.every(e=>!Object.hasOwn(e,'rating')));
+ assert.ok(matched.rewatch&&matched.liked&&matched.reviewed);
+ assert.equal(matched.uri,source[0].uri);
+ assert.deepEqual(source,saved);
+});
+
 test('previous viewing records stay local to the profile, read only and independent of later plays',async()=>{
  const saved={entries:[
   {title:'Alternate title',year:'2001',date:'2026-01-03',tmdbId:4,runtime:7200,overlapped:false},
