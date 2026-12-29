@@ -11,14 +11,12 @@ html:has(#playbackCover,#nextPrompt.continuing[open]){overflow:hidden;background
 }
 .episode-gap,.missing-episodes{color:var(--accent);font-size:.84em;margin:.5em}
 #nextPrompt{width:min(92vw,580px);padding:2em}
-#libraryNews,.report-filters{display:flex;flex-wrap:wrap;align-items:center;gap:.55em}
-#libraryNews{margin:1.15em 0 .5em}
-#libraryNews[hidden]{display:none}
-#libraryNews button,#insights .secondary{
+.report-filters{display:flex;flex-wrap:wrap;align-items:center;gap:.55em}
+#insights .secondary{
  color:inherit;background:color-mix(in srgb,currentColor 9%,transparent);border:1px solid var(--line);
  border-radius:.6em;padding:.58em .95em;font:600 .92em "Segoe UI",sans-serif;text-decoration:none
 }
-#libraryNews button:not(:first-child),.watch-toggle[aria-pressed=true],#insights .secondary[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--bg))}
+.watch-toggle[aria-pressed=true],#insights .secondary[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--bg))}
 #nextPrompt{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:1.2em;box-shadow:0 2em 7em #0008}
 #nextPrompt::backdrop{background:#050605ba;backdrop-filter:blur(12px)}
 #nextPrompt.continuing[open]{
@@ -109,8 +107,8 @@ html[data-look=cinema] #insights .actor-toolbar select{padding-left:2.4em}
  #insights[data-page=watchlist] .shelf-results{grid-row:3}
 }
 .report-note,.empty-report,.cast-member small,#insights small,.fact-row span{color:color-mix(in srgb,var(--text) 69%,var(--panel));line-height:1.45}
-#insights button:not(.card):hover,#libraryNews button:hover{color:var(--accent);box-shadow:inset 0 0 0 1px currentColor}
-#insights :focus-visible:not(.card),.extra-facts :focus-visible,#libraryNews :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#insights button:not(.card):hover{color:var(--accent);box-shadow:inset 0 0 0 1px currentColor}
+#insights :focus-visible:not(.card),.extra-facts :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 
 /* Title pages */
 html[data-look=cinema] #details #detailContent[data-kind=movie] .detail-top{min-height:48dvh}

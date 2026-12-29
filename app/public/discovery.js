@@ -18,14 +18,10 @@ export function bucket(entry,owned,today=localAirDate()){
  return owned?'Available':entry.releaseDate>today?'Upcoming':'Missing';
 }
 export {highlights} from './actor-shelf.js';
-export function discovery({api,esc,toast,detail,open,button,library,groups,renderCatalogue,watched,browseDefaults}){
+export function discovery({api,esc,toast,open,button,library,groups,renderCatalogue,watched,browseDefaults}){
  const watchlist=()=>library().experience?.watchlist||[];
  const owns=entry=>available(entry,groups(),library().artwork);
  const fresh=f=>f.addedAt>Date.now()-14*86400000&&!library().states[f.id]?.watched;
- function jump(g){
-  if($('#missingMovieDialog').open)$('#missingMovieDialog').close();
-  detail(g.id);
- }
  function toggle(container,entry){
   const saved=()=>watchlist().find(w=>identity(w)===identity(entry)||entry.groupId&&w.groupId===entry.groupId);
   const update=()=>{
@@ -114,16 +110,6 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
   shelf(root,watchlist,['All','In library','Not in library','Upcoming'],(list,i)=>({
    titles:(i?list.filter(t=>bucket(t,owns(t))===statuses[i]):list).map(titleFor)}));
  };
- function news(show){
-  const bar=$('#libraryNews');
-  const active=show?groups().filter(g=>g.kind==='series'&&g.files.some(f=>fresh(f))&&g.files.some(f=>library().playback?.positions?.[f.id]||library().states[f.id]?.watched)):[];
-  bar.hidden=!active.length;
-  if(bar.hidden)return;
-  const signature=JSON.stringify([library().profile.id,active.map(g=>g.id)]);
-  if(bar.dataset.signature===signature)return;
-  bar.dataset.signature=signature;bar.replaceChildren();
-  for(const g of active.slice(0,3))button(bar,'New episodes · '+g.title,()=>jump(g));
- }
  async function actor(person,from){
   const root=open(person.name,'',from);
   root.textContent='Loading credits…';
@@ -164,5 +150,5 @@ export function discovery({api,esc,toast,detail,open,button,library,groups,rende
   if(!page.hidden&&['actor','watchlist'].includes(page.dataset.page))$('#insightBody').firstChild?.dispatchEvent(new CustomEvent('librarychange',{detail:change}));
  }
  const attachTitle=titleInfo({api,esc,button,watch,actor,image});
- return {watch,attachTitle,news,fresh,refreshShelf};
+ return {watch,attachTitle,fresh,refreshShelf};
 }

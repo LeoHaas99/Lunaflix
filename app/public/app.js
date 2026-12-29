@@ -442,7 +442,6 @@ function render(){
   }
   // On TV the two Home tabs share a grid. Switching to Recently Added must
   // leave the Home banner and its resume target on the current watch list.
-  tools.news(home&&row==='watch');
   const bannerList=home&&row==='recent'?list:null;
   if(home&&cinematic()){
    if(row!=='watch')list=homeTitles(groups,$('#search').value);
