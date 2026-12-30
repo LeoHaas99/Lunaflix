@@ -93,7 +93,84 @@ internal static class PlayerChecks {
             Check(desktop.IsDisposed,"close desktop when TV library and player are already gone");
         }
     }
+    static void CheckRefreshWatchdog(){
+        var watch=new RefreshWatchdog();
+        for(int i=0;i<6;i++)Check(!watch.Sample(i*1000,60,i*60),"60 Hz fallback is never a slowdown");
+        Check(!watch.Sample(6000,120,360),"new display needs a baseline");
+        Check(!watch.Sample(7000,120,438)&&!watch.Sample(8000,120,518),"two slow seconds tolerated");
+        Check(!watch.Sample(9000,120,618),"exactly 100 redraws per second clears the streak");
+        Check(!watch.Sample(10000,120,697)&&!watch.Sample(11000,120,775),"isolated dips do not accumulate");
+        Check(!watch.Sample(14500,120,790),"a delayed timer breaks the streak");
+        Check(!watch.Sample(15500,120,870)&&!watch.Sample(16500,120,949),"fresh samples after delay");
+        Check(!watch.Sample(17500,0,960),"unknown display rate cancels detection");
+        Check(!watch.Sample(18500,119,980),"fractional 120 Hz mode warms up");
+        Check(!watch.Sample(19500,119,1060)&&!watch.Sample(20500,119,1140),"two slow intervals");
+        Check(!watch.Sample(21499,119,1200),"a short poll cannot trigger a restart");
+        Check(watch.Sample(21750,119,1240)&&watch.Rate==80,"use elapsed time for three consecutive slow seconds");
+        watch.Reset();
+        for(int i=1;i<30;i++)Check(!watch.Sample(21750+i*1000,120,1240),"cooldown survives transitions");
+        Check(watch.Sample(51750,120,1240),"a stalled worker may be retried after 30 seconds");
+
+        using(var session=new MpcSession("Lunaflix.Tests."+Guid.NewGuid())){
+            var timing=new RefreshWatchdog();
+            session.PlaybackTransition+=timing.Reset;
+            session.Apply(0x50000003,"|||clip.mkv|300");
+            session.Apply(0x50000002,"0");
+            timing.Sample(0,120,0);timing.Sample(1000,120,80);timing.Sample(2000,120,160);
+            session.Apply(0x50000008,"100");
+            Check(!timing.Sample(3000,120,200),"seek resets timing");
+            timing.Sample(4000,120,280);timing.Sample(5000,120,360);
+            session.YieldRtx(5000);session.Apply(0x50000002,"1");
+            Check(session.ResumeDue(7000),"RTX handoff resumes");
+            session.Apply(0x50000002,"0");
+            Check(!timing.Sample(7000,120,360)&&!timing.Sample(8000,120,440),"no recovery for RTX pause");
+            session.Apply(0x50000007,"101");
+            session.Apply(0x50000002,"0");
+            Check(!timing.Sample(9000,120,520)&&timing.Sample(10000,120,600),"routine notifications keep timing");
+        }
+    }
+    static void CheckRefreshRecovery(){
+        // Hold only our test worker inside its first simulated flush. The UI
+        // should request a restart without waiting or opening a second window.
+        using(var entered=new ManualResetEvent(false))
+        using(var release=new ManualResetEvent(false)){
+            int attempts=0,first=0,second=0;
+            string incident=null;
+            Func<int> flush=()=>{
+                int id=Thread.CurrentThread.ManagedThreadId;
+                if(Interlocked.CompareExchange(ref first,id,0)==0){
+                    entered.Set();
+                    release.WaitOne(5000);
+                }else if(id!=first)Interlocked.Exchange(ref second,id);
+                Thread.Sleep(1);
+                return 0;
+            };
+            using(var refresh=new MoonlightRefresh(()=>true,(x,y)=>x==24&&y==42?120:60,flush,
+                    line=>{attempts++;incident=line;})){
+                try{
+                    refresh.Update(0,true,24,42);
+                    Check(entered.WaitOne(1500),"refresh worker entered flush");
+                    var original=RefreshWindow();
+                    for(int i=1;i<=3;i++)refresh.Update(i*1000,true,24,42);
+                    Check(attempts==0,"startup and two slow intervals are safe");
+                    refresh.Update(4000,true,24,42);
+                    Check(attempts==1&&incident.Contains("120 Hz")&&incident.Contains("0.0 redraws/s"),"log stalled marker once");
+                    refresh.Update(4050,true,24,42);
+                    Check(original!=IntPtr.Zero&&RefreshWindow()==original&&second==0,"no overlap during teardown");
+                    release.Set();
+                    Check(SpinWait.SpinUntil(()=>{
+                        refresh.Update(4100,true,24,42);
+                        return Volatile.Read(ref second)!=0;
+                    },1500),"a new refresh worker takes over");
+                    Check(RefreshWindow()!=IntPtr.Zero&&attempts==1,"replacement marker is active");
+                }finally{release.Set();}
+            }
+            Check(RefreshWindow()==IntPtr.Zero,"replacement is disposed");
+        }
+    }
     static void CheckMoonlight(){
+        CheckRefreshWatchdog();
+        CheckRefreshRecovery();
         var table=new byte[4+3*12];
         BitConverter.GetBytes(3).CopyTo(table,0);
         for(int i=0;i<3;i++){
@@ -118,14 +195,12 @@ internal static class PlayerChecks {
             Check(RefreshWindow()==window,"same window on repeated polls");
             refresh.Update(1200,false,0,0);
             Check(wait(false),"pause stops refresh");
-            refresh.Update(1500,true,0,0);
-            Check(wait(true),"resume");
+            Check(SpinWait.SpinUntil(()=>{refresh.Update(1500,true,0,0);return RefreshWindow()!=IntPtr.Zero;},1500),"resume");
             connected=false;
             refresh.Update(2500,true,0,0);
             Check(wait(false),"disconnect");
             connected=true;
-            refresh.Update(3500,true,0,0);
-            Check(wait(true),"reconnect");
+            Check(SpinWait.SpinUntil(()=>{refresh.Update(3500,true,0,0);return RefreshWindow()!=IntPtr.Zero;},1500),"reconnect");
         }
         Check(wait(false),"player exit removes corner");
         CheckDisconnect();

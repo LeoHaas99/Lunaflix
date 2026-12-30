@@ -1,7 +1,38 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+
+// Sample the marker, not movie frames or network traffic. All decisions run
+// on the player's timer. Only the count of completed redraws crosses threads.
+internal sealed class RefreshWatchdog {
+    long lastSample=-1,lastCount,retryAt;
+    int slow;
+    internal double Rate {get;private set;}
+
+    // A playback transition breaks the streak but must not bypass the cooldown.
+    internal void Reset(){lastSample=-1;slow=0;}
+
+    internal bool Sample(long now,int hz,long count){
+        // Windows can report 119 for a fractional 120 Hz mode.
+        if(hz!=119&&hz!=120){Reset();return false;}
+        long elapsed=now-lastSample;
+        if(lastSample>=0&&elapsed<1000)return false;
+        // Don't charge startup, a suspended dispatcher or a new worker.
+        bool valid=lastSample>=0&&elapsed<=1500&&count>=lastCount;
+        long completed=count-lastCount;
+        lastSample=now;lastCount=count;
+        if(!valid){slow=0;return false;}
+        Rate=completed*1000.0/elapsed;
+        if(Rate>=100){slow=0;return false;}
+        if(++slow<3||now<retryAt)return false;
+        retryAt=now+30000;
+        Reset();
+        return true;
+    }
+}
 
 // A film only changes the desktop about 24 times per second. Give Sunshine a
 // small change every display refresh, independently of the WPF controls.
@@ -26,12 +57,54 @@ internal sealed class MoonlightRefresh : IDisposable {
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
+    [StructLayout(LayoutKind.Sequential)] struct Point {public int x,y;}
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct MonitorInfo {
+        public int size;public Rect screen,work;public int flags;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)]public string device;
+    }
+    [StructLayout(LayoutKind.Explicit,Size=220)] struct Mode {
+        [FieldOffset(68)]public short size;
+        [FieldOffset(184)]public int rate;
+    }
+    [DllImport("user32.dll")]static extern IntPtr MonitorFromPoint(Point p,int flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool EnumDisplaySettings(string device,int index,ref Mode mode);
+
+    // The primary display can be at 120 Hz even after Dual TV fell back to 60.
+    internal static int DisplayRate(int x,int y){
+        var monitor=MonitorFromPoint(new Point{x=x,y=y},0);
+        var info=new MonitorInfo{size=Marshal.SizeOf(typeof(MonitorInfo))};
+        var mode=new Mode{size=220};
+        if(monitor==IntPtr.Zero||!GetMonitorInfo(monitor,ref info)||!EnumDisplaySettings(info.device,-1,ref mode))return 0;
+        return mode.rate;
+    }
+    static void LogIncident(string line){
+        ThreadPool.QueueUserWorkItem(delegate{
+            try{
+                var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Lunaflix");
+                Directory.CreateDirectory(folder);
+                File.AppendAllText(Path.Combine(folder,"moonlight-refresh.log"),line+Environment.NewLine);
+            }catch(Exception e){Debug.WriteLine(e);}
+        });
+    }
+
     readonly Func<bool> connected;
+    readonly Func<int,int,int> displayRate;
+    readonly Func<int> flush;
+    readonly Action<string> log;
+    readonly RefreshWatchdog watchdog=new RefreshWatchdog();
     Thread worker;
     volatile bool stopping;
     int left,top;
-    long nextCheck;
-    internal MoonlightRefresh(Func<bool> connected){this.connected=connected;}
+    long nextCheck,completed;
+    internal MoonlightRefresh(Func<bool> connected,Func<int,int,int> displayRate=null,Func<int> flush=null,Action<string> log=null){
+        this.connected=connected;
+        this.displayRate=displayRate??DisplayRate;
+        this.flush=flush??DwmFlush;
+        this.log=log??LogIncident;
+    }
+    internal void ResetTiming(){watchdog.Reset();}
 
     // Called by the player's existing UI timer. Only the worker touches the
     // corner window, and a new one cannot start until the old one has exited.
@@ -39,24 +112,31 @@ internal sealed class MoonlightRefresh : IDisposable {
         if(!playing){Stop();return;}
         try {
             bool running=worker!=null && worker.IsAlive;
-            if(running && (stopping||left!=x||top!=y)){
-                Stop();
-                // A quick resume can arrive between DestroyWindow and thread
-                // exit. Allow one refresh for teardown, then retry next tick.
-                if(!worker.Join(20))return;
-                running=false;
-            }
+            // Never block playback waiting for a slow DwmFlush. The next
+            // 50 ms tick will retry once the old window has been destroyed.
+            if(running && (stopping||left!=x||top!=y)){Stop();return;}
             if(now<nextCheck)return;
             nextCheck=now+1000;
-            if(!connected()){stopping=true;return;}
-            if(running)return;
+            if(!connected()){stopping=true;watchdog.Reset();return;}
+            if(running){
+                int hz=displayRate(x,y);
+                if(watchdog.Sample(now,hz,Interlocked.Read(ref completed))){
+                    Stop();
+                    log(String.Format(CultureInfo.InvariantCulture,
+                        "{0:O} Restart requested for Moonlight refresh on {1} Hz display after 3 slow samples, last {2:F1} redraws/s.",
+                        DateTime.UtcNow,hz,watchdog.Rate));
+                }
+                return;
+            }
+            watchdog.Reset();
             left=x;top=y;stopping=false;
             worker=new Thread(Draw){IsBackground=true,Name="Moonlight refresh"};
             worker.Start();
-        }catch(Exception e){Debug.WriteLine(e);stopping=true;}
+        }catch(Exception e){Debug.WriteLine(e);stopping=true;watchdog.Reset();}
     }
     internal void Stop(){
         stopping=true;
+        watchdog.Reset();
         nextCheck=0;
     }
     public void Dispose(){
@@ -81,7 +161,8 @@ internal sealed class MoonlightRefresh : IDisposable {
                 while(PeekMessage(out m,h,0,0,1))DispatchMessage(ref m);
                 if(FillRect(dc,ref area,alternate?dark:light)==0 || !GdiFlush())break;
                 alternate=!alternate;
-                if(DwmFlush()!=0)break;
+                if(flush()!=0)break;
+                Interlocked.Increment(ref completed);
             }
         }catch(Exception e){Debug.WriteLine(e);}
         finally {

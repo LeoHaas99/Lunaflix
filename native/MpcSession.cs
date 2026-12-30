@@ -217,7 +217,11 @@ internal sealed class MpcSession : IDisposable {
         return new IntPtr(1);
     }
     public event Action EndReached;
+    internal event Action PlaybackTransition;
     internal void Apply(ulong command,string value) {
+        // A quick pause/resume or seek can fall entirely between two UI ticks.
+        if(PlaybackTransition!=null && (command==Seeked||command==LoadState||
+            (command==PlayMode&&value!=playMode)))PlaybackTransition();
         switch(command) {
             case 0x50000009: if(EndReached!=null)EndReached();break;
             case Disconnect: disconnected=true;CancelYield();break;

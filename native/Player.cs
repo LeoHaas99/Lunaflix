@@ -174,7 +174,10 @@ internal sealed class Player : IDisposable {
                 if(active&&session.Alive&&!black.Active)session.YieldRtx(clock.ElapsedMilliseconds);
             };
         }
-        if(lgStream)refresh=new MoonlightRefresh(()=>SunshineStream.Connected()==true);
+        if(lgStream){
+            refresh=new MoonlightRefresh(()=>SunshineStream.Connected()==true);
+            session.PlaybackTransition+=refresh.ResetTiming;
+        }
         timer.Interval=TimeSpan.FromMilliseconds(50);
         timer.Tick+=Tick;
         timer.Start();
@@ -496,11 +499,11 @@ internal sealed class Player : IDisposable {
         if(progress!=null||++failures>=4)Dispatcher.CurrentDispatcher.InvokeShutdown();
         return false;
     }
-    void UpdateRefresh(long now) {
+    void UpdateRefresh() {
         if(refresh==null)return;
         var corner=new Cursor();
-        bool playing=!session.Paused && ClientToScreen(session.Target,ref corner);
-        refresh.Update(now,playing,corner.x,corner.y);
+        bool playing=!sent && !session.Paused && !session.Yielding && ClientToScreen(session.Target,ref corner);
+        refresh.Update(clock.ElapsedMilliseconds,playing,corner.x,corner.y);
     }
     void Tick(object sender,EventArgs args) {
         long now=clock.ElapsedMilliseconds;
@@ -557,7 +560,7 @@ internal sealed class Player : IDisposable {
                     if(!ConfirmSession())return;
                     nextPoll=now+2500;
                 }
-                UpdateRefresh(now);
+                UpdateRefresh();
             }
             return;
         }
@@ -620,7 +623,7 @@ internal sealed class Player : IDisposable {
         if(show){Wake();resumed=playingAgain;}
         if(remote!=null){remote.Bind(now);remote.Poll(now,view.OnTimeline);}
         if(black.Active)return;
-        UpdateRefresh(now);
+        UpdateRefresh();
         EpisodeTick(now);
         if(card!=0)return;
         if(fading && now>=hideAt)Hide();
