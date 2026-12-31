@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
-import {dailyThemes,homeCategories,fitsTheme} from '../app/home-categories.mjs';
+import {dailyThemes,discover,homeCategories,fitsTheme} from '../app/home-categories.mjs';
+import {themePools} from '../app/home-themes.mjs';
 import {titleLogo} from '../app/title-logos.mjs';
 import {addMovieLogo,categoryTitles,connectCardLogos} from '../app/public/home-categories.js';
 
@@ -76,12 +77,33 @@ test('ten stable daily themes rotate through 345 distinct filters with at least 
     assert.ok(gap>=30&&gap<=39,`${id} repeated after ${gap} days`);
    }
    lastSeen.set(id,i);
-   const {genres,keyword,decade,language,minRuntime,maxRuntime}=rule;
-   filters.add(JSON.stringify([genres?.toSorted(),keyword,decade,language,minRuntime,maxRuntime]));
+   const {genres,anyGenres,keyword,anyKeywords,decade,language,minRuntime,maxRuntime}=rule;
+   assert.ok(!(genres&&anyGenres)&&!(keyword&&anyKeywords));
+   filters.add(JSON.stringify([genres?.toSorted(),anyGenres?.toSorted(),keyword,anyKeywords?.toSorted(),
+    decade,language,minRuntime,maxRuntime]));
   }
  }
  assert.equal(lastSeen.size,345);
  assert.equal(filters.size,lastSeen.size);
+});
+
+test('story themes use the same alternatives and required matches on TMDB and in the library',()=>{
+ const rules=new Map(themePools.flat());
+ const movie={title:{releaseDate:'2005-01-01'},genres:[53],keywords:[2676],runtime:96};
+ const vacation=rules.get('When the Vacation Goes Wrong');
+ const query=discover(vacation,day);
+ assert.equal(query.with_genres,'27|53');
+ assert.ok(query.with_keywords.split('|').includes('2676'));
+ assert.ok(fitsTheme(movie,vacation));
+ assert.ok(fitsTheme({...movie,genres:[27],keywords:[6876]},vacation));
+ assert.ok(!fitsTheme({...movie,genres:[35]},vacation));
+ assert.ok(!fitsTheme({...movie,keywords:[310]},vacation));
+ assert.ok(fitsTheme({...movie,keywords:[310]},rules.get('Technology Was a Mistake')));
+ assert.ok(fitsTheme({...movie,genres:[18],keywords:[7376]},rules.get('Life Behind the Crown')));
+ const mystery=rules.get('Twists from the 2000s');
+ assert.equal(discover(mystery,day).with_genres,'9648,53');
+ assert.ok(!fitsTheme(movie,mystery));
+ assert.ok(fitsTheme({...movie,genres:[53,9648]},mystery));
 });
 
 test('local movies must match every part of a theme, including duration and decade boundaries',()=>{
@@ -133,8 +155,8 @@ test('one background pass combines Discover, full-library matches and logos with
  assert.equal(rows.length,10);
  assert.equal(calls.filter(c=>c.route==='discover/movie').length,10);
  assert.equal(calls.filter(c=>c.route.startsWith('movie/')).length,5);
- assert.ok(calls.some(c=>c.params.with_keywords===10291));
- const row=rows.find(r=>r.id==='organized-crime');
+ assert.ok(calls.some(c=>String(c.params.with_keywords).split('|').includes('10291')));
+ const row=rows.find(r=>r.id==='crime-runs-in-the-family');
  assert.deepEqual(row.titles.map(t=>[t.tmdbId,t.groupId]),[[2,'two'],[1,'one'],[3,undefined],[4,undefined],[5,undefined]]);
  assert.equal(row.titles[2].overview,'Synopsis');
  assert.equal(row.titles[2].logo,'https://image.tmdb.org/t/p/w500/logo.png');
@@ -177,6 +199,51 @@ test('repeat rotations change every row and keep adjacent days out of the mix',(
   assert.equal(new Set(rows.map(t=>t.id)).size,10);
   assert.ok(rows.every(t=>!reserved.has(t.id)&&!previous.some(p=>p.id===t.id)));
   previous=rows;
+ }
+});
+
+test('manual picks avoid the prior 29 days and are also protected on following days after restart',async()=>{
+ const {create,db,advance}=setup();
+ // An existing installation can have a rotation saved without any history.
+ db.set('homeCategoryRotation',{day,rotation:1});
+ const lastSeen=new Map();
+ for(let i=0;i<70;i++){
+  const read=create();
+  for(const rotate of i===29||i===32?[false,true]:[false]){
+   read({rotate});await setImmediate();
+   const ids=read().rows.map(row=>row.id);
+   assert.equal(ids.length,10);
+   if(i===0)assert.deepEqual(ids,dailyThemes(day,1).map(t=>t.id));
+   assert.deepEqual(create()().rows.map(row=>row.id),ids);
+   for(const id of ids){
+    if(lastSeen.has(id))assert.ok(i-lastSeen.get(id)>=30,`${id} repeated on day ${i}`);
+    lastSeen.set(id,i);
+   }
+  }
+  advance(86400000);
+ }
+});
+
+test('exhausting all complete sets recycles extra rotations before daily picks',async()=>{
+ const {read,advance}=setup();
+ const daily=new Set(),firstMonth=new Set();
+ for(let i=0;i<30;i++){
+  read();await setImmediate();
+  for(const {id} of read().rows){
+   assert.ok(!daily.has(id));
+   daily.add(id);
+  }
+  if(i<29)advance(86400000);
+ }
+ for(let i=0;i<8;i++){
+  read({rotate:true});await setImmediate();
+  const ids=read().rows.map(row=>row.id);
+  assert.equal(new Set(ids).size,10);
+  for(const id of ids){
+   assert.ok(!daily.has(id));
+   if(i<4)assert.ok(!firstMonth.has(id));
+   firstMonth.add(id);
+  }
  }
 });
 
