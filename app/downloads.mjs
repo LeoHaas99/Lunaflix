@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {episodeCode,guess,receive} from './importer.mjs';
 import {isVideo,isSubtitle} from './public/subtitles.js';
+import {notifyVerifiedImport} from './import-notices.mjs';
 const normalize=s=>s.toLowerCase().replace(/\b(?:extended|edition|directors? cut|the final cut|dc|remastered|version \d+)\b/g,'').replace(/[^a-z0-9]/g,'');
 export function duplicateCandidates(name,items,relativePath,kind=episodeCode(path.parse(name).name,relativePath)?'series':'movie'){
  const info=guess(name,kind,relativePath),title=normalize(info.title);
@@ -38,7 +39,7 @@ export async function pruneTransferredFolders(root,file){
   dir=path.dirname(dir);
  }
 }
-export async function verifiedTransfer(source,target,root,{replace=null,replaceSnapshot=null,snapshot=null,onProgress,staged=null}={}){
+export async function verifiedTransfer(source,target,root,{replace=null,replaceSnapshot=null,snapshot=null,onProgress,staged=null,notify=notifyVerifiedImport}={}){
  const realRoot=await fs.realpath(root);
  const realSource=await fs.realpath(source).catch(e=>{
   if(staged&&e.code==='ENOENT')return null;
@@ -77,6 +78,25 @@ export async function verifiedTransfer(source,target,root,{replace=null,replaceS
   const verified=staged?same(staged.st,await fs.lstat(target)):await hashFile(target,bytes=>onProgress?.('Verifying final file',bytes))===digest;
   if(!verified)throw Error('Final verification failed. Original kept.');
   let warning='';
+  // Only publish a final, verified video. A failed handoff must never undo
+  // the copy. Revalidate Downloads again after the client releases the file.
+  if(isVideo(source)){
+   const current=await fs.lstat(source).catch(()=>null);
+   if((!realSource&&!current)||(current&&same(before,current)&&current.ctimeMs===before.ctimeMs)){
+    const published=await fs.lstat(target);
+    try{await notify(realSource||source,before);}
+    catch{warning='Imported, but the download manager could not be notified.';}
+    const confirmed=await fs.lstat(target).catch(()=>null);
+    if(!confirmed||!same(published,confirmed)||published.ctimeMs!==confirmed.ctimeMs){
+     // A different file may now own this path. Keep all recovery copies
+     // and do not run the rollback that would unlink the new occupant.
+     installed=false;
+     const recovery=backup?' Previous version recovery file: '+backup:'';
+     backup=null;
+     throw Error('The library file changed during notification. Original kept.'+recovery);
+    }
+   }
+  }
   if(realSource){
    const after=await fs.lstat(source).catch(()=>null);
    if(!after||!same(before,after)||before.ctimeMs!==after.ctimeMs||(await fs.realpath(source))!==realSource)warning='Imported, but the source changed and was kept in Downloads.';
