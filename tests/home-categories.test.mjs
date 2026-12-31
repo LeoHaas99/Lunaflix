@@ -63,17 +63,25 @@ test('a blocked contrast request retries the ordinary logo before falling back t
  assert.ok(!labels[1].removed);
 });
 
-test('ten distinct themes stay stable within a day and all change the next day',()=>{
- let previous=new Set();
- for(let i=0;i<14;i++){
+test('ten stable daily themes rotate through 345 distinct filters with at least 30 days between repeats',()=>{
+ const lastSeen=new Map(),filters=new Set();
+ for(let i=0;i<365;i++){
   const date=new Date(Date.parse(day)+i*86400000).toISOString().slice(0,10);
-  const today=dailyThemes(date),ids=new Set(today.map(r=>r.id));
+  const today=dailyThemes(date);
   assert.equal(today.length,10);
-  assert.equal(ids.size,10);
   assert.deepEqual(dailyThemes(date),today);
-  assert.ok(today.every(t=>!previous.has(t.id)));
-  previous=ids;
+  for(const {id,rule} of today){
+   if(lastSeen.has(id)){
+    const gap=i-lastSeen.get(id);
+    assert.ok(gap>=30&&gap<=39,`${id} repeated after ${gap} days`);
+   }
+   lastSeen.set(id,i);
+   const {genres,keyword,decade,language,minRuntime,maxRuntime}=rule;
+   filters.add(JSON.stringify([genres?.toSorted(),keyword,decade,language,minRuntime,maxRuntime]));
+  }
  }
+ assert.equal(lastSeen.size,345);
+ assert.equal(filters.size,lastSeen.size);
 });
 
 test('local movies must match every part of a theme, including duration and decade boundaries',()=>{
@@ -164,7 +172,7 @@ test('a manual rotation changes all ten rows until local midnight, even after re
 test('repeat rotations change every row and keep adjacent days out of the mix',()=>{
  const reserved=new Set(['2026-12-19',day,'2026-12-21'].flatMap(date=>dailyThemes(date).map(t=>t.id)));
  let previous=dailyThemes(day);
- for(let rotation=1;rotation<=12;rotation++){
+ for(let rotation=1;rotation<=40;rotation++){
   const rows=dailyThemes(day,rotation);
   assert.equal(new Set(rows.map(t=>t.id)).size,10);
   assert.ok(rows.every(t=>!reserved.has(t.id)&&!previous.some(p=>p.id===t.id)));
