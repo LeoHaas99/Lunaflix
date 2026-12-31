@@ -79,6 +79,11 @@ export class PlaybackProgress{
   const cached=this.cache[file.id];
   return cached&&cached.size===file.size&&cached.duration>0?cached.duration:null;
  }
+ rememberDuration(file,duration){
+  if(!Number.isFinite(duration)||duration<=0||this.durationFor(file)===duration)return;
+  this.cache[file.id]={size:file.size,duration};
+  this.put('mediaDurations',this.cache);
+ }
  async warm(files){
   const pending=files.filter(f=>!this.durationFor(f)).slice(0,100);
   if(!pending.length)return;

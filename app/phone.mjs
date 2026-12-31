@@ -407,9 +407,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      const ids=Object.keys(credits).filter(id=>id!==file.groupId&&credits[id].some(d=>d.key===key));
      if(ids.length){more={name,ids};break;}
     }
-    let duration=file.duration;
-    if(!duration&&ffmpeg)duration=(await probe(file.path).catch(()=>null))?.duration;
-    return json(res,200,{overview:art?.overview,year:art?.releaseDate?.slice(0,4),duration,
+    return json(res,200,{overview:art?.overview,year:art?.releaseDate?.slice(0,4),duration:file.duration,
      directors:directors.map(d=>d.name),more});
    }
    if(req.method==='GET'&&route==='/api/profiles')return json(res,200,{profiles:viewers()});
@@ -426,10 +424,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    if(req.method==='GET'&&frame&&ffmpeg){
     const item=items().find(f=>f.kind==='series'&&f.id===frame[1]);
     if(!item)return json(res,404,{error:'Episode unavailable.'});
-    const controller=new AbortController();
-    res.once('close',()=>controller.abort());
-    const result=await preview(item,controller.signal).catch(()=>null);
-    if(res.destroyed)return;
+    const result=preview.cached(item);
     if(result?.duration)res.setHeader('X-Duration-Seconds',result.duration);
     if(!result?.image.length)return res.writeHead(204).end();
     return res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':result.image.length}).end(result.image);
@@ -472,6 +467,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const {resume,subtitle,quality,uhd,direct}=await readJSON(req);
     phoneQuality(quality);
     const source=await playbackSource(item,req.headers['x-lunaflix-profile']);
+    preview.capture(item);
     if(direct===true&&subtitle==null&&!source.audioIndex){
      const video=source.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
      if(!video||fits(video,renditions(video,quality).at(-1)))return json(res,200,{direct:true});
@@ -497,6 +493,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const {retry,hevc,subtitle,quality,audio}=await readJSON(req);
     const {state,copyHEVC,percent,seconds,minutes,audioLanguage}=await prepare(item,retry===true,hevc===true,subtitle,phoneQuality(quality),req.headers['x-lunaflix-profile'],audio);
+    preview.capture(item);
     return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes,audioLanguage});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
@@ -526,6 +523,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     }
     const type=item&&videoTypes[path.extname(item.path).toLowerCase()];
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
+    if(ffmpeg)preview.capture(item);
     return await streamVideo(req,res,item.path,type,part);
    }
    if(push&&req.method==='POST'&&route==='/api/history/push-key')

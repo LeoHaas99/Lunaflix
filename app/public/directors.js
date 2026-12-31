@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const many=(n,word)=>n+' '+word+(n===1?'':'s');
-export function connectDirectorReview({post,prepareDirectorMove,refresh,configured,online,toast}){
+export function connectDirectorReview({post,prepareDirectorMove,refresh,configured,toast}){
  const dialog=$('#directorDialog'),list=$('#directorGroups'),status=$('#directorMessage'),note=$('#directorNote'),retry=$('#directorRetry'),restore=$('#directorRestore');
  let generation=0,preview=null,decisions=new Map(),scanning=false,writing=null;
  const current=turn=>turn===generation&&dialog.open;
@@ -11,7 +11,7 @@ export function connectDirectorReview({post,prepareDirectorMove,refresh,configur
   retry.disabled=scanning||!!writing;
   for(const b of list.querySelectorAll('button[data-choice]')){
    const group=preview.groups[Number(b.dataset.group)];
-   b.disabled=scanning||!!writing||(b.dataset.choice==='move'&&(!group.folder||!online()));
+   b.disabled=scanning||!!writing||(b.dataset.choice==='move'&&!group.folder);
   }
  }
  function paint(){
@@ -51,7 +51,6 @@ export function connectDirectorReview({post,prepareDirectorMove,refresh,configur
   if(!current(turn))return;scanning=false;controls();
   const notes=[];if(problem)notes.push(problem);
   if(preview?.unmatched)notes.push(many(preview.unmatched,'movie')+' still '+(preview.unmatched===1?'needs':'need')+' a TMDB match.');
-  if(preview&&!online())notes.push('Connect the movie drive to move files.');
   note.textContent=notes.join(' ');retry.hidden=!problem;
  }
  function focusNext(gi,mi,choice){
@@ -62,7 +61,7 @@ export function connectDirectorReview({post,prepareDirectorMove,refresh,configur
  list.addEventListener('click',async e=>{
   const b=e.target.closest('button[data-choice]');if(!b||b.disabled||scanning||writing||!preview)return;
   const gi=Number(b.dataset.group),mi=Number(b.dataset.movie),g=preview.groups[gi],m=g?.movies[mi],choice=b.dataset.choice,move=choice==='move';
-  if(!m||decisions.has(m.id)||(move&&(!g.folder||!online())))return;
+  if(!m||decisions.has(m.id)||(move&&!g.folder))return;
   const turn=generation,request=(async()=>{
    if(!move){await post('movies/director',{id:m.id,ignore:true});return {label:'Ignored'};}
    const plan=await prepareDirectorMove(m,g.folder,()=>current(turn),true);if(!plan||!current(turn))return null;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, stat, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -64,15 +64,44 @@ test('episode previews skip cancelled work, reuse recent frames and refresh when
  t.after(()=>rm(data,{recursive:true,force:true}));
  const item={path:path.join(data,'episode.mkv')};
  await writeFile(item.path,'sample');
+ const {size,mtimeMs}=await stat(item.path);
+ const indexed={...item,size,mtimeMs};
  let calls=0;
  const read=episodePreviews('unused',async()=>({duration:++calls}));
+ assert.equal(read.cached(indexed),undefined);
  const {signal}=new AbortController();
  const [a,b]=await Promise.all([read(item,signal),read(item,signal)]);
  assert.equal(a.duration,1);
  assert.equal(a,b);
  await assert.rejects(read(item,AbortSignal.abort()),{name:'AbortError'});
  await writeFile(item.path,'changed');
+ assert.equal(read.cached(indexed),a);
+ assert.equal(read.cached({...indexed,size:size+1}),undefined);
  assert.equal((await read(item,signal)).duration,2);
+});
+
+test('phone movie details and episode stills never probe uncached media while browsing',async t=>{
+ let accesses=0;
+ const movie={kind:'movie',id:'a'.repeat(24),groupId:'film',get path(){accesses++;return 'unused';}};
+ const episode={kind:'series',id:'b'.repeat(24)};
+ const preview=async()=>{accesses++;};
+ preview.cached=()=>null;
+ const password='test phone access code';
+ const server=createPhoneServer({host:'127.0.0.1',password,data:os.tmpdir(),ffmpeg:'unused',preview,items:()=>[movie,episode]});
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const login=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin},body:JSON.stringify({password})});
+ const headers={cookie:login.headers.get('set-cookie').split(';')[0]};
+ assert.equal((await fetch(origin+'/api/movie/'+movie.id,{headers})).status,200);
+ const url=origin+'/episode-preview/'+episode.id;
+ assert.equal((await fetch(url,{headers})).status,204);
+ preview.cached=()=>({duration:123,image:Buffer.from('cached')});
+ const frame=await fetch(url,{headers});
+ assert.equal(frame.headers.get('X-Duration-Seconds'),'123');
+ assert.equal(await frame.text(),'cached');
+ assert.equal(accesses,0);
 });
 
 test('phone streams and downloads use audio-relative indexes and the codec of the chosen language',()=>{

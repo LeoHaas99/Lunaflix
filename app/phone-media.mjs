@@ -34,18 +34,19 @@ async function episodeFrame(ffmpeg,item,signal){
  return {image:stdout,duration};
 }
 
-// Serialize previews so scrolling a long season can't start many decoders
-// on the library drive. Keep only small, recently viewed images in memory.
+// Only playback fills this cache. Browsers look up a frame using the last
+// scan's file identity, without even asking the OS to stat the episode.
 export function episodePreviews(ffmpeg,frame=episodeFrame){
  const cache=new Map();
+ const keyFor=({path,size,mtimeMs})=>[path,size,mtimeMs].join('|');
  let tail=Promise.resolve(),pending=0;
- return (item,signal)=>{
+ const read=(item,signal)=>{
   if(pending>=16)return Promise.resolve(null);
   pending++;
   const job=tail.then(async()=>{
    signal.throwIfAborted();
    const {size,mtimeMs}=await stat(item.path);
-   const key=[item.path,size,mtimeMs].join('|');
+   const key=keyFor({path:item.path,size,mtimeMs});
    const preview=cache.get(key)??await frame(ffmpeg,item,signal);
    cache.delete(key);
    cache.set(key,preview);
@@ -55,6 +56,15 @@ export function episodePreviews(ffmpeg,frame=episodeFrame){
   tail=job.catch(()=>{});
   return job;
  };
+ read.cached=item=>cache.get(keyFor(item));
+ const requested=new Set();
+ read.capture=item=>{
+  const key=keyFor(item);
+  if(item.kind!=='series'||cache.has(key)||requested.has(key))return;
+  requested.add(key);
+  read(item,AbortSignal.timeout(15000)).catch(()=>{}).finally(()=>requested.delete(key));
+ };
+ return read;
 }
 
 // Playback and subtitle discovery share the same probe, including while it runs.

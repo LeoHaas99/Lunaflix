@@ -239,8 +239,9 @@ export function connectEpisodes(dialog, post) {
       const protectedRow=library.experience?.spoilers&&!library.states[file.id]?.watched;
       const request = new AbortController();
       requests.set(row, request);
-      const local = !protectedRow && library.episodePreviews && library.online.series
-        ? frames.get(file.id) || post('series/frame', {id:file.id}, request.signal).catch(() => null) : null;
+      const frameKey = [file.id, file.size, file.mtimeMs].join('|');
+      const local = !protectedRow && library.episodePreviews
+        ? frames.get(frameKey) || post('series/frame', {id:file.id}, request.signal).catch(() => null) : null;
       const saved = library.playback?.positions?.[file.id];
       const updateTime = duration => {
         if (!duration || saved?.duration) return;
@@ -265,7 +266,7 @@ export function connectEpisodes(dialog, post) {
         if (request.signal.aborted) return;
         frame = data;
         if (data?.image) {
-          frames.set(file.id, data);
+          frames.set(frameKey, data);
           if (frames.size > 32) frames.delete(frames.keys().next().value);
           paint(data.image);
         }

@@ -4,7 +4,6 @@ import {localAirDate} from './collection-seasons.js';
 import {actorControls,actorSelection} from './actor-shelf.js';
 import {searchKey} from './search.js';
 import {shelfReturn} from './library-pages.js';
-import {runtimeSort} from './release-dates.js';
 import {watchlistFilters} from './browse-defaults.js';
 
 const $=s=>document.querySelector(s);
@@ -65,7 +64,7 @@ export function discovery({api,esc,toast,open,button,library,groups,renderCatalo
    return tab;
   });
   const options=toolbar?.(tabs,draw);
-  let states,sort,saved;
+  let states,saved;
   function applyDefaults(){
    const defaults=browseDefaults(),next=options?defaults.filmography:defaults.watchlistFilter;
    if(JSON.stringify(next)===JSON.stringify(saved))return false;
@@ -79,13 +78,12 @@ export function discovery({api,esc,toast,open,button,library,groups,renderCatalo
    const term=searchKey(query.value.trim());
    const list=titles().filter(t=>!term||[t.title,t.originalTitle,t.role].some(s=>s&&searchKey(s).includes(term)));
    const settings=options?.read(current);
-   sort=settings?.sort;
    const {titles:entries,notice}=select(list,current,settings,()=>draw(true));
    controls.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===current)));
    $('#insightKicker').textContent=entries.length+(entries.length===1?' title':' titles');
    const top=preserve?results.scrollTop:0;
    const restore=preserve?shelfReturn(document.activeElement):null;
-   renderCatalogue(results,entries,sort);
+   renderCatalogue(results,entries,settings?.sort);
    if(notice){
     const note=document.createElement('p');
     note.className='report-note';note.setAttribute('role','status');note.textContent=notice;
@@ -97,9 +95,9 @@ export function discovery({api,esc,toast,open,button,library,groups,renderCatalo
   }
   query.oninput=()=>draw();
   root.addEventListener('redisplay',()=>draw());
-  root.addEventListener('librarychange',e=>{
+  root.addEventListener('librarychange',()=>{
    if(applyDefaults())draw();
-   else if(states!==library().states||e.detail==='durations'&&runtimeSort(sort))draw(true);
+   else if(states!==library().states)draw(true);
   });
   applyDefaults();
   draw();
@@ -145,9 +143,9 @@ export function discovery({api,esc,toast,open,button,library,groups,renderCatalo
   }
   shelf(root,()=>titles,['Highlights','All'],select,actorControls);
  }
- function refreshShelf(change){
+ function refreshShelf(){
   const page=$('#insights');
-  if(!page.hidden&&['actor','watchlist'].includes(page.dataset.page))$('#insightBody').firstChild?.dispatchEvent(new CustomEvent('librarychange',{detail:change}));
+  if(!page.hidden&&['actor','watchlist'].includes(page.dataset.page))$('#insightBody').firstChild?.dispatchEvent(new Event('librarychange'));
  }
  const attachTitle=titleInfo({api,esc,button,watch,actor,image});
  return {watch,attachTitle,fresh,refreshShelf};

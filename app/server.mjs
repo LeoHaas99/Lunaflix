@@ -39,7 +39,7 @@ import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition,movieLabel} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
-import {numberRange,scanRoot,assignMovieDates,backfillMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
+import {numberRange,scanRoot,assignMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
 import {Artwork,libraryTitle} from './tmdb.mjs';
 import {folders,suggest,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
@@ -61,7 +61,8 @@ const put=(k,v)=>db.prepare('INSERT OR REPLACE INTO kv VALUES (?,?)').run(k,JSON
 let settings=get('settings',{movies:'E:\\Filme',series:'E:\\Serien',player:'C:\\Program Files\\MPC-BE\\mpc-be64.exe',fullscreen:true});
 let playerOverlay=get('playerOverlay',true);
 let items=get('items',[]), scanInfo=get('scanInfo',{}), scanning=false;
-let catalogueChanged=fs.existsSync(settings.movies)&&await backfillMovieDates(items);
+// Startup and browsing use only the saved catalogue, even when it is empty.
+let catalogueChanged=false;
 if(applyMovieVersionLinks(items,get('movieVersionLinks',{}))){
  assignMovieDates(items);
  catalogueChanged=true;
@@ -69,7 +70,10 @@ if(applyMovieVersionLinks(items,get('movieVersionLinks',{}))){
 for(const item of items)if(assignSeriesPart(item))catalogueChanged=true;
 if(catalogueChanged)put('items',items);
 for(const item of items)numberRange(item);
-const formats=new MovieFormats(get,put,install.phone?.ffmpeg);
+const formats=new MovieFormats(get,put,install.phone?.ffmpeg,(file,details)=>{
+ info.saveTechnical(file,details);
+ playback.rememberDuration(file,details.duration);
+});
 // Apply display names to copies so scans, version links and playback IDs stay stable.
 function withLibraryTitle(file){
   const title=libraryTitle(file,art.metadata[file.groupId]);
@@ -81,7 +85,7 @@ function itemsWithEditionLabels() {
   return items.map(item => {
     const file=withLibraryTitle(item);
     if(file.kind!=='movie')return file;
-    const saved=labels[file.id],duration=playback.durationFor(file);
+    const saved=labels[file.id],duration=movieDuration(file);
     const detected=formats.current(file)?.label;
     const edition=saved?.size===file.size?saved.label:automaticEdition(file.edition,detected);
     // Until the probe finishes, use the same filename hints as the background scan.
@@ -122,7 +126,7 @@ const markers=markerService({get,put,provider,ffmpeg:install.phone?.ffmpeg||'ffm
 const readRecommendations=recommendations(art,get,put);
 const readHomeCategories=homeCategories(art,get,put);
 const logos=titleLogos(art,get,put);
-const preview=install.phone?.ffmpeg&&episodePreviews(install.phone.ffmpeg);
+const preview=install.phone?.ffmpeg?episodePreviews(install.phone.ffmpeg):null;
 const directorReview=new DirectorReview(get,put,art);
 const families=new DirectorFamilies(get,put,art,()=>directorReview.revision++,(url,opts)=>provider.send('wikidata',url,opts));
 families.cacheHit=()=>provider.hit('wikidata');
@@ -134,6 +138,16 @@ const filmographies=new DirectorFilmography(get,put,art,directorReview);
 const hiddenTitles=new HiddenCollectionTitles(db);
 const collectionSources=new CollectionSources(get,put,art,filmographies);
 const info=filmInfo({art,provider,get,put,probe:formats.probe});
+function movieDuration(file){
+ return playback.durationFor(file)||info.cachedTechnical(file)?.duration||null;
+}
+function cachePlaybackDetails(file){
+ preview?.capture(file);
+ info.technical(file).then(details=>{
+  if(details?.duration)playback.rememberDuration(file,details.duration);
+  else return playback.warm([file]);
+ }).catch(console.error);
+}
 const tools=insights({art,provider,info,get,logos,profiles,filmographies,diaryYear:2026,
  homeMovies:function*(){
   for(const row of db.prepare("SELECT value FROM kv WHERE key GLOB 'home.[0-9]*'").iterate())yield JSON.parse(row.value);
@@ -200,26 +214,40 @@ function playbackEvents(profile,file,request,roomKey){
 const token=randomBytes(32).toString('hex'); const port=Number(process.env.REELROOM_PORT||47831); const origin=`http://127.0.0.1:${port}`;
 const writingFiles = new Set();
 const importJobs = new ImportJobs(transferFile, scan);
-let scanWork, scanAgain = false;
+let scanWork, pendingScan;
 const inbox=new Inbox({downloads,settings:()=>settings,get,put,
  reserved:file=>importJobs.reserved(file),
  autoImport:automaticMovieImport({art,directorReview,downloads,jobs:importJobs,items:()=>items,root:()=>settings.movies,waitForScan:()=>scanWork}),
  quietMs:process.env.REELROOM_DATA&&downloads.override?Number(process.env.REELROOM_DOWNLOAD_QUIET_MS||60000):60000});
-function scan() {
- scanAgain = true;
+function scan({manual=false}={}) {
+ pendingScan={manual:manual||!!pendingScan?.manual};
  if (!scanWork) {
   scanning = true;
   scanWork = (async () => {
-   try { do { scanAgain = false; await scanOnce(); } while (scanAgain); }
+   try {
+    while(pendingScan){
+     const next=pendingScan;
+     pendingScan=null;
+     await scanOnce(next);
+    }
+   }
    finally { scanning = false; scanWork = null; }
   })();
  }
  return scanWork;
 }
-async function scanOnce() {
-  const errors=[];
+async function driveSpace(root){
+ try{
+  const st=await fsp.statfs(root),total=st.blocks*st.bsize,free=st.bfree*st.bsize;
+  if(Number.isFinite(total)&&total>0)return {root,total,free,used:Math.max(0,total-free),online:true};
+ }catch{}
+ return {root,online:false};
+}
+async function scanOnce({manual}) {
+  const errors=[],online={},scannedFiles=[];
   for(const [kind,root] of [['movie',settings.movies],['series',settings.series]]) {
-   if(!fs.existsSync(root)) {errors.push(`${root} is disconnected; cached catalogue retained.`);continue;}
+   online[kind]=fs.existsSync(root);
+   if(!online[kind]) {errors.push(`${root} was unavailable at the last scan. Kept the saved catalogue.`);continue;}
    const skipped=new Set(writingFiles);
    const skip=file=>{const key=file.toLowerCase();if(writingFiles.has(key))skipped.add(key);return skipped.has(key);};
    const result=await scanRoot(root,kind,skip);
@@ -234,11 +262,21 @@ async function scanOnce() {
      const prior=new Map(items.filter(f=>f.kind==='series').map(f=>[f.id,f]));
      for(const file of scanned)file.addedAt=prior.has(file.id)?prior.get(file.id).addedAt:Date.now();
     }
+    scannedFiles.push(...scanned);
     items=[...items.filter(i=>i.kind!==kind||skip(i.path)),...scanned];
    }
   }
-  formats.backfill(items).catch(console.error);
-  scanInfo={date:new Date().toISOString(),errors}; put('items',items);put('scanInfo',scanInfo);sessions.ready().then(()=>sessions.warmLibrary()).catch(console.error);
+  const roots=new Set([settings.movies,settings.series].map(folder=>path.parse(folder).root));
+  const drives=await Promise.all([...roots].map(driveSpace));
+  scanInfo={date:new Date().toISOString(),errors,online,drives};
+  put('items',items);put('scanInfo',scanInfo);
+  await sessions.ready();
+  // Imports already inspect the arriving movie. Only a manual rescan should
+  // open unrelated files to fill gaps left by older catalogue versions.
+  if(manual){
+   await formats.backfill(scannedFiles);
+   await sessions.warmLibrary(scannedFiles);
+  }
   const artwork=art.status();
   if(artwork.configured){
    if(artwork.running)art.ready.then(()=>{if(art.status().configured)art.start();}).catch(()=>{});
@@ -323,21 +361,14 @@ const server=http.createServer(async(req,res)=>{
    const watchlistKeys=(profile.watchlist||[]).map(entry=>entry.key);
    return json(res,200,{...profiles.view(profile,playback.cache),states:profile.states,watchlistKeys});
   }
-  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:episodeCatalogue(itemsWithEditionLabels(),art.metadata,get),experience:{...experience(p),watchlist:watchTitles(p,get,logos)},onlineSegments:get('onlineSegments',true),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:{movie:fs.existsSync(settings.movies),series:fs.existsSync(settings.series)},playerFound:fs.existsSync(settings.player)});}
-  if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
+  if(req.method==='GET' && url.pathname==='/api/library'){await sessions.ready();const p=viewer();return json(res,200,{items:episodeCatalogue(itemsWithEditionLabels(),art.metadata,get),experience:{...experience(p),watchlist:watchTitles(p,get,logos)},onlineSegments:get('onlineSegments',true),episodePreviews:!!preview,letterboxdProfile:typeof install.letterboxdProfile==='string'&&/^[a-z0-9_-]{1,40}$/i.test(install.letterboxdProfile)?install.letterboxdProfile:null,states:p.states,favorites:favoritesFor(p),hiddenCollectionTitles:hiddenTitles.forProfile(p.id),browseDefaults:browseDefaults(p),profile:{id:p.id,name:p.name},profiles:viewers(),settings,playerOverlay,autoMarkEpisodes:p.autoMarkEpisodes===true,windowStartup:windowStartup(),appearance:get('appearance',null),libraryLook:get('libraryLook','cinema'),scanInfo,scanning,playback:profiles.view(p,playback.cache),directorIgnored:get('directorIgnored',[]),directorLinks:directorReview.links(true),...directorData(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision,customCollections:collectionSources.describeAll(get('customCollections',[]),items),artwork:art.metadata,artworkStatus:art.status(),online:scanInfo.online||{movie:null,series:null},playerFound:fs.existsSync(settings.player)});}
+  if(req.method==='GET' && url.pathname==='/api/artwork') return json(res,200,{scanDate:scanInfo.date,artwork:art.metadata,status:art.status(),formatRevision:formats.revision,directorRevision:directorReview.revision,collectionTVRevision:collectionSources.tvRevision});
   if(req.method==='GET' && /^\/artwork\/(movie|tv)-\d+-(poster|backdrop)\.(jpg|png)$/.test(url.pathname)) {
    const file=path.join(data,'artwork',path.basename(url.pathname));if(!fs.existsSync(file))return json(res,404,{error:'Artwork not cached'});
    res.writeHead(200,{'Content-Type':file.endsWith('.png')?'image/png':'image/jpeg','Cache-Control':'public, max-age=86400'});return fs.createReadStream(file).pipe(res);
   }
   if(req.method==='GET' && url.pathname==='/api/storage') {
-   const roots=[...new Set([settings.movies,settings.series].map(folder=>path.parse(folder).root))];
-   const drives=await Promise.all(roots.map(async root=>{
-    try{const st=await fsp.statfs(root);const total=st.blocks*st.bsize,free=st.bfree*st.bsize;
-     if(!Number.isFinite(total)||total<=0)throw Error('Unavailable');
-     return {root,total,free,used:Math.max(0,total-free),online:true};
-    }catch{return {root,online:false};}
-   }));
-   return json(res,200,{drives});
+   return json(res,200,{drives:scanInfo.drives||[],date:scanInfo.date});
   }
   if(req.method==='GET' && url.pathname==='/api/session') return json(res,200,{token});
   if(req.method==='GET' && url.pathname==='/api/backups')return json(res,200,backups.status());
@@ -394,18 +425,13 @@ const server=http.createServer(async(req,res)=>{
     const file=items.find(f=>f.kind==='series'&&f.id===arg?.id);
     if(!file)return json(res,404,{error:'Episode unavailable.'});
     if(url.pathname==='/api/series/episodes')return json(res,200,await readEpisodes(file));
-    if(!preview)return json(res,200,{});
-    const controller=new AbortController();
-    res.once('close',()=>controller.abort());
-    const frame=await preview(file,controller.signal).catch(()=>null);
-    if(res.destroyed)return;
-    return json(res,200,{duration:frame?.duration,image:frame?.image.length?'data:image/jpeg;base64,'+frame.image.toString('base64'):null});
+    const frame=preview?.cached(file);
+    return json(res,200,{duration:frame?.duration||playback.durationFor(file),image:frame?.image.length?'data:image/jpeg;base64,'+frame.image.toString('base64'):null});
    }
    if(url.pathname==='/api/movie-durations'){
     if(!Array.isArray(arg?.ids)||arg.ids.length>100||!arg.ids.every(id=>typeof id==='string'))return json(res,400,{error:'Choose up to 100 movie files.'});
     const ids=new Set(arg.ids),files=items.filter(f=>f.kind==='movie'&&ids.has(f.id));
-    if(fs.existsSync(settings.movies))await playback.warm(files);
-    return json(res,200,Object.fromEntries(files.map(f=>[f.id,playback.durationFor(f)])));
+    return json(res,200,Object.fromEntries(files.map(f=>[f.id,movieDuration(f)])));
    }
    if(url.pathname==='/api/browse-defaults'){
     const key=browseDefaultsKey(viewer());let defaults;
@@ -561,7 +587,7 @@ const server=http.createServer(async(req,res)=>{
     }finally{downloads.busy=false;}
    }
    if(url.pathname==='/api/import/downloads'){
-    if(!arg.listOnly)void inbox.check();
+    if(!arg.listOnly)void inbox.check({refresh:arg.refresh===true});
     return json(res,200,inbox.list(items));
    }
    if(url.pathname==='/api/import/jobs'){
@@ -727,7 +753,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/tmdb/token'){if(typeof arg.token!=='string')return json(res,400,{error:'Enter your Read Access Token.'});await art.saveToken(arg.token);art.start(true);return json(res,200,{ok:true});}
    if(url.pathname==='/api/tmdb/remove'){await art.removeToken();return json(res,200,{ok:true});}
    if(url.pathname==='/api/tmdb/sync'){if(!art.status().configured)return json(res,400,{error:'Add your Read Access Token first.'});art.start(true);return json(res,200,{ok:true});}
-   if(url.pathname==='/api/scan') {await scan();return json(res,200,{ok:true});}
+   if(url.pathname==='/api/scan') {await scan({manual:true});return json(res,200,{ok:true});}
    if(url.pathname==='/api/state/season'){
     let episodeIds;
     try{episodeIds=profiles.setSeasonWatched(viewer(),arg?.groupId,arg?.season,arg?.watched,items);}
@@ -764,13 +790,18 @@ const server=http.createServer(async(req,res)=>{
     if(matched)info.facts(matched.media,matched.tmdbId).catch(()=>{});
     const video={...withLibraryTitle(item),...playbackEvents(viewer(),item,arg,roomKey),originalLanguage:art.metadata[item.groupId]?.originalLanguage};
     if(dual.state!=='off'||roomKey||arg.launcher==='moonlight'){
-     try{return json(res,200,await dual.play(viewer(),video,{...arg,roomKey}));}
+     try{
+      const result=await dual.play(viewer(),video,{...arg,roomKey});
+      cachePlaybackDetails(item);
+      return json(res,200,result);
+     }
      catch(e){return json(res,409,{error:e.message});}
     }
     if(!fs.existsSync(settings.player)) return json(res,409,{error:'MPC-BE was not found. Check Settings.'});
     const {playerWindow,playbackRank}=await sessions.start(viewer(),video,{
      fullscreen:arg.fullscreen===true,fromStart:arg.fromStart===true,launcher:arg.launcher,appearance:get('appearance',null),tvText:arg.tvText
     });
+    cachePlaybackDetails(item);
     return json(res,200,{ok:true,playerWindow,playbackRank});
    }
    return json(res,404,{error:'Not found'});
@@ -813,7 +844,12 @@ const server=http.createServer(async(req,res)=>{
 });
 // Local movie copies can take longer than Node's default five-minute request limit.
 server.requestTimeout=0;
-server.listen(port,'127.0.0.1',async()=>{fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));console.log(`Lunaflix: ${origin}`);if(!process.env.REELROOM_DATA||downloads.override)inbox.start();if(!items.length) await scan();else {formats.backfill(items).catch(console.error);if(art.status().configured)art.start();}});
+server.listen(port,'127.0.0.1',()=>{
+ fs.writeFileSync(path.join(data,'server.pid'),String(process.pid));
+ console.log(`Lunaflix: ${origin}`);
+ if(!process.env.REELROOM_DATA||downloads.override)inbox.start();
+ if(items.length&&art.status().configured)art.start();
+});
 server.on('error',e=>{console.error(e.message);process.exit(1);});
 const phoneService=startPhoneServer({
  updates:checkUpdates,
@@ -834,8 +870,4 @@ backups.start();
 // Retry after an outage even if the same library window stays open.
 setInterval(()=>{if(art.status().configured)directorData();},15*60_000).unref();
 setInterval(()=>backups.start(),60*60*1000).unref();
-// Check for reconnects without continually rescanning the HDD.
-let lastOnline=[fs.existsSync(settings.movies),fs.existsSync(settings.series)];
-setInterval(()=>{const now=[fs.existsSync(settings.movies),fs.existsSync(settings.series)];if(now.some((v,i)=>v&&!lastOnline[i])) scan().catch(console.error);lastOnline=now;},15000).unref();
-
-sessions.ready().then(()=>sessions.warmLibrary()).catch(console.error);
+sessions.ready().catch(console.error);

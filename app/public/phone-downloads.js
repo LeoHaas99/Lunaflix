@@ -178,11 +178,9 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  const picker=downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show});
  let pending=pendingDownloads(),catalogue;
  const sync=$('sync-subtitles'),syncStatus=$('sync-status');
- sync.onclick=()=>syncSubtitles(true);
- async function syncSubtitles(manual=false){
+ sync.onclick=async()=>{
   if(!catalogue||sync.disabled)return;
-  const files=[...saved.values()].filter(file=>!file.incomplete&&catalogue.has(file.id)&&
-   (manual||!file.subtitles||file.subtitles.incomplete));
+  const files=[...saved.values()].filter(file=>!file.incomplete&&catalogue.has(file.id));
   if(!files.length)return;
   sync.disabled=true;
   let failed=0;
@@ -210,9 +208,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    }
   }
   sync.disabled=false;
-  syncStatus.textContent=failed?'Some subtitles couldn’t be saved. Retry on home Wi-Fi.':
-   manual?'Subtitles up to date.':'';
- }
+  syncStatus.textContent=failed?'Some subtitles couldn’t be saved. Retry on home Wi-Fi.':'Subtitles up to date.';
+ };
  const awake=$('download-awake'),keepAwake=awake.querySelector('input');
  let screenLock;
  function syncAwake(){
@@ -555,7 +552,6 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   await initialized;
   if(!available)return;
   catalogue=new Map(items.map(file=>[file.id,file]));
-  void syncSubtitles();
   void fillMissingDetails();
   for(const {id,quality,viewer,audio} of pending.splice(0)){
    const file=catalogue.get(id);

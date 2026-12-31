@@ -12,22 +12,21 @@ export class ProfilePlayback {
   if(this.profiles.data.seeded||!this.items().length)return;
   const snapshot=await this.read();
   const legacyPlaying=snapshot.found&&await this.isRunning().catch(()=>false);
-  if(this.profiles.seed(snapshot,this.items(),legacyPlaying))this.warmLibrary();
+  this.profiles.seed(snapshot,this.items(),legacyPlaying);
  }
- warmLibrary(){
-  if(this.warming)return;
-  const ids=new Set(this.profiles.data.people.flatMap(p=>Object.entries(p.positions).filter(([id,v])=>v.position>=120&&!this.reader.cache[id]?.duration).map(([id])=>id)));
-  const files=this.items().filter(f=>ids.has(f.id));
-  if(files.length)this.warming=(async()=>{for(let i=0;i<files.length;i+=100)await this.reader.warm(files.slice(i,i+100));})().catch(()=>{}).finally(()=>{this.warming=null;});
+ async warmLibrary(scanned){
+  // Fill gaps for runtime sorting here, while the user is scanning, so a
+  // later sort never needs to start a Windows duration lookup.
+  const ids=new Set(this.profiles.data.people.flatMap(p=>Object.entries(p.positions).filter(([,v])=>v.position>=120).map(([id])=>id)));
+  const files=scanned.filter(f=>(f.kind==='movie'||ids.has(f.id))&&!this.reader.durationFor(f));
+  for(let i=0;i<files.length;i+=100)await this.reader.warm(files.slice(i,i+100));
  }
  ready(){return this.profiles.data.seeded?Promise.resolve():this.serial(()=>this.initialize());}
  async collect(){
   if(!this.profiles.data.sessions.length&&!this.profiles.data.legacyBaseline)return true;
   const raw=await this.read();if(!raw.readable)return false;
-  if(this.profiles.data.legacyBaseline){this.profiles.finishLegacy(raw);this.warmLibrary();}
+  if(this.profiles.data.legacyBaseline)this.profiles.finishLegacy(raw);
   if(!this.profiles.data.sessions.length)return true;
-  const tracked=new Set(this.profiles.data.sessions.map(s=>s.id));
-  await this.reader.warm(this.items().filter(f=>tracked.has(f.id)&&raw.positions[f.id]?.position>=120));
   const sessions=this.profiles.data.sessions;
   if(!this.profiles.settle(raw,this.items(),this.reader.cache))return false;
   const saved=sessions.filter(s=>this.profiles.get(s.profileId).positions[s.id]?.rank===s.rank);

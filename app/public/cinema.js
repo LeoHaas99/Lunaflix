@@ -290,8 +290,7 @@ export function decorateFeature(group, library, progress, detail) {
   const play = $('#featureOpen');
   const file = playbackVersion(group, progress) || group.files.toSorted((a,b) =>
     (a.season ?? Infinity) - (b.season ?? Infinity) || (a.episode ?? Infinity) - (b.episode ?? Infinity))[0];
-  const available = library.online?.[group.kind];
-  if (available) {
+  if (file) {
     play.onclick = null;
     play.classList.add('play');
     play.dataset.id = file.id;

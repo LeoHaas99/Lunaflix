@@ -79,6 +79,7 @@ export class Inbox{
   this.ignored=new Set(get('ignoredDownloads',[]));
   this.saveIgnored=()=>put('ignoredDownloads',[...this.ignored]);
   this.ready=new Map();
+  this.failures=new Map();
   this.warnings=[];
   this.revision=0;
  }
@@ -86,9 +87,9 @@ export class Inbox{
   void this.check();
   this.timer=setInterval(()=>this.check(),30000).unref();
  }
- check(){
+ check({refresh=false}={}){
   if(this.cleaning)return;
-  if(!this.work)this.work=this.run().catch(e=>{this.warnings=[e.message];}).finally(()=>{this.work=null;this.current=null;});
+  if(!this.work)this.work=this.run(refresh).catch(e=>{this.warnings=[e.message];}).finally(()=>{this.work=null;this.current=null;});
   return this.work;
  }
  available(){
@@ -217,7 +218,7 @@ export class Inbox{
    return {removed,bytes,skipped};
   }finally{this.cleaning=false;}
  }
- async run(){
+ async run(refresh){
   // Keep the last complete list of skipped downloads visible during a refresh.
   const scanner=new Downloads(this.scanner.override);
   const scan=await scanner.scan([],{quietBefore:Date.now()-this.quietMs});
@@ -228,15 +229,20 @@ export class Inbox{
   const previous=this.ignored.size;
   for(const id of this.ignored)if(!this.scanner.entries.has(id))this.ignored.delete(id);
   if(this.ignored.size!==previous)this.saveIgnored();
-  // A user can remove the original after the copy is complete. Restore the
-  // verified inbox entry without treating a changed original as the old one.
+  // Older indexes also contain copies that disappeared before the last
+  // restart. With no original, only offer copies we know were present.
   let changed=false;
   for(const [id,record] of Object.entries(this.records)){
    const {source,file}=record;
    if(sample(file)){delete this.records[id];changed=true;continue;}
    if(source.root!==scan.path||this.scanner.entries.has(id)||scan.blocked.has(file.webkitRelativePath.split('/')[0]))continue;
    const missing=await fs.lstat(source.path).then(()=>false,e=>e.code==='ENOENT');
-   if(missing&&await unchanged(record.path,record.st)){
+   if(!missing)continue;
+   if(refresh){
+    const confirmed=await unchanged(record.path,record.st);
+    if(record.confirmed!==confirmed){record.confirmed=confirmed;changed=true;}
+   }
+   if(record.confirmed||record.autoPending&&record.confirmed!==false){
     this.scanner.entries.set(id,source);
     scan.files.push(file);
    }
@@ -249,35 +255,21 @@ export class Inbox{
   for(const id of this.ready.keys())if(!available.has(id))this.hide(id);
   // Restore previously verified titles before starting another long copy.
   const pending=files=>files.some(f=>!this.records[f.sourceId]);
-  let seriesInbox;
+  const failures=this.failures;
+  this.failures=new Map();
   for(const {files,movies} of batches.sort((a,b)=>pending(a.files)-pending(b.files))){
-   // When the last episode is dismissed, keep its remaining subtitles on the TV drive.
-   let kind=files.find(f=>isVideo(f.name))?.kind;
-   if(!kind){
-    const prior=files.map(f=>this.records[f.sourceId]).find(Boolean);
-    if(prior)seriesInbox??=await fs.realpath(this.settings().series).then(folderFor,()=>null);
-    kind=prior&&path.dirname(prior.path)===seriesInbox?'series':'movie';
+   const batch=files.map(f=>f.sourceId).sort().join(',');
+   if(!refresh&&failures.has(batch)){
+    this.failures.set(batch,failures.get(batch));
+    this.warnings.push(failures.get(batch));
+    continue;
    }
    try{
-    if(!folders.has(kind))folders.set(kind,await inboxPath(this.settings(),scan.path,kind));
-    const folder=folders.get(kind);
-    this.folders=[...new Set(folders.values())];
-    let copied=false;
-    for(const file of files){
-     const id=file.sourceId,source=this.scanner.entries.get(id),record=this.records[id];
-     if(this.downloads.completed.has(id))continue;
-     if(record&&path.dirname(record.path)===folder&&await unchanged(record.path,record.st))continue;
-     this.hide(id);
-     await this.stage(file,source,folder);
-     copied=true;
-    }
-    if(copied){
-     // Files and incomplete markers can arrive while a large copy is running.
-     for(const pack of new Set(files.map(packName))){
-      const latest=await new Downloads(scan.path).scan([],{quietBefore:Date.now()-this.quietMs,onlyPack:pack});
-      if(latest.blocked.has(pack)||latest.files.some(f=>!available.has(f.sourceId)))
-       throw Error('Folder changed. Waiting for the next check.');
-     }
+    // Downloads IDs include file identity and timestamps. Restore unchanged
+    // reviews directly from the index, including after a restart. The transfer
+    // revalidates the actual copy before publishing or removing any original.
+    if(refresh||pending(files)||files.some(f=>this.records[f.sourceId].autoPending)){
+     await this.stageBatch(files,folders,scan.path,available);
     }
     const arriving=[];
     for(const file of files){
@@ -309,8 +301,41 @@ export class Inbox{
     }
    }catch(error){
     for(const file of files)this.hide(file.sourceId);
-    this.warnings.push(files[0].name+' — '+error.message);
+    const warning=files[0].name+' — '+error.message+' Retry with Check Downloads.';
+    this.warnings.push(warning);
+    this.failures.set(batch,warning);
    }
+  }
+  this.folders=[...new Set(Object.values(this.records).map(record=>path.dirname(record.path)))];
+ }
+ async stageBatch(files,folders,root,available){
+  // When the last episode is dismissed, keep its remaining subtitles on the TV drive.
+  let kind=files.find(f=>isVideo(f.name))?.kind;
+  if(!kind){
+   const prior=files.map(f=>this.records[f.sourceId]).find(Boolean);
+   const seriesInbox=prior&&await fs.realpath(this.settings().series).then(folderFor,()=>null);
+   kind=prior&&path.dirname(prior.path)===seriesInbox?'series':'movie';
+  }
+  if(!folders.has(kind))folders.set(kind,await inboxPath(this.settings(),root,kind));
+  const folder=folders.get(kind);
+  let copied=false;
+  for(const file of files){
+   const id=file.sourceId,source=this.scanner.entries.get(id),record=this.records[id];
+   if(this.downloads.completed.has(id))continue;
+   if(record&&path.dirname(record.path)===folder&&await unchanged(record.path,record.st)){
+    if(!record.confirmed){record.confirmed=true;this.save();}
+    continue;
+   }
+   this.hide(id);
+   await this.stage(file,source,folder);
+   copied=true;
+  }
+  if(!copied)return;
+  // Files and incomplete markers can arrive while a large copy is running.
+  for(const pack of new Set(files.map(packName))){
+   const latest=await new Downloads(root).scan([],{quietBefore:Date.now()-this.quietMs,onlyPack:pack});
+   if(latest.blocked.has(pack)||latest.files.some(f=>!available.has(f.sourceId)))
+    throw Error('Folder changed. Waiting for the next check.');
   }
  }
  async stage(file,source,folder){
@@ -343,7 +368,7 @@ export class Inbox{
    }
    await fs.unlink(partial);
    created=false;
-   const record={path:final,st:snapshot(await fs.lstat(final)),file,source:{path:source.path,root:source.root,st:snapshot(source.st)}};
+   const record={path:final,st:snapshot(await fs.lstat(final)),confirmed:true,file,source:{path:source.path,root:source.root,st:snapshot(source.st)}};
    // Remember an interrupted arrival, but never reprocess an old review on restart.
    if(this.needsMatch(file))record.autoPending=true;
    this.records[id]=record;

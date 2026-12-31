@@ -48,7 +48,7 @@ export function reports(context){
     draw(types.includes(filter)?filter:'All');
    }catch(e){message.textContent=e.message;}
   }
-  const media=button(actions,'Inspect files',()=>run(true)),episodes=button(actions,'Check episodes',()=>run(false));
+  const media=button(actions,'Scan tracks on disk',()=>run(true)),episodes=button(actions,'Check episodes',()=>run(false));
   const cancel=button(actions,'Stop',()=>{job=null;});cancel.hidden=true;
   async function run(files){
    const token=job={};

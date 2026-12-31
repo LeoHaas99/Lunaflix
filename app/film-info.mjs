@@ -91,12 +91,11 @@ export function filmInfo({art,provider,get,put,probe}){
    return [group,count];
   })));
  }
- const active=new Map();
- function technical(file){
-  const key='technical.'+file.id,prior=get(key);
-  if(prior?.size===file.size&&prior?.mtime===file.mtimeMs)return Promise.resolve(prior);
-  if(active.has(key))return active.get(key);
-  const work=probe(file.path).then(result=>{
+ function cachedTechnical(file){
+  const prior=get('technical.'+file.id);
+  return prior?.size===file.size&&prior?.mtime===file.mtimeMs?prior:null;
+ }
+ function saveTechnical(file,result){
    if(!result.streams?.length)return null;
    const streams=type=>result.streams.filter(s=>s.codec_type===type);
    const audio=streams('audio'),languages=tracks=>[...new Set(tracks.map(s=>languageCode(s.tags?.language)||'und'))];
@@ -104,9 +103,16 @@ export function filmInfo({art,provider,get,put,probe}){
     bitrate:result.duration?Math.round(8*file.size/result.duration/100000)/10:null,format:movieLabel(result),
     audio:languages(audio),subtitles:languages(streams('subtitle')),
     tracks:audio.map(s=>[languageCode(s.tags?.language),s.codec_name?.toUpperCase(),s.channel_layout||s.channels&&s.channels+' ch'].filter(Boolean).join(' · '))};
-   put(key,record);return record;
-  }).catch(()=>null).finally(()=>active.delete(key));
+   put('technical.'+file.id,record);return record;
+ }
+ const active=new Map();
+ function technical(file){
+  const prior=cachedTechnical(file);
+  if(prior)return Promise.resolve(prior);
+  const key=file.id;
+  if(active.has(key))return active.get(key);
+  const work=probe(file.path).then(result=>saveTechnical(file,result)).catch(()=>null).finally(()=>active.delete(key));
   active.set(key,work);return work;
  }
- return {facts,actor,cached,shelfVotes,technical};
+ return {facts,actor,cached,shelfVotes,cachedTechnical,saveTechnical,technical};
 }

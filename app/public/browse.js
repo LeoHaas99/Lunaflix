@@ -313,7 +313,7 @@ function paintFeature(film,groups,library,progressFor,detail){
  $('#featureMeta').textContent=[meta,timing].filter(Boolean).join(' · ');
  $('#featureOverview').textContent=film?(art.overview||''):'Your films and series will appear here after your first scan.';
  btn.hidden=!film;$('#surprise').hidden=!groups.some(g=>g.kind==='movie');
- btn.classList.toggle('play',!!p&&!!library.online?.[film?.kind]);
+ btn.classList.toggle('play',!!p);
  if(btn.classList.contains('play')){btn.dataset.id=p.file.id;btn.onclick=null;btn.querySelector('span').textContent=p.nextUp?'Play next episode':'Resume';}
  else{delete btn.dataset.id;btn.onclick=()=>film&&detail(film.id);btn.querySelector('span').textContent='View title';}
  if(cinematic())decorateFeature(film,library,p,detail);

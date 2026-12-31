@@ -122,6 +122,34 @@ test('a film waiting for manual review before the update stays in the inbox',asy
  assert.deepEqual(queries,[]);
 });
 
+test('idle checks restore reviews from the index and only a new arrival accesses the drive',async t=>{
+ const {write,worker,settings,at}=await fixture(t);
+ await write('Show/Show.S01E01.mkv');
+ await write('Show/Show.S01E01.en.srt');
+ await write('Waiting.2020.mp4');
+ await worker().check();
+ const inbox=worker();
+ const stage=t.mock.method(inbox,'stageBatch');
+ await inbox.check();
+ await inbox.check();
+ assert.equal(inbox.status().ready,3);
+ assert.equal(stage.mock.callCount(),0);
+ await write('Next.mkv.!qB');
+ await inbox.check();
+ assert.equal(stage.mock.callCount(),0);
+ const movies=settings.movies;
+ settings.movies=at('Offline');
+ await write('New.2021.mp4');
+ await inbox.check();
+ assert.equal(stage.mock.callCount(),1);
+ assert.match(inbox.warnings.join(' '),/Check Downloads/);
+ await inbox.check();
+ assert.equal(stage.mock.callCount(),1,'a failed copy must not keep waking the drive');
+ settings.movies=movies;
+ await inbox.check({refresh:true});
+ assert.equal(inbox.status().ready,4);
+});
+
 test('unmatched titles, TV episodes and duplicate films stay for review without repeated lookups',async t=>{
  const {write,from,at,automatic}=await fixture(t);
  await fs.writeFile(at('Movies','(2020) Daylight.mkv'),'original');

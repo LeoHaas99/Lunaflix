@@ -89,7 +89,7 @@ export function titleInfo({api,esc,button,watch,actor,image}){
   }
   if(block.dataset.id===file.id)return;
   block.dataset.id=file.id;
-  block.textContent='Reading file…';
+  block.textContent='Loading details…';
   const data=await api('file',{id:file.id}).catch(()=>null);
   if(!row.isConnected||block.dataset.id!==file.id)return;
   const minutes=Math.round((data?.duration||file.duration||0)/60);
@@ -98,7 +98,7 @@ export function titleInfo({api,esc,button,watch,actor,image}){
   const audio=data?.tracks?.map(t=>t.replace(/^[a-z]{2,3}(?= · |$)/,language)).join(' / ');
   const subs=data?.subtitles?.map(language).join(', ');
   const specs=[['Video',format],['Audio',audio],['Subtitles',data&&(subs||'None embedded')]];
-  if(!data)specs.push(['File','Track information unavailable']);
+  if(!data)specs.push(['Tracks','Play this file or scan tracks in Library health to save details.']);
   block.innerHTML=specs.filter(([,v])=>v).map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>').join('');
  }
  function fileOptions(content,g,first){

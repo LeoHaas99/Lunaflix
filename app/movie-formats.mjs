@@ -83,7 +83,8 @@ export function automaticEdition(edition,label){
 }
 
 export class MovieFormats {
- constructor(get,put,ffmpeg){
+ constructor(get,put,ffmpeg,onInspect){
+  this.onInspect=onInspect;
   this.cache=get('movieFormats',{});
   this.revision=0;
   this.save=()=>{put('movieFormats',this.cache);this.revision++;};
@@ -110,6 +111,7 @@ export class MovieFormats {
   const hints=source?[path.basename(source),path.basename(path.dirname(source))]:same?previous.hints:undefined;
   const label=movieLabel(details,[...(hints||[]),path.basename(target)]);
   const probed=details.streams.some(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
+  if(probed)this.onInspect?.({id:key,size,mtimeMs},details);
   this.cache[key]={size,mtimeMs,label,probed,hints:probed?undefined:hints};
   this.save();
  }

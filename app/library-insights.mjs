@@ -248,7 +248,7 @@ export function insights({art,provider,info,get,logos,profiles,groups,items,guid
   }
   const file=items().find(f=>f.id===arg.id);
   if(!file)throw Error('This file is unavailable.');
-  if(route==='file')return info.technical(file);
+  if(route==='file')return info.cachedTechnical(file);
   const meta=art.metadata[file.groupId]||{};
   if(route==='info')return {facts:await info.facts(meta.media,meta.tmdbId)};
   throw Error('Unknown library tool.');
