@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {createHash,randomUUID} from 'node:crypto';
-import {Downloads,duplicateCandidates,hashFile,inside,same} from './downloads.mjs';
+import {Downloads,downloadKind,duplicateCandidates,hashFile,inside,same} from './downloads.mjs';
 import {inboxGroups} from './public/inbox-review.js';
 import {isVideo,pairSubtitle} from './public/subtitles.js';
 
@@ -235,6 +235,13 @@ export class Inbox{
   for(const [id,record] of Object.entries(this.records)){
    const {source,file}=record;
    if(sample(file)){delete this.records[id];changed=true;continue;}
+   // Keep verified copies usable even after the original leaves Downloads.
+   // An episode previously mistaken for a film must never resume film matching.
+   if(file.kind==='movie'&&downloadKind(file.name,file.webkitRelativePath)==='series'){
+    file.kind='series';
+    delete record.autoPending;
+    changed=true;
+   }
    if(source.root!==scan.path||this.scanner.entries.has(id)||scan.blocked.has(file.webkitRelativePath.split('/')[0]))continue;
    const missing=await fs.lstat(source.path).then(()=>false,e=>e.code==='ENOENT');
    if(!missing)continue;

@@ -2,7 +2,18 @@ export const isSubtitle=name=>/\.(srt|ass|ssa|vtt)$/i.test(name);
 export const isVideo=name=>/\.(mkv|mp4|avi|m4v|mov|wmv)$/i.test(name);
 export const validSubtitleSuffix=suffix=>!suffix||/^\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(suffix);
 const stem=name=>name.replace(/\.[^.]+$/,'');
-const episode=name=>{const m=name.match(/\bS(\d{1,2})E(\d{1,3})(E\d{1,3})?/i)||name.match(/\b(\d{1,2})x(\d{2})\b/i);return m?`${+m[1]}:${+m[2]}:${m[3]?.toLowerCase()||''}`:null;};
+// Match the original span so import suggestions can slice off the whole
+// code, including a separator between season and episode (e.g. S02.E01).
+export function matchEpisodeCode(value){
+ return value.match(/(?<![\p{L}\p{N}])S(\d{1,2})[ ._-]?E(\d{1,3})(E\d{1,3})?(?![\p{L}\p{N}])/iu)
+  // Some releases omit the separator before the title, e.g. S01E04Loves.
+  ||value.match(/(?<![\p{L}\p{N}])S(\d{1,2})[ ._-]?E(\d{2,3})(?=\p{L}{2})/iu)
+  ||value.match(/(?<![\p{L}\p{N}])(\d{1,2})x(\d{2})(?![\p{L}\p{N}])/iu);
+}
+const episode=name=>{
+ const m=matchEpisodeCode(stem(name));
+ return m?`${+m[1]}:${+m[2]}:${m[3]?.toLowerCase()||''}`:null;
+};
 function identity(name){
  let value=stem(name),year=value.match(/\b((?:19|20)\d{2})\b/)?.[1]||'';
  if(/^\(\d{4}\)/.test(value))value=value.replace(/^\(\d{4}\)\s*/,'');else if(year)value=value.slice(0,value.indexOf(year));

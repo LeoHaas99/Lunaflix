@@ -30,6 +30,8 @@ import {destination,receive} from '../app/importer.mjs';
 test('pairs movie languages, episode variants and leaves ambiguous matches for review',()=>{
  assert.deepEqual(pairSubtitle('Arrival.2016.en.forced.srt',['Arrival.2016.mkv']),{index:0,suffix:'.en.forced'});
  assert.deepEqual(pairSubtitle('Other.Release.S02E03.de.srt',['Show.S02E02.mkv','Show.S02E03.mkv']),{index:1,suffix:'.de'});
+ assert.deepEqual(pairSubtitle('Show.S02E03.de.srt',['Show - S02.E02 - Home.mkv','Show - S02.E03 - Away.mkv']),{index:1,suffix:'.de'});
+ assert.equal(pairSubtitle('Show.S02.E04.srt',['Show.S02E03.mkv']).index,-1);
  assert.equal(pairSubtitle('Other.S02E03.srt',['A.S02E03.mkv','B.S02E03.mkv']).index,-1);
  assert.equal(pairSubtitle('Show.S02E04.srt',['Show.S02E03.mkv']).index,-1);
  assert.equal(pairSubtitle('1492.srt',['(1979) Alien.mkv','(1992) 1492 Conquest of Paradise.mkv']).index,1);

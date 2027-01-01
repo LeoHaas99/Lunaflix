@@ -122,6 +122,36 @@ test('a film waiting for manual review before the update stays in the inbox',asy
  assert.deepEqual(queries,[]);
 });
 
+test('dotted episodes stay together for TV review, including older inbox copies without originals',async t=>{
+ const {write,from,automatic,worker}=await fixture(t);
+ const first='Show - S02.E01 - The Return.mkv',second='Show - S02.E02 - Daylight.mkv';
+ await write('Season 02/'+first);
+ await write('Season 02/'+second);
+ await write('Season 01/Show - S01.E01.mkv');
+ await write('Season 01/Show - S01.E02.mkv.!qB');
+ const {run,inbox,queries}=await automatic();
+ assert.deepEqual(await run(),[first,second]);
+ assert.deepEqual(queries,[]);
+ assert.equal(inbox.status().reviewSeries,1);
+ assert.equal(inbox.status().reviewMovies,0);
+
+ // Simulate a review saved before dotted episode numbers were recognized.
+ for(const record of Object.values(inbox.records)){
+  record.file.kind='movie';
+  record.autoPending=true;
+ }
+ inbox.save();
+ await fs.unlink(from('Season 02/'+first));
+ const restored=worker();
+ const stage=t.mock.method(restored,'stageBatch');
+ await restored.check();
+ assert.equal(stage.mock.callCount(),0);
+ assert.equal(restored.status().reviewSeries,1);
+ assert.equal(restored.status().reviewMovies,0);
+ assert.deepEqual(restored.list([]).files.map(f=>f.name).sort(),[first,second]);
+ assert.ok(Object.values(worker().records).every(record=>record.file.kind==='series'&&!record.autoPending));
+});
+
 test('idle checks restore reviews from the index and only a new arrival accesses the drive',async t=>{
  const {write,worker,settings,at}=await fixture(t);
  await write('Show/Show.S01E01.mkv');

@@ -9,7 +9,8 @@ import {episodeCode,guess,receive} from './importer.mjs';
 import {isVideo,isSubtitle} from './public/subtitles.js';
 import {notifyVerifiedImport} from './import-notices.mjs';
 const normalize=s=>s.toLowerCase().replace(/\b(?:extended|edition|directors? cut|the final cut|dc|remastered|version \d+)\b/g,'').replace(/[^a-z0-9]/g,'');
-export function duplicateCandidates(name,items,relativePath,kind=episodeCode(path.parse(name).name,relativePath)?'series':'movie'){
+export const downloadKind=(name,relativePath)=>isVideo(name)&&episodeCode(path.parse(name).name,relativePath)?'series':'movie';
+export function duplicateCandidates(name,items,relativePath,kind=downloadKind(name,relativePath)){
  const info=guess(name,kind,relativePath),title=normalize(info.title);
  const ep=episodeCode(info.episode);
  return items.filter(i=>{
@@ -140,8 +141,8 @@ export class Downloads{
      if(!st.isFile()||!st.size)continue;
      const sourceId=createHash('sha256').update([file,st.size,st.mtimeMs,st.ctimeMs,st.dev,st.ino].join(':')).digest('hex').slice(0,24);
      const relativePath=path.relative(root,file).replaceAll('\\','/');
-     const video=isVideo(file),kind=video&&episodeCode(path.parse(entry.name).name,relativePath)?'series':'movie';
-     const duplicates=video?duplicateCandidates(entry.name,items,relativePath,kind):[];
+     const kind=downloadKind(entry.name,relativePath);
+     const duplicates=isVideo(file)?duplicateCandidates(entry.name,items,relativePath,kind):[];
      const movieDuplicates=kind==='series'?duplicateCandidates(entry.name,items,relativePath,'movie'):[];
      // Keep a reviewed film match when an unchanged download is scanned from another window.
      this.entries.set(sourceId,Object.assign(this.entries.get(sourceId)||{},{path:file,root,st,duplicates:[...duplicates,...movieDuplicates]}));

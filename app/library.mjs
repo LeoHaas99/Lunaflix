@@ -50,10 +50,13 @@ export function parseFile(file, root, kind, size) {
  if (parts.some(p=>/^(extras?|samples?|featurettes?|bonus)$/i.test(p)) || /^(sample|extra\d|trailer|\d{2}-(?!Star\.Wars))/i.test(name)) return null;
  if (kind === 'movie' && parts[0] === 'Louis Theroux' && parts.length>2) return null;
  const dated = name.match(/^\((\d{4})\)\d*\s+(.+)$/);
- const ep = name.match(/S(\d{1,2})E(\d{1,3})(?:E(\d{1,3}))?/i) || name.match(/\b(\d{1,2})x(\d{2})\b/);
+ const ep = name.match(/S(\d{1,2})[ ._-]?E(\d{1,3})(?:E(\d{1,3}))?/i) || name.match(/\b(\d{1,2})x(\d{2})\b/);
  let title = dated?.[2] || clean(name).replace(/\s+(?:2160p|1080p|720p|480p|BluRay|WEB[- ]?DL|WEBRip).*$/i,'');
  let year = dated?.[1] || name.match(/\b((?:19|20)\d{2})\b/)?.[1] || '';
- if (kind==='series') title = showTitle(parts.length>1 ? parts[0] : name.split(/S\d+E\d+/i)[0]);
+ if (kind==='series') {
+  const prefix=ep?.index ? name.slice(0,ep.index).replace(/[ ._-]+$/,'') : name;
+  title=showTitle(parts.length>1 ? parts[0] : prefix);
+ }
  title=title.trim();
  const edition = kind==='movie' ? title.match(/\s+(\[Version \d+\]|Extended(?: (?:4K|1080p|720p))?|DC|SC|Uncut|Unrated|IMAX|4K|The Final Cut|Harmy's Despecialized Edition.*|4K(?:77|80|83).*)$/i)?.[1] || '' : '';
  const baseTitle = edition ? title.slice(0,-edition.length).trim() : title;
@@ -118,7 +121,7 @@ export function numberRange(item){
  // Recheck cached ranges too. The end must be a whole number, not the
  // beginning of an episode title such as "31st Century Fox" or "4-5-1".
  delete item.episodeEnd;
- const result=path.basename(item.relative).match(/S(\d{1,2})E(\d{1,3})(?:\s*[-+&_.]?\s*E|\s*-\s*)(\d{1,3})(?![\p{L}\p{N}]|-\d)/iu);
+ const result=path.basename(item.relative).match(/S(\d{1,2})[ ._-]?E(\d{1,3})(?:\s*[-+&_.]?\s*E|\s*-\s*)(\d{1,3})(?![\p{L}\p{N}]|-\d)/iu);
  if(result&&+result[1]===item.season&&+result[2]===item.episode&&+result[3]>item.episode&&+result[3]-item.episode<30)item.episodeEnd=+result[3];
 }
 

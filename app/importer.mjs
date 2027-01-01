@@ -6,6 +6,7 @@ import {Transform} from 'node:stream';
 import {createHash,randomUUID} from 'node:crypto';
 import {chooseMatch,normalized,tmdbTitle} from './tmdb.mjs';
 import {needsMovieYear} from './public/film-destination.js';
+import {matchEpisodeCode} from './public/subtitles.js';
 
 const subtitle=/\.(srt|ass|ssa|vtt)$/i;
 const video=/\.(mkv|mp4|avi|m4v|mov|wmv)$/i;
@@ -15,10 +16,7 @@ export function component(value){
 }
 const safeTitle=s=>s.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'');
 export function episodeCode(stem,relativePath=''){
- const match=stem.match(/(?<![\p{L}\p{N}])S(\d{1,2})E(\d{1,3})(E\d{1,3})?(?![\p{L}\p{N}])/iu)
-  // Some releases omit the separator before the title, e.g. S01E04Loves.
-  ||stem.match(/(?<![\p{L}\p{N}])S(\d{1,2})E(\d{2,3})(?=\p{L}{2})/iu)
-  ||stem.match(/(?<![\p{L}\p{N}])(\d{1,2})x(\d{2})(?![\p{L}\p{N}])/iu);
+ const match=matchEpisodeCode(stem);
  if(match)return {season:match[1],episode:match[2],extra:match[3],index:match.index,end:match.index+match[0].length};
  const folders=relativePath.split(/[\\/]/).slice(0,-1);
  const season=folders.at(-1)?.match(/^Season[ ._-]+(\d{1,2})$/i);
