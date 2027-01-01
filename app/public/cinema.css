@@ -34,10 +34,11 @@ html[data-look=cinema] {
 }
 html[data-look=cinema][data-screen=tv] {
   --left:8.2vw;
+  --catalogue-inset:0px;
   --gut:3vw;
   --rail:5.65vw;
   --rail-type:clamp(16px,min(1.47vw,3.25vh),58px);
-  --shelf-page:8;
+  --shelf-page:7;
   --still-height:clamp(135px,12.3vw,500px);
   --scenes:4;
   --gap:1.15vw;
@@ -58,7 +59,7 @@ html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
   --ui:clamp(19px,1.36vw,52px);
   --meta:clamp(16px,1.15vw,45px);
   --card-type:clamp(19px,1.37vw,54px);
-  --shelf-page:7;
+  @media(min-width:1201px) {--shelf-page:6}
 }
 @media(min-width:1071px) {
   html[data-look=cinema][data-screen=tv][data-tv-text=extra] {
@@ -720,13 +721,8 @@ html[data-look=cinema] {
     padding:3px var(--gut) 1.25em var(--left);margin-inline:calc(-1 * var(--left)) calc(-1 * var(--gut));
   }
   #grid:not(.continue-track),.favorite-grid,#insights .discovery-grid {
-    display:grid;grid-template-columns:repeat(max(2, var(--shelf-page) - 1),minmax(0,1fr));
+    display:grid;grid-template-columns:repeat(var(--title-columns),minmax(0,1fr));
     align-items:start;gap:var(--gap);
-  }
-  &[data-screen=tv] #gridViewport.with-years {
-    --movie-columns:calc(var(--shelf-page) - 2);
-    @media(max-width:850px) {--movie-columns:3}
-    @media(max-width:680px) {--movie-columns:2}
   }
   #grid.folder-grid,.favorite-grid.saved-shelves {grid-template-columns:repeat(var(--scenes),minmax(0,1fr))}
   main[data-section=favorites] #grid {display:block}
@@ -1039,7 +1035,7 @@ html[data-look=cinema] {
     #catalogueToolbar :is(.header-button,.secondary) {padding-inline:.63em}
   }
   html[data-look=cinema][data-screen=desktop] {--shelf-page:5;--still-height:12vw}
-  html[data-look=cinema][data-screen=tv] {--shelf-page:7}
+  html[data-look=cinema][data-screen=tv] {--shelf-page:6}
 }
 @media(max-width:1070px) {
   html[data-look=cinema] {

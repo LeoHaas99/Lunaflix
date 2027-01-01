@@ -78,7 +78,7 @@ document.querySelectorAll('[data-text-size]').forEach(b=>b.onclick=()=>{
  save('lunaflix.tvText',b.dataset.textSize);apply(root.dataset.screen,b.dataset.textSize);
 });
 export const pageSize=()=>{
- return cinema()?landscapePageSize():parseInt(getComputedStyle(root).getPropertyValue('--shelf-page'),10)||8;
+ return cinema()||tv()?landscapePageSize():parseInt(getComputedStyle(root).getPropertyValue('--shelf-page'),10)||8;
 };
 export const isTV=tv;
 function topDialog(){return stack.filter(d=>d.open).at(-1)||document.activeElement?.closest('dialog[open]')||$('dialog[open]');}

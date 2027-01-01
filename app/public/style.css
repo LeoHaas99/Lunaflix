@@ -14,7 +14,8 @@ html,#details,#settingsBody,#insights[data-page=stats],.shelf-results{scrollbar-
 @media (forced-colors:none){
  /* A slim thumb with a wider drag target on the Windows desktop and TV. */
  @supports selector(::-webkit-scrollbar){
-  ::-webkit-scrollbar{width:clamp(11px,.42vw,16px);height:clamp(11px,.42vw,16px)}
+  :root{--scrollbar-size:clamp(11px,.42vw,16px)}
+  ::-webkit-scrollbar{width:var(--scrollbar-size);height:var(--scrollbar-size)}
   ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
   ::-webkit-scrollbar-button{display:none}
   ::-webkit-scrollbar-thumb{
