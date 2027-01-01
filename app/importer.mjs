@@ -38,6 +38,26 @@ export function guess(name,kind,relativePath){
  title=safeTitle((title||episode?.show||'').replace(/[._]/g,' ').replace(/[\s(\[-]+$/,''))||'Untitled';
  return {title,year,extension,episodeTitle,episode:episode?`S${episode.season.padStart(2,'0')}E${episode.episode.padStart(2,'0')}${episode.extra?.toUpperCase()||''}`:''};
 }
+async function movieCredits(tmdbId,readDirectors){
+ try{
+  const directors=await readDirectors(tmdbId);
+  return {tmdbId,directors,directorNote:directors.length?'':'TMDB lists no director for this film.'};
+ }catch{return {tmdbId,directors:[],directorNote:'Director credits are unavailable right now.'};}
+}
+
+export async function suggestMovieMatch(source,tmdbId,art,readDirectors){
+ const {extension}=guess(path.basename(source.path),'movie');
+ const record=await art.manualMatch('movie',tmdbId);
+ const title=safeTitle(record.title),year=record.releaseDate?.slice(0,4)||'';
+ if(!title)throw Error('TMDB returned no usable movie title. Choose another match.');
+ const credits=await movieCredits(tmdbId,readDirectors);
+ // Only the approved ID will be used. A cancelled or late lookup must not
+ // invalidate the film that is still displayed in the review.
+ source.importMatches??=new Map();
+ source.importMatches.set(tmdbId,{...credits,record});
+ return {title,year,name:`${year?'('+year+') ':''}${title}${extension}`,...credits,note:'TMDB match selected. Review the filename and folder.'};
+}
+
 export async function suggest(name,kind,art,readDirectors,relativePath){
  const result=guess(name,kind,relativePath);let note='Suggested from filename — review before importing.';
  let tmdbId=null,directors=[],directorNote='Connect TMDB in Settings for director suggestions.';
@@ -52,11 +72,7 @@ export async function suggest(name,kind,art,readDirectors,relativePath){
    const confident=kind==='movie'&&Number.isSafeInteger(match.id)&&match.id>0&&(!result.year||year===result.year)&&
     [match.title,match.original_title].some(t=>t&&normalized(t)===normalized(result.title));
    result.title=safeTitle(tmdbTitle(match))||result.title;result.year=year;note='Matched on TMDB — review before importing.';
-   if(confident&&readDirectors){
-    tmdbId=match.id;
-    try{directors=await readDirectors(match.id);directorNote=directors.length?'':'TMDB lists no director for this film.';}
-    catch{directorNote='Director credits are unavailable right now.';}
-   }
+   if(confident&&readDirectors)({tmdbId,directors,directorNote}=await movieCredits(match.id,readDirectors));
   }
  }catch{
   note=kind==='movie'?'TMDB unavailable. Review the name and year manually.':'TMDB unavailable. Check the show and episode details.';

@@ -98,6 +98,9 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 }
 #importJobsDialog { max-width: 640px; }
 .film-destination { display: grid; gap: 8px; min-width: 0; }
+.import-match { display: flex; align-items: center; flex-wrap: wrap; gap: .6em 1em; }
+.import-match small { flex: 1 1 17em; }
+.import-match button { white-space: nowrap; }
 .import-path { color: var(--muted); font-size: .85em; overflow-wrap: anywhere; }
 .import-director-links { min-width: 0; margin: 4px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .import-director-links legend { font-weight: 600; }

@@ -308,7 +308,9 @@ The number on the **Settings** gear and beside **Import from Downloads** counts 
 
 **Add as second version.** Select the existing movie in the duplicate list. Lunaflix suggests its title, year and folder, then links the new file to that movie. Both files stay on one card even if you edit the new filename or choose another folder during import. The link survives rescans, restarts and folder moves in Lunaflix. To replace a file instead, select **Replace existing version**.
 
-**Film destinations.** When a film needs review and no director folder is suggested, **Create a new folder** is first in the destination list. Enter a name or switch to an existing folder or the movie library root. For co-directed films, you can change the suggested folder and choose which other shelves share the copy under **Also show under**. Subtitles follow their selected film. Replacing a version keeps its current location and listings.
+**Fix TMDB match.** With TMDB connected, this button appears in import review only for new films without a suggested folder. Search by title or paste a TMDB movie link, then choose **Use this match**. Lunaflix updates the filename and suggests the director’s existing folder or offers to create it. Check the destination before choosing **Approve & import**. The imported film keeps your match across rescans.
+
+**Film destinations.** If there’s still no suggested folder, enter a name under **Create a new folder**, choose an existing folder or use the movie library root. For co-directed films, you can change the suggested folder and choose which other shelves share the copy under **Also show under**. Subtitles follow their selected film. Replacing a version keeps its current location and listings.
 
 **Import TV episodes.** Choose **Series** and check the show and season folder. Episodes such as `Example Show S03E22 - Home Again.mkv` and their matching subtitles can be imported with or without a year. Movies still require `(Year) Title.ext`.
 

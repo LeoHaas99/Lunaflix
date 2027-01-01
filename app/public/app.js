@@ -1106,9 +1106,66 @@ $('#removeTmdb').onclick=async()=>{try{await post('tmdb/remove');$('#tmdbToken')
 let artworkPollBusy=false;
 setInterval(async()=>{if(artworkPollBusy||!library)return;artworkPollBusy=true;try{const r=await fetch('/api/artwork');if(!r.ok)return;const data=await r.json();const changed=data.scanDate!==library.scanInfo.date||data.formatRevision!==library.formatRevision||data.collectionTVRevision!==library.collectionTVRevision||data.directorRevision!==library.directorRevision||JSON.stringify(data.artwork)!==JSON.stringify(library.artwork);if(changed){await load();if($('#details').open)detail(current);}else{library.artworkStatus=data.status;showArtworkStatus();}}catch{}finally{artworkPollBusy=false;}},2500);
 
-let matchGroup=null,matchBusy=false;
-document.addEventListener('click',async e=>{if(e.target.id==='fixMatch'){matchGroup=current;const g=groups.find(g=>g.id===current);$('#matchQuery').value=g.title.replace(/\s*\(.+$/,'');$('#matchResults').innerHTML='';$('#matchMessage').textContent='';$('#matchDialog').showModal();}const choose=e.target.closest('[data-match-id]');if(choose&&!matchBusy){matchBusy=true;choose.disabled=true;$('#matchMessage').textContent='Saving cover…';try{await post('tmdb/select',{groupId:matchGroup,tmdbId:Number(choose.dataset.matchId)});await load();$('#matchDialog').close();detail(matchGroup);toast('Cover match saved');}catch(err){$('#matchMessage').textContent=err.message;}finally{matchBusy=false;choose.disabled=false;}}});
-$('#matchForm').onsubmit=async e=>{e.preventDefault();if(matchBusy)return;matchBusy=true;$('#matchSearch').disabled=true;$('#matchResults').innerHTML='';$('#matchMessage').textContent='Searching TMDB…';try{const response=await post('tmdb/search',{groupId:matchGroup,query:$('#matchQuery').value});$('#matchMessage').textContent=response.results.length?'Select the correct title below.':'No results. Try a shorter title or paste a TMDB link.';$('#matchResults').innerHTML=response.results.map(r=>`<div class="match-result">${r.poster?`<img src="${esc(r.poster)}" alt="${esc(r.title)} poster">`:'<div class="no-cover">No poster</div>'}<div><strong>${esc(r.title)} (${esc(r.year)})</strong><p class="muted">${esc(r.overview.slice(0,230))}</p><button class="primary" data-match-id="${r.id}">Use this match</button></div></div>`).join('');}catch(err){$('#matchMessage').textContent=err.message;}finally{matchBusy=false;$('#matchSearch').disabled=false;}};
+const matchDialog=$('#matchDialog'),matchHelp=matchDialog.querySelector('p');
+const coverHelp=matchHelp.textContent;
+let matchContext;
+matchDialog.addEventListener('close',()=>{if(!matchDialog.open)matchContext=null;});
+function openMatchDialog(title,context){
+ matchContext=context;
+ matchDialog.querySelector('h2').textContent=context.entry?'Fix TMDB match':'Fix cover match';
+ matchHelp.textContent=context.entry?'Search by title or paste a TMDB movie link. Your choice updates the filename and suggests a director folder before import.':coverHelp;
+ $('#matchQuery').value=title.replace(/\s*\(.+$/,'');
+ $('#matchSearch').disabled=false;$('#matchResults').replaceChildren();$('#matchMessage').textContent='';
+ matchDialog.showModal();
+ $('#matchQuery').select();
+ if(context.entry)$('#matchForm').requestSubmit();
+}
+document.addEventListener('click',e=>{
+ if(e.target.id==='fixMatch')openMatchDialog(groups.find(g=>g.id===current).title,{groupId:current});
+});
+function importMatchArgs({file}){
+ return {sourceId:file.sourceId,name:file.name,kind:'movie',action:file.action};
+}
+async function requestMatch(message,work,button){
+ const context=matchContext;
+ if(!matchDialog.open||context.busy)return;
+ const active=()=>matchDialog.open&&matchContext===context;
+ context.busy=true;$('#matchSearch').disabled=true;$('#matchMessage').textContent=message;
+ if(button){button.disabled=true;button.textContent=message;}
+ try{await work(context,active);}
+ catch(err){if(active())$('#matchMessage').textContent=err.message;}
+ finally{
+  context.busy=false;
+  if(active())$('#matchSearch').disabled=false;
+  if(button){button.disabled=false;button.textContent='Use this match';}
+ }
+}
+$('#matchForm').onsubmit=e=>{
+ e.preventDefault();
+ requestMatch('Searching TMDB…',async({entry,groupId},active)=>{
+  $('#matchResults').replaceChildren();
+  const query=$('#matchQuery').value;
+  const {results}=entry?await post('import/search',{...importMatchArgs(entry),query}):await post('tmdb/search',{groupId,query});
+  if(!active())return;
+  $('#matchMessage').textContent=results.length?'Select the correct title below.':'No results. Try a shorter title or paste a TMDB link.';
+  $('#matchResults').innerHTML=results.map(r=>`<div class="match-result">${r.poster?`<img src="${esc(r.poster)}" alt="${esc(r.title)} poster">`:'<div class="no-cover">No poster</div>'}<div><strong>${esc(r.title)}${r.year?' ('+esc(r.year)+')':''}</strong><p class="muted">${esc(r.overview.slice(0,230))}</p><button class="primary" data-match-id="${esc(r.id)}">Use this match</button></div></div>`).join('');
+ });
+};
+$('#matchResults').onclick=e=>{
+ const choose=e.target.closest('[data-match-id]');if(!choose)return;
+ const tmdbId=Number(choose.dataset.matchId);
+ requestMatch(matchContext.entry?'Looking up directors…':'Saving cover…',async({entry,groupId},active)=>{
+  if(entry){
+   const suggestion=await post('import/suggest',{...importMatchArgs(entry),tmdbId});
+   if(!active()||!importDialog.open||!importQueue.includes(entry))return;
+   applyImportMatch(entry,suggestion);
+   matchDialog.close();
+  }else{
+   await post('tmdb/select',{groupId,tmdbId});await load();
+   if(active()){matchDialog.close();detail(groupId);toast('Cover match saved');}
+  }
+ },choose);
+};
 let selectedImportFiles=[];
 const importActivity=connectImportJobs({post,toast,load,esc,showInbox});
 let importSubmitting=false,importGeneration=0,importQueue=[],lastApproval=null;
@@ -1171,6 +1228,30 @@ $('#addMedia').onclick=async()=>{
 };
 $('#importFolder').onchange=importDestination;
 $('#importKind').onchange=async()=>{$('#importNew').value='';$('#importShow').value='';$('#importSeason').value='';try{await prepareReview();}catch(e){$('#importMessage').textContent=e.message;}};
+function movieDestination({file,suggestion},replacePath){
+ return filmDestination({root:library.settings.movies,folders:importFolderOptions,suggestion,replacePath,sourceName:file.name,onChange:updateSubtitleNames});
+}
+function offerImportMatch(entry){
+ if(entry.file.action!=='add'||!entry.destination?.needsFolder||!library.artworkStatus?.configured)return;
+ const button=document.createElement('button');
+ button.type='button';button.className='secondary';button.textContent='Fix TMDB match';
+ button.onclick=()=>openMatchDialog(entry.suggestion.title,{entry});
+ const note=entry.row.querySelector('[data-import-note]'),actions=document.createElement('div');
+ actions.className='import-match';note.replaceWith(actions);actions.append(note,button);
+}
+function applyImportMatch(entry,suggestion){
+ const {row}=entry;
+ // Reserve the other rows as they are now, including any hand-edited names.
+ const others=importQueue.filter(other=>other!==entry&&!other.subtitle).map(other=>other.row.querySelector('[data-import-name]').value.trim());
+ const name=importNames('movie',library.items,others)(suggestion.name,'add');
+ const next=movieDestination({file:entry.file,suggestion});
+ row.querySelector('[data-import-name]').value=name;
+ row.querySelector('[data-import-note]').textContent=suggestion.note+(needsMovieYear('movie',name)?' Year unknown — please add (YYYY).':'');
+ row.querySelector('.import-match button').textContent='Change TMDB match';
+ entry.destination.element.replaceWith(next.element);
+ entry.destination=next;entry.suggestion=suggestion;entry.matchId=suggestion.tmdbId;
+ updateSubtitleNames();
+}
 async function prepareImports(generation,kind){
  importQueue=[];$('#importRows').innerHTML='';$('#importSubmit').disabled=true;$('#importSubmit').textContent='Approve & import';
  const selected=selectedImportFiles;
@@ -1193,14 +1274,16 @@ async function prepareImports(generation,kind){
    }
    if(generation!==importGeneration||!importDialog.open)return;
    const index=importQueue.length,entry={file,suggestion};importQueue.push(entry);
-   $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>${esc(file.name)} · ${(file.size/1e9).toFixed(2)} GB</small><label>Filename on HDD<input data-import-name="${index}" value="${esc(suggestion.name)}" ${file.action==='replace'?'readonly':''} required></label><small>${esc(suggestion.note)}${needsMovieYear(kind,name)?' Year unknown — please add (YYYY).':''}</small></div>`);
+   $('#importRows').insertAdjacentHTML('beforeend',`<div class="import-row"><small>${esc(file.name)} · ${(file.size/1e9).toFixed(2)} GB</small><label>Filename on HDD<input data-import-name="${index}" value="${esc(suggestion.name)}" ${file.action==='replace'?'readonly':''} required></label><small data-import-note>${esc(suggestion.note)}${needsMovieYear(kind,name)?' Year unknown — please add (YYYY).':''}</small></div>`);
 
    if(kind==='movie'){
-    entry.destination=filmDestination({root:library.settings.movies,folders:importFolderOptions,suggestion,replacePath:replacement?.path,sourceName:file.name,onChange:updateSubtitleNames});
-    $('#importRows').lastElementChild.append(entry.destination.element);
+    entry.row=$('#importRows').lastElementChild;
+    entry.destination=movieDestination(entry,replacement?.path);
+    entry.row.append(entry.destination.element);
    }
   }catch(e){if(generation!==importGeneration)return;$('#importMessage').textContent=e.message;return;}
  }
+ if(kind==='movie')importQueue.forEach(offerImportMatch);
  if(kind==='series'&&importQueue.length){
   const normalize=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
   const proposed=importQueue[0].suggestion.title;
@@ -1241,6 +1324,7 @@ $('#importForm').onsubmit=async e=>{
    Object.assign(approved,{action,replaceId});
    if(kind==='movie'&&action!=='replace'){
     approved.folder=entry.destination.folder();
+    if(entry.matchId)approved.matchId=entry.matchId;
     const links=entry.destination.directorLinks();
     if(links)approved.directorLinks=links;
    }

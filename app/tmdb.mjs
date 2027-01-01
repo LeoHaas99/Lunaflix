@@ -114,13 +114,35 @@ export class Artwork {
  async request(route,query,credential){const key=credential||await this.credential();const url=new URL('https://api.themoviedb.org/3/'+route);for(const [k,v]of Object.entries(query))if(v)url.searchParams.set(k,v);for(let attempt=0;attempt<3;attempt++){await this.pacer.start();let response;try{response=await this.fetch(url,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(20000)});}catch(error){if(error.retryAt)throw error;throw Error('TMDB could not be reached. Check your connection and retry.');}if(response.status===429){this.pacer.backoff(response.headers.get('retry-after'));continue;}if(response.status===401||response.status===403)throw Error('TMDB rejected the token. Copy the API Read Access Token and try again.');if(!response.ok)throw Error('TMDB is temporarily unavailable. Please retry.');return response.json();}throw this.pacer.rateLimitError();}
  async saveToken(value){if(this.job.running)throw Error('Wait for the current cover download to finish.');const token=value.trim().replace(/^Bearer\s+/i,'');if(token.length<20||token.length>8000||/\s/.test(token))throw Error('Paste the complete API Read Access Token.');await this.api('configuration',{},token);const encrypted=await vault('protect',token);this.put('tmdbCredential',encrypted);this.secret=token;}
  async removeToken(){if(this.job.running)throw Error('Wait for cover downloads to finish.');this.put('tmdbCredential',null);this.secret=null;}
- async search(groupId,query){const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');const media=item.kind==='movie'?'movie':'tv';let results;const direct=String(query).trim().match(/^(?:https:\/\/(?:www\.)?themoviedb\.org\/(movie|tv)\/)?(\d+)(?:-[^/?#]*)?\/?$/);if(direct){if(direct[1]&&direct[1]!==media)throw Error('Choose a '+media+' match for this title.');results=[await this.api(media+'/'+direct[2])];}else{if(typeof query!=='string'||!query.trim()||query.length>250)throw Error('Enter a title or TMDB link.');results=(await this.api('search/'+media,{query:query.trim(),language:'en-US',include_adult:'false'})).results||[];}return Promise.all(results.slice(0,12).map(async r=>({id:r.id,title:r.title||r.name,year:(r.release_date||r.first_air_date||'').slice(0,4),overview:r.overview||'',poster:await this.image(r.poster_path,'poster',media+'-'+r.id)})));}
+ async search(groupId,query){
+  const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');
+  return this.searchTitles(item.kind==='movie'?'movie':'tv',query);
+ }
+ async searchTitles(media,query){
+  if(typeof query!=='string'||!query.trim()||query.length>250)throw Error('Enter a title or TMDB link.');
+  const direct=query.trim().match(/^(?:https:\/\/(?:www\.)?themoviedb\.org\/(movie|tv)\/)?(\d+)(?:-[^/?#]*)?\/?$/);
+  let results;
+  if(direct){
+   if(direct[1]&&direct[1]!==media)throw Error('Choose a '+media+' match for this title.');
+   results=[await this.api(media+'/'+direct[2])];
+  }else results=(await this.api('search/'+media,{query:query.trim(),language:'en-US',include_adult:'false'})).results||[];
+  return Promise.all(results.slice(0,12).map(async r=>({
+   id:r.id,title:r.title||r.name,year:(r.release_date||r.first_air_date||'').slice(0,4),overview:r.overview||'',
+   poster:await this.image(r.poster_path,'poster',media+'-'+r.id).catch(()=>null)
+  })));
+ }
  async select(groupId,tmdbId){
   const item=this.items().find(i=>i.groupId===groupId);if(!item)throw Error('Title not found in your library.');
+  return this.saveMatch(groupId,await this.manualMatch(item.kind==='movie'?'movie':'tv',tmdbId));
+ }
+ async manualMatch(media,tmdbId){
   if(!Number.isSafeInteger(tmdbId)||tmdbId<1)throw Error('Invalid TMDB ID.');
-  const media=item.kind==='movie'?'movie':'tv',r=await this.api(media+'/'+tmdbId,{language:'en-US'});
+  const r=await this.api(media+'/'+tmdbId,{language:'en-US'});
   if(r.id!==tmdbId)throw Error('TMDB returned a different title. Please retry.');
-  this.metadata[groupId]={...await this.matchedRecord(r,media),manual:true};this.put('artwork',this.metadata);return this.metadata[groupId];
+  return {...await this.matchedRecord(r,media),manual:true};
+ }
+ saveMatch(groupId,record){
+  this.metadata[groupId]=record;this.put('artwork',this.metadata);return record;
  }
  async matchedRecord(r,media){
   const key=media+'-'+r.id,poster=await this.image(r.poster_path,'poster',key),backdrop=await this.image(r.backdrop_path,'backdrop',key);

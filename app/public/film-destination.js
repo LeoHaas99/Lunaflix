@@ -7,7 +7,7 @@ export function needsMovieYear(kind, name) {
 
 // Reserve version numbers across folders and extensions. A linked version
 // may have a different spelling on disk from the title on its card.
-export function importNames(kind, items) {
+export function importNames(kind, items, otherNames = []) {
   const stem = name => name.split(/[\\/]/).at(-1).replace(/\.[^.]+$/, '');
   const existing = new Set();
   for (const item of items) {
@@ -18,7 +18,7 @@ export function importNames(kind, items) {
     if (kind === 'movie' && version && item.year && item.title)
       existing.add(exactKey('(' + item.year + ') ' + item.title + version[0]));
   }
-  const selected = new Set();
+  const selected = new Set(otherNames.map(name => exactKey(stem(name))));
   return (name, action) => {
     const title = stem(name);
     const repeated = kind === 'movie' && selected.has(exactKey(title));
@@ -138,5 +138,5 @@ export function filmDestination({root, folders, suggestion, replacePath, sourceN
   if (coDirected) element.append(links);
   update();
   const directorLinks = () => coDirected ? {tmdbId: suggestion.tmdbId, selected: checks.filter(c => !c.check.disabled && c.check.checked).map(c => c.d.key)} : null;
-  return {element, folder, directory, directorLinks};
+  return {element, folder, directory, directorLinks, needsFolder: select.value === 'new'};
 }

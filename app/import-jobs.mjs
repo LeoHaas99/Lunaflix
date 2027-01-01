@@ -36,7 +36,7 @@ export async function suggestMovieVersion(source, items, id, root, review) {
 export function planImport({kind, folder, files}, root, downloads, items, allowEarlierVideo = false) {
   if (!root || !['movie', 'series'].includes(kind)) throw Error('Choose Film or Series.');
   if (!Array.isArray(files) || !files.length || files.length > 300) throw Error('Choose between 1 and 300 files.');
-  const videos = new Map(), locks = new Set();
+  const videos = new Map(), locks = new Set(), matches = new Map();
   const entries = files.map(file => {
     const source = downloads.entries.get(file.sourceId);
     if (!source) throw Error('Scan Downloads again before importing.');
@@ -81,15 +81,25 @@ export function planImport({kind, folder, files}, root, downloads, items, allowE
       throw Error('Destination already exists: ' + name + '. Edit the name or review the duplicate.');
     if (!subtitle) videos.set(file.sourceId, {target, action});
     const replaceSnapshot = replace ? fs.lstatSync(replace) : null;
-    let directorLinks = null;
-    if (versionLink || file.directorLinks !== undefined) {
+    let directorLinks = null, importMatch = null;
+    if (versionLink || file.directorLinks !== undefined || file.matchId !== undefined) {
       if (kind !== 'movie' || subtitle || replace) throw Error('Director listings apply only to added films.');
       const movie = parseFile(target, root, kind, source.st.size);
       if (!movie) throw Error('Choose a movie folder included in library scans.');
+      const groupId = versionLink?.groupId ?? movie.groupId;
+      let match = source.filmMatch;
+      if (file.matchId !== undefined) {
+        match = source.importMatches?.get(file.matchId);
+        if (action !== 'add' || !match) throw Error('Review the TMDB match for this film again.');
+        if (matches.has(groupId) && matches.get(groupId) !== file.matchId)
+          throw Error('Two different TMDB films would share a title and year. Edit one filename.');
+        matches.set(groupId, file.matchId);
+        importMatch = {groupId, record: match.record};
+      }
       if (file.directorLinks !== undefined)
-        directorLinks = {groupId: versionLink?.groupId ?? movie.groupId, record: importDirectorRecord(file.directorLinks, source.filmMatch)};
+        directorLinks = {groupId, record: importDirectorRecord(file.directorLinks, match)};
     }
-    return {sourceId: file.sourceId, source, root, kind, folder: targetFolder, name, mediaName, target, action, replace, replaceSnapshot, replacedId, keys, directorLinks, versionLink};
+    return {sourceId: file.sourceId, source, root, kind, folder: targetFolder, name, mediaName, target, action, replace, replaceSnapshot, replacedId, keys, directorLinks, versionLink, importMatch};
   });
 }
 
