@@ -295,7 +295,8 @@
     <div class="setting-row"><h3>Dual TV</h3><button type="button" class="secondary" id="dualToggle" aria-describedby="dualStatus">Start Dual TV</button></div>
     <small id="dualStatus" role="status">Checking the connected TV…</small>
     <label><input type="checkbox" id="dualCalibration" disabled aria-describedby="dualCalibrationHint"> Allow PC mouse and keyboard for HDR calibration</label>
-    <small id="dualCalibrationHint">Close any Moonlight video first. This hides Lunaflix and shows your Windows desktop on the Moonlight TV. Turning this off or disconnecting restores the lock.</small>
+    <small id="dualCalibrationHint">Close any Moonlight video first. This shows your Windows desktop on the Moonlight TV. Save a profile there in Windows HDR Calibration. Lunaflix reapplies it each time Dual TV starts. Turning this off or disconnecting restores the lock.</small>
+    <small id="dualHdrProfile" role="status" hidden></small>
     <label><input type="checkbox" id="preferLocalRtx" disabled aria-describedby="localRtxHint"> Prioritize RTX Video on the connected LG</label>
     <small id="localRtxHint">When the LG plays 4K HDR or 4K Dolby Vision, Moonlight keeps RTX without a pause. Other movies on the LG pause Moonlight for about two seconds at startup and keep priority until closed.</small>
     <small>Start here before opening Moonlight. Windows may ask to create a temporary HDR display. Use the AIR-300 here and the LG arrows and OK in Moonlight. End Dual TV here to restore normal playback.</small>

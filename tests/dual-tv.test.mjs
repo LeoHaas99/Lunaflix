@@ -20,7 +20,7 @@ test('Windows guards both displays through monitor changes and reserves the Moon
  const options={cwd:fileURLToPath(new URL('..',import.meta.url)),windowsHide:true,timeout:20000};
  execFileSync(csc,['/nologo','/codepage:65001','/main:DualChecks','/out:'+exe,
   '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Management.dll',
-  ...['DualSession','DualSunshine','DualScreens','DualPointer','DualDisplay','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
+  ...['DualSession','DualSunshine','DualScreens','DualHdr','DualPointer','DualDisplay','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
     .map(name=>join('native',name+'.cs')),join('tests','DualChecks.cs')],options);
  execFileSync(exe,[],options);
 });
@@ -68,7 +68,7 @@ test('Moonlight keeps PC focus local and restores a hidden, blank library on Con
  execFileSync(csc,['/nologo','/platform:x64','/codepage:65001','/main:DualRemoteChecks','/out:'+exe,
   '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Management.dll',
   ...dlls.slice(0,2).map(d=>'/r:'+at(d)),
-  ...['DualHost','DualSession','DualSunshine','DualScreens','DualPointer','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
+  ...['DualHost','DualSession','DualSunshine','DualScreens','DualHdr','DualPointer','DualAudio','DualPlayer','DualMpcProfile','BlackScreenInput','SunshineStream']
     .map(name=>join('native',name+'.cs')),join('tests','DualRemoteChecks.cs')],options);
  execFileSync(exe,[],options);
 });
@@ -172,7 +172,10 @@ test('desktop toolbar and Settings share Dual TV actions and follow the host wit
  await toggle.onclick();
  assert.ok(toggle.disabled&&button.disabled);
  assert.equal(status.dataset.state,'pending');
- send({event:'ready',rate:120});await refresh();
+ send({event:'ready',rate:120,hdrProfile:'Moonlight HDR profile active · Moonlight.icc'});await refresh();
+ const profile=control('#dualHdrProfile');
+ assert.equal(profile.hidden,false);
+ assert.match(profile.textContent,/Moonlight\.icc/);
  assert.equal(status.dataset.state,'ready');
  assert.match(status.title,/120 Hz/);
  assert.equal(toggle.title,'End Dual TV');
@@ -185,7 +188,10 @@ test('desktop toolbar and Settings share Dual TV actions and follow the host wit
  assert.equal(status.dataset.state,'calibration');
  assert.match(status.title,/Windows desktop/);
  assert.equal(tv.status().calibrating,true);
+ send({event:'hdr',hdrProfile:'Saved · Updated.icc'});await refresh();
+ assert.equal(profile.textContent,'Saved · Updated.icc');
  connection(false);await refresh();
+ assert.equal(profile.textContent,'Saved · Updated.icc');
  assert.equal(calibration.checked,false);
  connection(true);await refresh();
  await toggle.onclick();
@@ -193,6 +199,7 @@ test('desktop toolbar and Settings share Dual TV actions and follow the host wit
  connection(false);await button.onclick();
  assert.ok(toggle.disabled);
  exit();await refresh();
+ assert.equal(profile.hidden,true);
  assert.equal(toggle.title,'Start Dual TV');
  offline=true;await refresh();
  assert.ok(toggle.disabled);

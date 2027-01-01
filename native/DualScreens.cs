@@ -218,13 +218,18 @@ internal sealed class DualScreens : IDisposable {
         return actual.Width==3840&&actual.Height==2160&&!local.IntersectsWith(actual)&&(canMove||previous==actual);
     }
     internal string DisplayProblem(bool canMove){
+        PathInfo output;
+        return DisplayProblem(canMove,out output);
+    }
+    string DisplayProblem(bool canMove,out PathInfo output){
+        output=default(PathInfo);
         var list=List();
         var paths=ActivePaths();
         var lg=PathFor(Primary,paths);
         if(!SameLG(list,lg))return "The connected LG is no longer the main 4K display.";
         if(owner==null||owner.HasExited||!list.Any(d=>d.name==Virtual&&IsOurs(d.id)&&(d.flags&5)==1))
             return "The Moonlight display is no longer active.";
-        var output=PathFor(Virtual,paths);
+        output=PathFor(Virtual,paths);
         string target=TargetFor(output);
         if(remoteTarget!=null&&target!=remoteTarget)return "Windows replaced the Moonlight display.";
         var area=Area(Current(Virtual));
@@ -233,5 +238,19 @@ internal sealed class DualScreens : IDisposable {
         if(!Hdr(output,false))return "Check HDR on the Moonlight display.";
         Remote=area;remoteTarget=target;
         return null;
+    }
+    // Resolve the current monitor instance on every color operation. Windows
+    // can reuse DISPLAY numbers when the temporary device disappears.
+    internal DualHdr.Target HdrTarget(){
+        PathInfo path;
+        if(remoteTarget==null||Virtual==null||Virtual==Primary||DisplayProblem(true,out path)!=null)
+            throw new InvalidOperationException("Cannot verify the Moonlight display.");
+        var monitor=new Display{size=Marshal.SizeOf(typeof(Display))};
+        for(int i=0;EnumDisplayDevices(Virtual,i,ref monitor,1);i++){ // EDD_GET_DEVICE_INTERFACE_NAME
+            if((monitor.flags&1)==0||String.IsNullOrEmpty(monitor.key)||String.IsNullOrEmpty(monitor.id)||
+               !remoteTarget.EndsWith("|"+monitor.id,StringComparison.OrdinalIgnoreCase))continue;
+            return new DualHdr.Target(path.target,path.sourceId,monitor.key);
+        }
+        throw new InvalidOperationException("Cannot identify the Moonlight color device.");
     }
 }

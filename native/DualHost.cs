@@ -27,6 +27,7 @@ internal sealed class DualHost : Form {
     readonly DualSession windows=new DualSession();
     readonly DualScreens screens;
     readonly DualPointer pointer;
+    readonly DualHdr hdr;
     readonly DualDisplayWatch display=new DualDisplayWatch();
     readonly DualAudio audio=new DualAudio();
     readonly DualSunshine sunshine=new DualSunshine();
@@ -35,7 +36,7 @@ internal sealed class DualHost : Form {
     readonly Stopwatch elapsed=Stopwatch.StartNew();
     DualPlayer here,there,yieldFrom;
     int holdingOverlay;
-    long checkAt,missing=-1;
+    long checkAt,missing=-1,profileCheckAt;
     bool connected,reloadOnConnect,ready,closing,starting,restored,localOnly,calibrating;
     Task opening;
     volatile bool canceled;
@@ -66,8 +67,9 @@ internal sealed class DualHost : Form {
     protected override CreateParams CreateParams{
         get{var p=base.CreateParams;p.ExStyle|=0x08000080;return p;}
     }
-    internal DualHost(DualScreens screens,DualPointer pointer){
+    internal DualHost(DualScreens screens,DualPointer pointer,DualHdr hdr=null){
         this.screens=screens;this.pointer=pointer;
+        this.hdr=hdr??new DualHdr(screens);
         Text="Lunaflix · Moonlight";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;BackColor=Color.Black;AutoScaleMode=AutoScaleMode.None;
         Controls.Add(web);
@@ -98,6 +100,8 @@ internal sealed class DualHost : Form {
         if(canceled)throw new OperationCanceledException();
         sunshine.Find();screens.CheckLocal();audio.Open();screens.Open();
         pointer.Update(screens.Local,screens.Remote);
+        // Set the display's HDR metadata before Sunshine starts capturing.
+        hdr.Restore();
         Bounds=screens.Remote;
         ShowWindow(Handle,0);
         for(int i=0;i<keys.Length;i++)
@@ -194,7 +198,7 @@ internal sealed class DualHost : Form {
             finally{starting=false;}
             if(canceled){Close();return;}
             Verify();
-            ready=true;tick.Start();Send(new {@event="ready",rate=screens.Rate});
+            ready=true;tick.Start();Send(new {@event="ready",rate=screens.Rate,hdrProfile=hdr.Status});
         }catch(Exception error){if(!canceled)Failed(error);Close();}
     }
     void Receive(Request request){
@@ -291,16 +295,24 @@ internal sealed class DualHost : Form {
             }
         }catch(Exception error){Finish(remote,false,error.Message);}
     }
+    void CaptureProfile(){
+        string previous=hdr.Status;
+        hdr.Capture();
+        if(hdr.Status!=previous)Send(new {@event="hdr",hdrProfile=hdr.Status});
+    }
     // The form owns the display and Sunshine. Hide only the library so
     // Windows apps on this screen can take normal PC focus during setup.
     internal void Calibration(bool enabled){
         if(enabled==calibrating)return;
         if(enabled){
             if(there!=null||holdingOverlay!=0)throw new Exception("Close the Moonlight video before calibration.");
+            hdr.BeginCalibration();
             calibrating=true;
             ShowWindow(Handle,0);
             pointer.Suspend();
+            profileCheckAt=0;
         }else{
+            CaptureProfile();
             PositionLibrary();
             calibrating=false;
             ShowLibrary();
@@ -356,6 +368,10 @@ internal sealed class DualHost : Form {
                 bool? live=localOnly?false:SunshineStream.Connected();
                 CheckDisplays(now,live);
                 if(!localOnly)UpdateConnection(now,live);
+                if(calibrating&&!localOnly&&!display.Retrying&&now>=profileCheckAt){
+                    profileCheckAt=now+1500;
+                    CaptureProfile();
+                }
             }
             UpdatePlayer(false);UpdatePlayer(true);
             // Leave the remote library below the outgoing black screen.
@@ -372,6 +388,7 @@ internal sealed class DualHost : Form {
     void ClosePlayers(){
         if(closing)return;
         canceled=closing=true;tick.Stop();
+        if(calibrating&&!localOnly)CaptureProfile();
         for(int i=0;i<keys.Length;i++)UnregisterHotKey(Handle,i+100);
         // Let both movies start closing before waiting for either one.
         if(here!=null)Clean(here.RequestClose);

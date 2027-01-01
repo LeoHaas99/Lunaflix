@@ -16,6 +16,7 @@ export function connectDualTV(post,toast){
  if(launcher!=='desktop'){panel.hidden=true;return;}
  const status=document.querySelector('#dualStatus'),priority=document.querySelector('#preferLocalRtx');
  const calibration=document.querySelector('#dualCalibration');
+ const hdrProfile=document.querySelector('#dualHdrProfile');
  const dialog=document.querySelector('#settingsDialog'),controls=document.querySelector('#dualControls');
  const toggle=document.querySelector('#dualQuickToggle'),details=document.querySelector('#dualQuickStatus');
  const icons={off:'circle-minus',pending:'jobs',ready:'circle-check',connected:'cast',calibration:'monitor',error:'alert'};
@@ -48,6 +49,8 @@ export function connectDualTV(post,toast){
   disable(wait);
   priority.checked=data.preferLocalRtx===true;
   calibration.checked=data.calibrating===true;
+  hdrProfile.hidden=!data.hdrProfile;
+  if(hdrProfile.textContent!==(data.hdrProfile||''))hdrProfile.textContent=data.hdrProfile||'';
   button.classList.toggle('primary',state==='on');
   button.classList.toggle('secondary',state!=='on');
   const playing=[data.local&&'this LG',data.remote&&'Moonlight'].filter(Boolean);

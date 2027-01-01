@@ -15,13 +15,15 @@ internal static class DualRemoteChecks {
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int command);
     static DualHost host;
     static readonly DualScreens screens=new DualScreens();
+    static readonly string profileFile=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"test-hdr.txt");
+    static string profile;
     static WebView2 web;
     static int result=1;
     static Process browser;
     [STAThread]static int Main(){
         Application.EnableVisualStyles();
         using(var pointer=new DualPointer())
-        using(host=new DualHost(screens,pointer)){
+        using(host=new DualHost(screens,pointer,new DualHdr(profileFile,()=>profile,name=>profile=name))){
             web=(WebView2)host.Controls[0];
             host.SetBounds(-25000,-25000,1600,900);
             host.Shown+=(s,e)=>Run();
@@ -123,13 +125,17 @@ internal static class DualRemoteChecks {
             screens.Local=new System.Drawing.Rectangle(assigned.Right,assigned.Y,assigned.Width,assigned.Height);
             host.Calibration(true);
             if(IsWindowVisible(host.Handle))throw new Exception("The library is covering calibration.");
+            profile="Moonlight.icc";
             host.Calibration(false);
+            if(File.ReadAllText(profileFile)!=profile)throw new Exception("Relocking lost the calibration.");
             if(!IsWindowVisible(host.Handle)||host.Bounds!=assigned||loads!=3)throw new Exception("The library did not return in place.");
             host.Calibration(true);
+            profile="Updated.icc";
             host.UpdateConnection(30000,false);
             host.UpdateConnection(32999,false);
             if(IsWindowVisible(host.Handle))throw new Exception("A brief interruption stopped calibration.");
             host.UpdateConnection(33000,false);
+            if(File.ReadAllText(profileFile)!=profile)throw new Exception("Disconnect lost the calibration.");
             if(!IsWindowVisible(host.Handle)||(GetWindowLong(host.Handle,-20)&8)==0)throw new Exception("Disconnect did not restore the library.");
             host.UpdateConnection(34000,true);
             await Expect("document.querySelector('#grid #first')?.matches(':focus')");

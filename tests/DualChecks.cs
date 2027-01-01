@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Web.Script.Serialization;
 using Result=DualDisplayWatch.Result;
@@ -99,8 +100,62 @@ internal static class DualChecks {
             Check(local.ScheduleRedraw(700,true));
         }
     }
+    static void CheckHdrProfiles(){
+        var file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"moonlight-hdr.txt");
+        string current=null;
+        int writes=0;
+        Action<string> apply=name=>{writes++;current=name;};
+        const string first="Wohnzimmer – Weiß 120 Hz.icc",second="New profile.ICM";
+        try{
+            var initial=new DualHdr(file,()=>current,apply);
+            initial.Restore();
+            Check(writes==0&&!File.Exists(file));
+            current="Existing default.icc";
+            initial.BeginCalibration();initial.Capture();
+            Check(!File.Exists(file));
+            current=null;
+            initial.BeginCalibration();
+            initial.Capture();
+            Check(!File.Exists(file));
+            current=first;initial.Capture();
+            Check(File.ReadAllText(file)==first&&initial.Status.Contains(first)&&writes==0);
+
+            // Model a freshly created display with no association.
+            current=null;
+            var next=new DualHdr(file,()=>current,apply);
+            next.Restore();
+            Check(writes==1&&current==first&&next.Status.Contains("active"));
+            next.Restore();
+            Check(writes==1);
+            next.BeginCalibration();
+            current=null;next.Capture();
+            Check(File.ReadAllText(file)==first);
+            current=second;next.Capture();
+            Check(File.ReadAllText(file)==second);
+
+            // Success from the write API alone is insufficient.
+            current="Other.icc";
+            var ignored=new DualHdr(file,()=>current,name=>{});
+            ignored.Restore();
+            Check(ignored.Status.Contains("could not confirm"));
+            ignored.BeginCalibration();ignored.Capture();
+            Check(File.ReadAllText(file)==second);
+            var missing=new DualHdr(file,()=>null,name=>{throw new FileNotFoundException();});
+            missing.Restore();Check(missing.Status.Contains("missing"));
+            var failed=new DualHdr(file,()=>{throw new InvalidOperationException();},apply);
+            failed.Restore();failed.Capture();
+            Check(File.ReadAllText(file)==second&&writes==1);
+            foreach(string invalid in new[]{@"..\elsewhere.icc",@"C:\other.icc","bad.txt",""}){
+                File.WriteAllText(file,invalid);
+                new DualHdr(file,()=>null,apply).Restore();
+                Check(writes==1);
+            }
+            using(var screens=new DualScreens())Check(Rejects(()=>screens.HdrTarget()));
+        }finally{File.Delete(file);}
+    }
     static void Main(){
         CheckSession();
+        CheckHdrProfiles();
         CheckDisplayChanges();
         CheckPointer();
         CheckRtxPriority();

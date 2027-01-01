@@ -60,7 +60,7 @@ export class DualTV {
  status(){
   return {state:this.state,error:this.error,connected:!!this.connected,rate:this.state==='on'?this.rate:undefined,
    local:this.slots.has('local'),remote:this.slots.has('remote'),preferLocalRtx:!!this.localRtx?.pending(),
-   calibrating:!!this.calibrating};
+   calibrating:!!this.calibrating,hdrProfile:this.state==='on'?this.hdrProfile:undefined};
  }
  async resume(available){
   // The background shortcut runs at sign-in. Duplicate launches, a manual
@@ -169,10 +169,11 @@ export class DualTV {
  }
  receive(m){
   if(m.event==='ready'&&this.state==='starting'){
-   this.rate=m.rate;this.state='on';
+   this.rate=m.rate;this.hdrProfile=m.hdrProfile;this.state='on';
    try{this.signIn?.set(true);}catch{this.error='Dual TV is on, but Windows could not save the sign-in preference.';}
    return;
   }
+  if(m.event==='hdr'&&this.state==='on'){this.hdrProfile=m.hdrProfile;return;}
   if(m.event==='calibration'&&this.state==='on'){
    // A late reply after a timeout is still useful unless a disconnect or
    // another request has superseded it.

@@ -10,6 +10,7 @@
 #dualQuickStatus:is([data-state=pending],[data-state=calibration]) .icon{color:light-dark(#945400,#ffd07a)}
 #dualQuickStatus[data-state=error] .icon{color:light-dark(#ba293e,#ff8d89)}
 #dualCalibrationHint{display:block;line-height:1.45}
+#dualTV #dualHdrProfile{color:var(--text);overflow-wrap:anywhere}
 #tvKeyboard{
  font-size:min(1.75vw,3vh);width:39em;max-width:90vw;max-height:92vh;
  padding:1.2em 1.4em 1.4em;border:1px solid #ffffff28;border-radius:1em;
