@@ -72,7 +72,17 @@ export function applyColors(theme){
  root.style.colorScheme=text==='#171717'?'light':'dark';
  root.dataset.scheme=root.style.colorScheme;
 }
+// Pick once at startup, before profile or theme changes can redraw the library.
+export function initWordmark(labels=document.querySelectorAll('.wordmark'),random=Math.random){
+ const designs=['current','crescent','cinema'];
+ const design=designs[Math.floor(random()*designs.length)];
+ if(design==='current')return;
+ for(const label of labels){
+  label.innerHTML=`<svg role="img" aria-label="Lunaflix"><use href="/icons.svg#wordmark-${design}"></use></svg>`;
+ }
+}
 export function createAppearance(post){
+ initWordmark();
  let saved={preset:'forest',...presets.forest},saving=false;
  const pointers=createPointers();
  function apply(theme){

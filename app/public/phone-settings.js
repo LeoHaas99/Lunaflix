@@ -1,6 +1,6 @@
 import {glyph} from './avatar-presets.js';
 import {watchUpdates} from './updates.js';
-import {presets,applyColors,playbackColors} from './theme.js';
+import {presets,applyColors,playbackColors,initWordmark} from './theme.js';
 import {languageCode,numberedTrack,savedTrack,trackNumber} from './audio.js';
 
 export function languageName(code){
@@ -111,6 +111,7 @@ export function subtitlePreferences(){
 }
 
 export function phoneSettings(){
+ initWordmark();
  const $=id=>document.getElementById(id);
  const root=document.documentElement;
  const settings=$('settings');

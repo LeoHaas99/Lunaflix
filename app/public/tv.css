@@ -55,6 +55,8 @@ body{font-family:"Segoe UI",system-ui,sans-serif}
 .rail .brand{margin:0 0 0 4px;align-self:flex-start}
 .rail .brand img,.profiles-brand img{width:40px;height:40px;object-fit:contain}
 .rail .brand span,.profiles-brand span{font:normal clamp(26px,1.7vw,43px)/1 Georgia,serif;letter-spacing:-.055em;color:var(--text)}
+.wordmark svg{display:block;width:3.6em;height:1.12em}
+html[data-scheme=light] .wordmark{--wordmark-ink:#251e18;--wordmark-gold:#955313}
 .rail-caption,.tool-label,.feature-copy .eyebrow,.editor-title .eyebrow{font:650 max(10px,calc(var(--meta) * .74))/1.3 "Segoe UI",sans-serif;letter-spacing:.15em;text-transform:uppercase}
 .rail-caption{color:var(--muted);margin:52px 10px 12px}
 .rail nav{display:grid;gap:4px;margin:0}

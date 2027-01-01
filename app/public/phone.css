@@ -51,6 +51,8 @@ header button,#shortcuts button,#navigation button,.row-link,.card,.close,.row-c
 }
 #brand { font-size:1.38rem; font-weight:770; letter-spacing:-.045em; }
 #brand img { object-fit:contain; }
+#brand .wordmark svg { display:block; width:min(106px,32vw); height:24px; }
+html[data-scheme=light] body:not(.at-home:has(#feature:not([hidden]))) .wordmark { --wordmark-ink:#251e18; --wordmark-gold:#955313; }
 header button:not(#brand),.close,#return,#save-shelf { flex:0 0 44px; }
 #profile { justify-content:flex-end; }
 #profile .name { display:none; }

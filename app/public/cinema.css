@@ -88,6 +88,8 @@ html[data-look=cinema] {
   .brand {display:inline-flex;gap:.46em;align-items:center;color:inherit;font:inherit;letter-spacing:normal}
   .brand img {width:2.4em;height:2.4em;object-fit:contain;flex:none;filter:drop-shadow(0 1px 3px #0003)}
   .brand span {color:inherit;font:800 1.32em/1 "Segoe UI",sans-serif;letter-spacing:.02em;text-transform:uppercase}
+  .wordmark svg {width:5.09em}
+  main[data-section=home]:not([data-row=search]) .wordmark {--wordmark-ink:initial;--wordmark-gold:initial}
   .topbar :is(.header-button,.rail-settings,.profile-chip),.topbar .search {
     position:relative;background:transparent;color:inherit;min-height:0;flex:none;border:0;padding:0;
     width:2.15em;height:2.15em;display:flex;align-items:center;justify-content:center;
