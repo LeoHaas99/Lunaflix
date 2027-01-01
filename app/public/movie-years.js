@@ -5,12 +5,8 @@ export function movieYearRows(years,columns){
  if(!Number.isInteger(columns)||columns<1)return [];
  const rows=[];
  for(let start=0;start<years.length;start+=columns){
-  const first=years[start],end=Math.min(start+columns,years.length),last=years[end-1];
-  const changes=[];
-  if(first!==last)for(let i=start;i<end;i++){
-   if(i===start||years[i]!==years[i-1])changes.push(i);
-  }
-  rows.push({start,label:first===last?first:first+' → '+last,changes});
+  const first=years[start],last=years[Math.min(start+columns,years.length)-1];
+  rows.push({start,label:first===last?first:first+' → '+last,mixed:first!==last});
  }
  return rows;
 }
@@ -25,24 +21,16 @@ export function connectMovieYears(grid){
  function select(card){
   const next=entries.get(card);
   if(next===active)return;
-  if(active)active.card.classList.remove('current-year');
   if(active?.row!==next?.row){
    if(active){
     const {row}=active;
     row.node.classList.remove('current');
-    row.value.textContent=row.label;
-    for(const marker of row.markers)delete marker.card.dataset.yearStart;
+    if(row.mixed)row.value.textContent=row.label;
    }
-   if(next){
-    next.row.node.classList.add('current');
-    for(const marker of next.row.markers)marker.card.dataset.yearStart=marker.year;
-   }
+   next?.row.node.classList.add('current');
   }
+  if(next&&next.row.value.textContent!==next.year)next.row.value.textContent=next.year;
   active=next;
-  if(next){
-   next.row.value.textContent=next.year;
-   card.classList.add('current-year');
-  }
  }
  function layout(){
   if(!years.length||!grid.offsetWidth)return;
@@ -55,7 +43,7 @@ export function connectMovieYears(grid){
    row.height=first.offsetHeight;
   }
   const previous=active?.card;
-  select(null);
+  active=null;
   entries.clear();
   for(const row of rows){
    row.node=document.createElement('div');
@@ -64,7 +52,7 @@ export function connectMovieYears(grid){
    row.value=document.createElement('strong');
    row.value.textContent=row.label;
    row.node.append(row.value);
-   if(row.changes.length){
+   if(row.mixed){
     const range=document.createElement('span');
     range.textContent=row.label;
     row.node.append(range);
@@ -73,7 +61,6 @@ export function connectMovieYears(grid){
     const card=grid.children[i];
     entries.set(card,{row,card,year:years[i]});
    }
-   row.markers=row.changes.map(i=>entries.get(grid.children[i]));
   }
   rail.replaceChildren(...rows.map(r=>r.node));
   select(previous||document.activeElement);
@@ -81,12 +68,15 @@ export function connectMovieYears(grid){
  }
  const observer=new ResizeObserver(layout);
  grid.addEventListener('focusin',e=>select(e.target));
- grid.addEventListener('focusout',()=>select(null));
+ grid.addEventListener('focusout',e=>select(e.relatedTarget));
  function point(e){
   if(!years.length||e.pointerType==='touch')return;
-  // A parked pointer can cross cards while the remote scrolls the grid.
-  if(document.documentElement.dataset.remote&&!e.movementX&&!e.movementY)return;
-  select(e.target.closest('.card'));
+  // Remote scrolling can fire pointerover under a parked mouse. The first
+  // real pointermove can report zero movement when the cursor reappears.
+  if(e.type==='pointerover'&&document.documentElement.dataset.remote)return;
+  // Keep the last year while crossing a gap. Only leaving the grid ends the hover.
+  const card=e.target.closest('.card');
+  if(card)select(card);
  }
  grid.addEventListener('pointerover',point);
  grid.addEventListener('pointermove',point);

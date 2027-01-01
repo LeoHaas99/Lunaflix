@@ -244,25 +244,21 @@ html[data-screen=tv] #gridViewport.with-years {--year-size:clamp(17px,1.24vw,42p
 }
 .movie-years>div {
  position:absolute;inset-inline:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
- gap:.28em;letter-spacing:-.02em;white-space:nowrap;
+ letter-spacing:-.02em;white-space:nowrap;
 }
 .movie-years>div::after {
  content:'';position:absolute;inset:12% -.42em 12% auto;width:1px;border-radius:3px;background:var(--line);
 }
 .movie-years strong {font-size:1.08em;font-weight:620}
 .movie-years strong:not(:only-child) {font-size:.915em;font-weight:560}
-.movie-years span {display:none;font-size:.78em;font-weight:480;color:var(--muted)}
+/* Keep the main number centered when the smaller range appears below it. */
+.movie-years span {
+ display:none;position:absolute;top:calc(50% + var(--year-size));
+ font-size:.78em;font-weight:480;color:var(--muted);
+}
 .movie-years .current strong {color:var(--year-accent);font-size:1.46em;font-weight:680}
 .movie-years .current span {display:block}
 .movie-years .current::after {width:3px;background:var(--library-focus)}
-#grid .card[data-year-start] {position:relative}
-#grid .card[data-year-start]:not(:has(>.expanded-preview))::after {
- content:attr(data-year-start);pointer-events:none;position:absolute;top:.65em;right:.7em;z-index:2;
- font:620 max(10px,calc(.56 * var(--year-size)))/1.2 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
- padding:.08em .38em .14em;border:1px solid #ffffff24;border-radius:.28em;
- color:white;background:#05090fd9;box-shadow:0 1px 4px #0002;
-}
-#grid .card.current-year[data-year-start]::after {background:var(--year-accent);color:var(--bg)}
 @media(max-width:1000px) {
  html[data-screen] #gridViewport.with-years {--year-size:14px}
 }

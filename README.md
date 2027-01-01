@@ -288,7 +288,7 @@ In **Collections**, sort by **Oldest first**, then choose **Filters → Show TV 
 
 **Release dates.** With TMDB connected, Lunaflix saves release dates for films and first air dates for series, including existing matches. Movie cards and browsing previews show the year. Open a title to see its full date when available. **Oldest first** and **Newest first** use the full date. A title with only a year follows dated titles in that year. Titles with no year or date come last.
 
-On desktop and TV, sort **Movies** by **Oldest first** or **Newest first** to see each row’s year or range on the left. Hover over a movie or move to it with the keyboard or remote to highlight its year. When the row spans several years, a small badge marks the first movie of each year in that row.
+On desktop and TV, sort **Movies** by **Oldest first** or **Newest first** to see each row’s year or range on the left. Hover over a movie or move to it with the keyboard or remote to highlight its year. When the row spans several years, the range stays visible below the highlighted year.
 
 **Watched episodes.** To skip the confirmation after finishing a TV episode, turn on **Settings → Display & playback → Automatically mark finished episodes as watched**. In Classic, look under **Playback** in Settings. This option is off by default and applies to the current profile on desktop, TV and phone. Movies still ask for confirmation.
 
