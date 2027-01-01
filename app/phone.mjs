@@ -316,6 +316,9 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     if(route==='/phone-worker.js'){
      const shell={name:'lunaflix-shell-'+appVersion,paths:Object.keys(assets).filter(p=>p!==route)};
      contents='self.phoneShell='+JSON.stringify(shell)+';\n'+contents;
+    }else if(route==='/phone-background.js'){
+     // Also change the module worker's entry script so browsers pick up the new offline shell.
+     contents='// Lunaflix '+appVersion+'\n'+contents;
     }
     res.writeHead(200,{'Content-Type':type}).end(contents);
     return;

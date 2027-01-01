@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createPhoneServer,validPhoneCode} from '../app/phone.mjs';
+import {appVersion} from '../app/updates.mjs';
 import {audioIndex,episodePreviews,overlayIndex,subtitleTracks,videoOptions} from '../app/phone-media.mjs';
 import {selectAudio,trackNumber,savedTrack} from '../app/public/audio.js';
 import {seasonSummary} from '../app/public/phone-episodes.js';
@@ -340,6 +341,9 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  for(const icon of manifest.icons)assert.equal((await fetch(base+icon.src)).headers.get('content-type'),'image/png');
  for(const script of ['/phone-worker.js','/phone-offline.js','/phone-subtitles.js','/updates.js','/movie-versions.js'])assert.match((await fetch(base+script)).headers.get('content-type'),/javascript/);
  const shell=await (await fetch(base+'/phone-worker.js')).text();
+ const background=await (await fetch(base+'/phone-background.js')).text();
+ assert.ok(background.startsWith('// Lunaflix '+appVersion+'\n'));
+ assert.ok(shell.includes('lunaflix-shell-'+appVersion));
  assert.match(shell,/\/phone-downloads\.css/);
  assert.match(shell,/\/phone-offline\.js/);
  assert.match(shell,/\/phone-sync\.js/);

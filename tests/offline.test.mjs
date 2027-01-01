@@ -83,15 +83,19 @@ test('only a secure, installed mobile window offers downloads',()=>{
 test('offline shell serves only local static files and upgrades never evict saved posters',async()=>{
  const events={},removed=[],cached=[];
  const script=await readFile(new URL('../app/public/phone-worker.js',import.meta.url),'utf8');
- const origin='https://lunaflix.local',paths=['/','/phone.js','/phone-player.svg'];
+ const origin='https://lunaflix.local',paths=['/','/phone.js','/phone-player.svg','/icons.svg'];
  const self={location:{origin},phoneShell:{name:'lunaflix-shell-new',paths},
   addEventListener(type,fn){events[type]=fn;},skipWaiting(){},clients:{claim(){}}};
  const caches={
   keys:async()=>['lunaflix-shell-old','lunaflix-shell-new','lunaflix-saved-posters'],
   delete:async key=>removed.push(key),
-  open:async()=>({addAll:async list=>cached.push(...list),match:path=>cached.includes(path)?new Response(path):null})
+  open:async()=>({addAll:async list=>{
+   const sprite=list.find(entry=>entry.url===origin+'/icons.svg');
+   assert.equal(sprite?.cache,'reload');
+   cached.push(...list.map(entry=>entry.url?new URL(entry.url).pathname:entry));
+  },match:path=>cached.includes(path)?new Response(path):null})
  };
- vm.runInNewContext(script,{self,caches,URL,Response,fetch:()=>assert.fail('Expected a cached asset')});
+ vm.runInNewContext(script,{self,caches,URL,Request,Response,fetch:()=>assert.fail('Expected a cached asset')});
  for(const event of ['install','activate']){
   let done;
   events[event]({waitUntil:work=>{done=work;}});
@@ -106,6 +110,7 @@ test('offline shell serves only local static files and upgrades never evict save
  }
  assert.equal(await (await request('/')).text(),'/');
  assert.equal(await (await request('/phone-player.svg?v=2')).text(),'/phone-player.svg');
+ assert.equal(await (await request('/icons.svg?v=2')).text(),'/icons.svg');
  for(const url of ['/api/catalogue','/api/login','/video/123','/artwork/movie-1-poster.jpg','https://other.test/phone.js'])
   assert.equal(request(url),undefined);
  assert.equal(request('/phone.js','POST'),undefined);

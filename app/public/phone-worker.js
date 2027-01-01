@@ -3,7 +3,9 @@
 const shell=self.phoneShell;
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(shell.name);
- await cache.addAll(shell.paths);
+ // An older sprite can still be fresh in the HTTP cache but lack the new wordmarks.
+ await cache.addAll(shell.paths.map(path=>path==='/icons.svg'
+  ?new Request(new URL(path,self.location.origin),{cache:'reload'}):path));
  await self.skipWaiting();
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

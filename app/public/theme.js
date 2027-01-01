@@ -78,7 +78,7 @@ export function initWordmark(labels=document.querySelectorAll('.wordmark'),rando
  const design=designs[Math.floor(random()*designs.length)];
  if(design==='current')return;
  for(const label of labels){
-  label.innerHTML=`<svg role="img" aria-label="Lunaflix"><use href="/icons.svg#wordmark-${design}"></use></svg>`;
+  label.innerHTML=`<svg role="img" aria-label="Lunaflix"><use href="/icons.svg?v=2#wordmark-${design}"></use></svg>`;
  }
 }
 export function createAppearance(post){

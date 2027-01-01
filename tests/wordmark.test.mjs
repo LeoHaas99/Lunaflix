@@ -15,7 +15,7 @@ test('one draw chooses matching lettering for the header and profile picker',asy
    assert.equal(header.innerHTML,'Lunaflix');
   }else{
    assert.match(header.innerHTML,/aria-label="Lunaflix"/);
-   assert.ok(header.innerHTML.includes(`/icons.svg#wordmark-${expected}`));
+   assert.ok(header.innerHTML.includes(`/icons.svg?v=2#wordmark-${expected}`));
    assert.ok(icons.includes(`<symbol id="wordmark-${expected}"`));
   }
  }
