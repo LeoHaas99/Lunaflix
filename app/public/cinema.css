@@ -205,11 +205,14 @@ html[data-look=cinema][data-screen=desktop] {
 }
 html[data-look=cinema][data-screen=tv] {
   .rail {
+    --rail-icon:1.25em;
+    /* The icon is centered in the collapsed rail. Mirror its inset after the longest label. */
+    --rail-inset:calc((var(--rail) - var(--rail-icon)) / 2);
     position:fixed;display:flex;flex-direction:column;align-items:stretch;z-index:7;
     inset:0 auto 0 0;width:var(--rail);flex-wrap:nowrap;gap:1vh;
     padding:2.4vh 0;border:0;overflow-x:hidden;overflow-y:auto;
     color:var(--base-text);font-size:var(--rail-type);scrollbar-width:none;
-    background:linear-gradient(90deg,var(--bg) 8%,transparent);transition:width .18s;
+    background:linear-gradient(90deg,var(--bg) 8%,transparent);interpolate-size:allow-keywords;transition:width .18s;
   }
   .rail .brand {margin:0;align-self:auto;gap:0;flex:none}
   .rail .brand img {width:var(--rail);height:min(4.15vw,8.5vh);object-fit:contain}
@@ -225,15 +228,15 @@ html[data-look=cinema][data-screen=tv] {
   .rail #libraryNav button.active::before {
     content:"";position:absolute;inset-inline-start:.75vw;width:.29vw;height:1.24em;border-radius:.2em;background:var(--focus-color);
   }
-  .rail :is(.rail-bottom button,#libraryNav button) .icon {width:var(--rail);height:1.25em;flex:none}
+  .rail :is(.rail-bottom button,#libraryNav button) .icon {width:var(--rail);height:var(--rail-icon);flex:none}
   .rail :is(.brand span,button>span:not(#chipAvatar)) {display:block;flex:none;white-space:nowrap;opacity:0}
   .rail .profile-chip #chipAvatar {display:grid;place-items:center;flex:none;width:var(--rail);height:1.8em;opacity:1}
   .rail .profile-chip #chipName {display:block;max-width:9em}
   .rail .profile-chip .avatar-tile {width:1.72em;height:1.72em}
   .rail .profile-chip>.icon {display:none}
   &:not([data-remote=on]) .rail:hover,&[data-remote=on] .rail:focus-within {
-    width:min(88vw,max(28vw,15em));color:var(--base-text);
-    background:linear-gradient(90deg,var(--bg) 0% 75%,transparent);
+    width:max-content;max-width:88vw;padding-inline-end:var(--rail-inset);color:var(--base-text);
+    background:linear-gradient(90deg,var(--bg) calc(100% - var(--rail-inset) / 2),transparent);
     :is(.brand span,button>span:not(#chipAvatar)) {opacity:1}
     :is(button:hover,button:focus) {background:linear-gradient(90deg,color-mix(in srgb,var(--focus-color) 18%,transparent),transparent);opacity:1}
     :is(button:focus,a:focus) {color:var(--focus-color);outline:none}
