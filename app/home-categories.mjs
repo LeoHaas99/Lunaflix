@@ -4,20 +4,36 @@ import {ownedFirst} from './recommendations.mjs';
 import {titleLogo} from './title-logos.mjs';
 import {themePools} from './home-themes.mjs';
 
-const day=86400000;
+const day=86400000,windowDays=30;
 const pools=themePools.map(pool=>pool.map(([name,rule])=>{
  const id=name.toLowerCase().replaceAll('’','').replace(/[^a-z0-9]+/g,'-').replace(/-$/,'');
  return {id,name,rule};
 }));
 const byId=new Map(pools.flat().map(theme=>[theme.id,theme]));
 
+// Alternate two halves of 30 themes. Shift each pool by a different amount
+// each cycle so the same ten themes don't keep appearing together.
+function scheduled(index,n){
+ const pool=pools[index],cycle=Math.floor(n/pool.length);
+ const start=n%pool.length<windowDays?0:windowDays;
+ return pool[start+(n+cycle*index)%windowDays];
+}
+
+function alternatives(index,n){
+ const pool=pools[index],today=scheduled(index,n);
+ const yesterday=scheduled(index,n-1),tomorrow=scheduled(index,n+1);
+ // Start on the opposite half, leaving the next daily picks available.
+ const start=(pool.indexOf(today)+windowDays)%pool.length;
+ return [...pool.slice(start),...pool.slice(0,start)].filter(t=>t!==today&&t!==yesterday&&t!==tomorrow);
+}
+
 export function dailyThemes(date,rotation=0){
  const n=Date.parse(date)/day;
  return pools.map((_,i)=>{
-  const pool=pools[(n+i)%pools.length];
-  // Manual rotations step back through each pool, skipping yesterday, today and tomorrow.
-  const back=rotation?2+(rotation-1)%(pool.length-3):0;
-  return pool[(n+pool.length-back)%pool.length];
+  const index=(n+i)%pools.length;
+  if(!rotation)return scheduled(index,n);
+  const options=alternatives(index,n);
+  return options[(rotation-1)%options.length];
  });
 }
 
@@ -27,7 +43,7 @@ function selectThemes(today,rotate,get,put){
  const saved=get('homeCategoryRotation'),sameDay=saved?.day===today;
  const rotation=(sameDay?saved.rotation:0)+(rotate?1:0);
  const n=Date.parse(today)/day;
- const recent=(saved?.recent??[]).filter(entry=>entry.day>n-30&&entry.day<=n);
+ const recent=(saved?.recent??[]).filter(entry=>entry.day>n-windowDays&&entry.day<=n);
  const current=recent.at(-1);
  if(sameDay&&!rotate&&current?.day===n&&current.ids.every(id=>byId.has(id))){
   return current.ids.map(id=>byId.get(id));
@@ -42,12 +58,18 @@ function selectThemes(today,rotate,get,put){
  const used=new Set(recent.flatMap(entry=>entry.ids));
  let picks=dailyThemes(today,rotation);
  if(picks.some(theme=>used.has(theme.id))){
-  const reserved=new Set(picks.map(theme=>theme.id));
-  // Prefer replacements furthest from their next scheduled appearance.
-  const spare=pools.flatMap(pool=>pool.map((theme,i)=>({
-   theme,days:(i+pool.length-n%pool.length)%pool.length
-  }))).filter(({theme})=>!used.has(theme.id)&&!reserved.has(theme.id)).sort((a,b)=>b.days-a.days);
-  picks=picks.map(theme=>used.has(theme.id)?spare.shift().theme:theme);
+  // Keep one pick per pool, even if a manual rotation used today's theme.
+  const available=t=>!used.has(t.id);
+  picks=picks.map((theme,i)=>{
+   if(available(theme))return theme;
+   const index=(n+i)%pools.length;
+   return alternatives(index,n).find(available)||pools[index].find(available);
+  });
+  // Older installations can have uneven numbers of picks across pools.
+  if(picks.includes(undefined)){
+   const spare=pools.flat().filter(t=>available(t)&&!picks.includes(t));
+   picks=picks.map(t=>t??spare.shift());
+  }
  }
  recent.push({day:n,ids:picks.map(t=>t.id),manual:rotation>0});
  put('homeCategoryRotation',{day:today,rotation,recent});

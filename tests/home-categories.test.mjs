@@ -110,17 +110,20 @@ test('a blocked contrast request retries the ordinary logo before falling back t
  assert.ok(!labels[1].removed);
 });
 
-test('ten stable daily themes rotate through 345 distinct filters with at least 30 days between repeats',()=>{
- const lastSeen=new Map(),filters=new Set();
+test('ten daily themes rotate through 600 distinct filters and vary their pairings',()=>{
+ const lastSeen=new Map(),filters=new Set(),sets=new Set();
+ assert.equal(themePools.length,10);
+ assert.ok(themePools.every(pool=>pool.length===60));
  for(let i=0;i<365;i++){
   const date=new Date(Date.parse(day)+i*86400000).toISOString().slice(0,10);
   const today=dailyThemes(date);
   assert.equal(today.length,10);
   assert.deepEqual(dailyThemes(date),today);
+  sets.add(today.map(t=>t.id).sort().join(','));
   for(const {id,rule} of today){
    if(lastSeen.has(id)){
     const gap=i-lastSeen.get(id);
-    assert.ok(gap>=30&&gap<=39,`${id} repeated after ${gap} days`);
+    assert.ok(gap>=30&&gap<90,`${id} repeated after ${gap} days`);
    }
    lastSeen.set(id,i);
    const {genres,anyGenres,keyword,anyKeywords,decade,language,minRuntime,maxRuntime}=rule;
@@ -129,7 +132,8 @@ test('ten stable daily themes rotate through 345 distinct filters with at least 
     decade,language,minRuntime,maxRuntime]));
   }
  }
- assert.equal(lastSeen.size,345);
+ assert.equal(sets.size,365);
+ assert.equal(lastSeen.size,600);
  assert.equal(filters.size,lastSeen.size);
 });
 
@@ -190,7 +194,10 @@ function setup(){
 }
 
 test('one background pass combines Discover, full-library matches and logos without adding suggestions to the library',async()=>{
- const {read,create,files,calls,art}=setup();
+ const {read,create,files,calls,art,db}=setup();
+ // A saved selection must survive an expanded schedule without changing today's rows.
+ const ids=['crime-runs-in-the-family',...dailyThemes(day).map(t=>t.id).filter(id=>id!=='crime-runs-in-the-family')].slice(0,10);
+ db.set('homeCategoryRotation',{day,rotation:0,recent:[{day:Date.parse(day)/86400000,ids}]});
  assert.equal(read().loading,true);
  assert.equal(read().loading,true);
  await setImmediate();
@@ -199,6 +206,7 @@ test('one background pass combines Discover, full-library matches and logos with
  assert.equal(loading,false);
  assert.equal(refreshIn,4000);
  assert.equal(rows.length,10);
+ assert.deepEqual(rows.map(r=>r.id),ids);
  assert.equal(calls.filter(c=>c.route==='discover/movie').length,10);
  assert.equal(calls.filter(c=>c.route.startsWith('movie/')).length,5);
  assert.ok(calls.some(c=>String(c.params.with_keywords).split('|').includes('10291')));
@@ -296,6 +304,47 @@ test('manual picks avoid the prior 29 days and are also protected on following d
  }
 });
 
+test('daily picks plus one rotation every day use all 600 themes in each rolling month across restarts',async()=>{
+ const {create,advance}=setup();
+ const poolOf=new Map(themePools.flatMap((pool,i)=>pool.map(([name])=>[name,i])));
+ const lastSeen=new Map();
+ advance(-12*3600000);
+ for(let i=0;i<120;i++){
+  for(const rotate of [false,true]){
+   const read=create();
+   read({rotate});await setImmediate();
+   const {rows}=read();
+   assert.equal(rows.length,10);
+   assert.equal(new Set(rows.map(r=>poolOf.get(r.name))).size,10);
+   for(const {id} of rows){
+    if(lastSeen.has(id))assert.ok(i-lastSeen.get(id)>=30,`${id} repeated on day ${i}`);
+    lastSeen.set(id,i);
+   }
+  }
+  if(i===29)assert.equal(lastSeen.size,600);
+  advance(86400000);
+ }
+});
+
+test('uneven older selections can use the last remaining themes without repeating a row',async()=>{
+ const {db,read}=setup();
+ const ids=dailyThemes(day).map(t=>t.id);
+ // An older rotation could borrow a second row from the same pool.
+ ids[0]=dailyThemes(day,1)[1].id;
+ db.set('homeCategoryRotation',{day,rotation:0,recent:[{day:Date.parse(day)/86400000,ids}]});
+ const seen=new Set(ids);
+ for(let i=1;i<60;i++){
+  read({rotate:true});await setImmediate();
+  const {rows}=read();
+  assert.equal(rows.length,10);
+  for(const {id} of rows){
+   assert.ok(!seen.has(id));
+   seen.add(id);
+  }
+ }
+ assert.equal(seen.size,600);
+});
+
 test('exhausting all complete sets recycles extra rotations before daily picks',async()=>{
  const {read,advance}=setup();
  const daily=new Set(),firstMonth=new Set();
@@ -307,16 +356,18 @@ test('exhausting all complete sets recycles extra rotations before daily picks',
   }
   if(i<29)advance(86400000);
  }
- for(let i=0;i<8;i++){
+ for(let i=0;i<34;i++){
   read({rotate:true});await setImmediate();
   const ids=read().rows.map(row=>row.id);
   assert.equal(new Set(ids).size,10);
   for(const id of ids){
    assert.ok(!daily.has(id));
-   if(i<4)assert.ok(!firstMonth.has(id));
+   if(i<30)assert.ok(!firstMonth.has(id));
+   else assert.ok(firstMonth.has(id));
    firstMonth.add(id);
   }
  }
+ assert.equal(firstMonth.size,300);
 });
 
 test('midnight switches themes, cached movie tags are reused, and a TMDB outage backs off',async()=>{
