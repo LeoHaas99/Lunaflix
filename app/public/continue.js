@@ -21,6 +21,11 @@ export function continueList(groups,progressFor,kind,sort){
 
 const resumeAfter=120;
 export const finished=p=>p?.completed||p?.duration>0&&p.position>=resumeAfter&&p.duration-p.position<=Math.max(120,p.duration*.05);
+// A whole-show Play starts with the premiere. A selection containing only
+// specials or unnumbered files still starts with the first available file.
+export function firstEpisode(ordered){
+ return ordered.find(f=>f.season>0&&f.episode>0)??ordered[0];
+}
 export function lastEpisode(file){
  const {episode,episodeEnd}=file;
  return Number.isInteger(episodeEnd)&&episodeEnd>=episode&&episodeEnd-episode<30?episodeEnd:episode;

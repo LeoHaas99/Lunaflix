@@ -6,20 +6,44 @@ export function clean(text) { return text.replace(/[._]/g,' ').replace(/\s+/g,' 
 export function showTitle(folder) {
  return clean(folder).replace(/\s*\(?(?:19|20)\d{2}.*$/,'').replace(/\s+(?:Season\s*\d+|S\d{1,2}\b|COMPLETE|1080p|2160p|720p).*$/i,'').trim() || clean(folder);
 }
-// Some miniseries use "Show 2 - Title" directly in the show folder or
-// inside a folder named after the part. Don't guess across season folders.
+// Some miniseries use "Show 2 - Title", "Show Part 2" or "Show Episode 2"
+// directly in the show folder or inside a folder named after the part.
 export function assignSeriesPart(item) {
  if(item.kind!=='series'||item.season!=null||item.episode!=null||!item.relative)return false;
  const parts=item.relative.split(path.sep),name=path.parse(item.relative).name;
  const ownFolder=parts.length===3&&parts[1]===name;
  if(parts.length!==2&&!ownFolder)return false;
  if(/\b(?:Season\s*|S)\d{1,2}\b/i.test(clean(parts[0])))return false;
- const part=name.match(/^(.+?)\s+(\d{1,3})\s+-\s+(.+)$/);
- if(!part||!Number(part[2])||clean(part[1]).toLowerCase()!==item.title.toLowerCase())return false;
+ const part=name.match(/^(?:(.+?)(?:\s+TV Series)?\s+)?(?:Part|Episode|Ep)\s+(\d{1,3})(?:\s+(.+))?$/i)
+  ||name.match(/^(.+?)\s+(\d{1,3})\s+-\s+(.+)$/);
+ if(!part||!Number(part[2]))return false;
+ // Accept an unprefixed "Ep 2" only inside its own identically named folder.
+ const show=item.title.replace(/\s+\((?:2160p|1080p|720p|480p)\b.*$/i,'');
+ if(part[1]?clean(part[1]).toLowerCase()!==show.toLowerCase():!ownFolder)return false;
  item.season=1;
  item.episode=Number(part[2]);
- item.episodeTitle=part[3];
+ item.episodeTitle=(part[3]||'').replace(/^-\s*/,'').replace(/\s*[([]?\b(?:2160p|1080p|720p|480p)\b.*$/i,'').trim();
  return true;
+}
+
+// Reviewed assignments follow the exact file, independent of its filename
+// numbering. Keep the path and file ID used for subtitles and viewer history.
+export function applyEpisodeAssignments(files,assignments){
+ for(const file of files){
+  if(file.kind!=='series')continue;
+  const entry=assignments[file.id];
+  if(!Number.isFinite(entry?.size)||!Number.isFinite(entry.mtimeMs)||entry.size!==file.size||entry.mtimeMs!==file.mtimeMs)continue;
+  const {season,episode,episodeTitle,show}=entry;
+  if(!Number.isSafeInteger(season)||season<0||!Number.isSafeInteger(episode)||episode<1)continue;
+  file.season=season;
+  file.episode=episode;
+  delete file.episodeEnd;
+  if(episodeTitle)file.episodeTitle=episodeTitle;
+  if(show){
+   file.title=file.collection=show;
+   file.groupId=id('series|'+show+'|');
+  }
+ }
 }
 export function parseFile(file, root, kind, size) {
  const relative = path.relative(root,file), parts = relative.split(path.sep), name = path.basename(file,path.extname(file));

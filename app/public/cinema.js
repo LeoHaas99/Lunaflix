@@ -4,6 +4,7 @@ import {missingTitle} from './director-filmography.js';
 import {searchKey} from './search.js';
 import {addMovieLogo} from './home-categories.js';
 import {movieVersions} from './movie-versions.js';
+import {firstEpisode} from './continue.js';
 
 const $ = selector => document.querySelector(selector);
 export const cinematic = () => document.documentElement.dataset.look === 'cinema';
@@ -288,8 +289,8 @@ export function decorateFeature(group, library, progress, detail) {
   heart.hidden = info.hidden = !group;
   if (!group) return;
   const play = $('#featureOpen');
-  const file = playbackVersion(group, progress) || group.files.toSorted((a,b) =>
-    (a.season ?? Infinity) - (b.season ?? Infinity) || (a.episode ?? Infinity) - (b.episode ?? Infinity))[0];
+  const file = playbackVersion(group, progress) || firstEpisode(group.files.toSorted((a,b) =>
+    (a.season ?? Infinity) - (b.season ?? Infinity) || (a.episode ?? Infinity) - (b.episode ?? Infinity)));
   if (file) {
     play.onclick = null;
     play.classList.add('play');

@@ -227,7 +227,8 @@ export function connectEpisodes(dialog, post) {
     const byId = new Map(files.map(file => [file.id, file]));
     const guides = new Map(), requests = new Map(), controller = new AbortController();
     function guide(file) {
-      if (file.season == null || file.episode == null || !library.artwork?.[file.groupId]?.tmdbId) return;
+      const match=library.artwork?.[file.groupId];
+      if (file.season == null || file.episode == null || !(match?.tmdbId || match?.local)) return;
       if (!guides.has(file.season)) {
         const task = post('series/episodes', {id:file.id}, controller.signal).catch(() => ({}));
         guides.set(file.season, task);

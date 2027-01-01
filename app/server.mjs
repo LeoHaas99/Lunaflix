@@ -39,7 +39,7 @@ import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {MovieFormats,automaticEdition,movieLabel} from './movie-formats.mjs';
 import {isVideo} from './public/subtitles.js';
-import {numberRange,scanRoot,assignMovieDates,assignSeriesPart,applyMovieVersionLinks} from './library.mjs';
+import {numberRange,scanRoot,assignMovieDates,assignSeriesPart,applyMovieVersionLinks,applyEpisodeAssignments} from './library.mjs';
 import {Artwork,libraryTitle} from './tmdb.mjs';
 import {folders,suggest,suggestMovieMatch,destination,receive} from './importer.mjs';
 import {Backups} from './backup.mjs';
@@ -70,6 +70,8 @@ if(applyMovieVersionLinks(items,get('movieVersionLinks',{}))){
 for(const item of items)if(assignSeriesPart(item))catalogueChanged=true;
 if(catalogueChanged)put('items',items);
 for(const item of items)numberRange(item);
+const episodeAssignments=get('episodeAssignments',{});
+applyEpisodeAssignments(items,episodeAssignments);
 const formats=new MovieFormats(get,put,install.phone?.ffmpeg,(file,details)=>{
  info.saveTechnical(file,details);
  playback.rememberDuration(file,details.duration);
@@ -259,6 +261,7 @@ async function scanOnce({manual}) {
      applyMovieVersionLinks(scanned,get('movieVersionLinks',{}));
      assignMovieDates(scanned,items);
     }else{
+     applyEpisodeAssignments(scanned,episodeAssignments);
      const prior=new Map(items.filter(f=>f.kind==='series').map(f=>[f.id,f]));
      for(const file of scanned)file.addedAt=prior.has(file.id)?prior.get(file.id).addedAt:Date.now();
     }

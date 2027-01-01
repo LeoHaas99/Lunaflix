@@ -3,6 +3,7 @@ import {promisify} from 'node:util';
 import path from 'node:path';
 import {stat} from 'node:fs/promises';
 import {lastEpisode,nextEpisode} from './public/continue.js';
+import {seasonLayout} from './episode-guide.mjs';
 
 const execute=promisify(execFile),day=86400000;
 const seconds=ms=>Number.isFinite(ms)?Math.round(ms/1000):0;
@@ -192,13 +193,17 @@ export function markerService({get,put,provider,ffmpeg='ffmpeg',art,items,guide}
  async function online(file,total){
   const id=art.metadata[file.groupId]?.tmdbId;
   if(!id||file.episodeEnd||get('onlineSegments',true)===false)return;
-  const query=new URLSearchParams({tmdb_id:id,season:file.season,episode:file.episode,duration_ms:Math.round(total*1000)});
+  const slots=seasonLayout(get,file.groupId,file.season,id),slot=slots?.[file.episode-1];
+  // Split and combined edits have different timelines from the broadcast.
+  if(slots&&(!slot||slot.episodeEnd||slots.some(s=>s!==slot&&s.episode===slot.episode&&s.season===slot.season)))return;
+  const season=slot?.season??file.season,episode=slot?.episode??file.episode;
+  const query=new URLSearchParams({tmdb_id:id,season,episode,duration_ms:Math.round(total*1000)});
   return provider.cached('intro',query.toString(),30*day,async()=>{
    const res=await provider.send('intro','https://api.theintrodb.org/v4/media?'+query);
    if(res.status===404||res.status===204)return null;
    if(!res.ok)throw Error('Timestamp lookup unavailable');
    const data=await res.json();
-   if(data.type!=='tv'||(data.episode!=null&&Number(data.episode)!==file.episode)||(data.season!=null&&Number(data.season)!==file.season))return null;
+   if(data.type!=='tv'||(data.episode!=null&&Number(data.episode)!==episode)||(data.season!=null&&Number(data.season)!==season))return null;
    return data.intro?.length||data.credits?.length?{intro:data.intro,credits:data.credits,preview:data.preview}:null;
   },7*day);
  }

@@ -1,4 +1,5 @@
 import {missingEpisodes} from './public/continue.js';
+import {cachedEpisodeGuide} from './episode-guide.mjs';
 import {localAirDate,missingAiredSeasons} from './public/collection-seasons.js';
 import {statistics,viewingHistory} from './viewing.mjs';
 import {diaryKey,resolveDiary} from './letterboxd-diary.mjs';
@@ -10,8 +11,8 @@ export function episodeCatalogue(files,art,get){
  const guides=new Map();
  return files.map(f=>{
   if(f.kind!=='series')return f;
-  const key='episodes.'+art[f.groupId]?.tmdbId+'.'+f.season;
-  if(!guides.has(key))guides.set(key,get(key)?.entries||{});
+  const key=f.groupId+'.'+f.season;
+  if(!guides.has(key))guides.set(key,cachedEpisodeGuide(get,f.groupId,f.season,art[f.groupId]));
   return guides.get(key)[(f.episodeEnd||f.episode)+1]?{...f,moreEpisodes:true}:f;
  });
 }
@@ -29,8 +30,8 @@ export function health(groups,metadata,get,p,language={},today=localAirDate()){
  const add=(type,g,detail)=>issues.push({type,id:g.id,title:g.title,detail});
  for(const g of groups){
   const meta=metadata[g.id],id=meta?.tmdbId;
-  if(!id)add('Match',g,'No verified TMDB match');
-  else{
+  if(!id&&!meta?.local)add('Match',g,'No verified TMDB match');
+  if(id){
    const key=g.kind+':'+id;
    if(matches.has(key))add('Match',g,'Same TMDB match as '+matches.get(key));
    matches.set(key,g.title);
@@ -71,7 +72,7 @@ export function health(groups,metadata,get,p,language={},today=localAirDate()){
    const dates=get('collectionSeasons.'+id)?.seasons;
    for(const {number} of missingAiredSeasons(dates,new Set(seasons.keys()),today))add('Episodes',g,'Missing season '+number);
    for(const [n,files] of seasons){
-    const missing=missingEpisodes(files,get('episodes.'+id+'.'+n)?.entries,today);
+    const missing=missingEpisodes(files,cachedEpisodeGuide(get,g.id,n,meta),today);
     if(missing.length)add('Episodes',g,'Season '+n+' · Check E'+missing.join(', E'));
    }
   }

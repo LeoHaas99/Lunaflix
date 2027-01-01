@@ -20,7 +20,7 @@ import {connectImportJobs} from './import-jobs.js';
 import {connectInboxCleanup} from './inbox-cleanup.js';
 import {inboxGroups} from './inbox-review.js';
 import {filmDestination,importNames,needsMovieYear} from './film-destination.js';
-import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
+import {continueFor,continueList,firstEpisode,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,shelfVoteCount,sortCatalogue,validReleaseDate} from './release-dates.js';
 import {connectMovieYears} from './movie-years.js';
@@ -844,7 +844,7 @@ function detail(id,wholeShow=false,previous=null){
  if(!files.length&&selection){detail(id,true);return;}
  current=id;const ordered=g.kind==='movie'?movieVersions(files):files.toSorted((a,b)=>(a.season??Infinity)-(b.season??Infinity)||(a.episode??Infinity)-(b.episode??Infinity)||a.path.localeCompare(b.path));
  const seasonQueue=selection?seasonPlayback(g,files,library.playback?.positions):null;
- const firstFile=ordered[0],p=selection?seasonQueue.here:progressFor(g),openOptions=previous?.options||same&&content.querySelector('.title-options')?.open;
+ const firstFile=g.kind==='series'?firstEpisode(ordered):ordered[0],p=selection?seasonQueue.here:progressFor(g),openOptions=previous?.options||same&&content.querySelector('.title-options')?.open;
  content.dataset.group=id;content.dataset.viewer=library.profile.id;
  const fullSeries=view==='series'&&g.kind==='series'&&!selection;
  const seasonNote=fullSeries?'<p class="muted season-lookup-note" role="status" hidden></p>':'';

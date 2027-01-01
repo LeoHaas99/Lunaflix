@@ -1,5 +1,54 @@
-// File identity and playback order come from the local scan. Keep the cached
-// provider seasons independent of any local placement of specials.
+// A local cut can split a broadcast episode, combine two, or include specials
+// in the regular sequence. Bind that layout to the matched show and map only
+// the returned guide. Never rewrite the shared provider cache.
+export function seasonLayout(get,groupId,season,tmdbId){
+  if(!tmdbId||!season)return;
+  const layout=get('episodeLayout.'+groupId+'.'+season);
+  if(layout?.tmdbId!==tmdbId||!Array.isArray(layout.slots)||!layout.slots.length)return;
+  if(!layout.slots.every(s=>Number.isSafeInteger(s?.episode)&&s.episode>0&&
+    (s.season===undefined||s.season===0)&&
+    (s.episodeEnd===undefined||Number.isSafeInteger(s.episodeEnd)&&s.episodeEnd>s.episode&&s.episodeEnd-s.episode<30)))return;
+  return layout.slots;
+}
+
+function arrangedGuide(slots,entries,specials){
+  if(!slots)return entries;
+  const guide={};
+  let last=0;
+  for(const [index,slot] of slots.entries()){
+    const source=slot.season===0?specials:entries;
+    const {episode,episodeEnd=episode}=slot;
+    if(slot.season!==0)last=Math.max(last,episodeEnd);
+    const first=source?.[episode];
+    if(!first)continue;
+    const details={...first};
+    if(slot.title)details.title=slot.title;
+    if(episodeEnd>episode){
+      const parts=[];
+      for(let n=episode;n<=episodeEnd;n++)if(source[n])parts.push(source[n]);
+      details.summary=parts.map(p=>p.summary).filter(Boolean).join(' ');
+      details.duration=parts.reduce((sum,p)=>sum+(p.duration||0),0);
+    }
+    if(slot.duration)details.duration=slot.duration;
+    guide[index+1]=details;
+  }
+  // Newly announced episodes must still prevent advancing past a gap.
+  for(const [n,entry] of Object.entries(entries)){
+    if(+n>last)guide[slots.length+Number(n)-last]=entry;
+  }
+  return guide;
+}
+
+export function cachedEpisodeGuide(get,groupId,season,match){
+  if(match?.local)return get('localEpisodes.'+groupId+'.'+season)||{};
+  const id=match?.tmdbId;
+  if(!id)return {};
+  const slots=seasonLayout(get,groupId,season,id);
+  const entries=get('episodes.'+id+'.'+season)?.entries||{};
+  const specials=slots?.some(s=>s.season===0)?get('episodes.'+id+'.0')?.entries:null;
+  return arrangedGuide(slots,entries,specials);
+}
+
 export function episodeGuide(art,get,put,now=Date.now) {
   const pending=new Map(),retry=new Map();
   async function readSeason(id,season){
@@ -38,9 +87,15 @@ export function episodeGuide(art,get,put,now=Date.now) {
   }
   return async ({groupId,season})=>{
     const match=art.metadata[groupId];
+    if(match?.local)return cachedEpisodeGuide(get,groupId,season,match);
     if(match?.media!=='tv'||!Number.isSafeInteger(match.tmdbId)||match.tmdbId<1||
        !Number.isSafeInteger(season)||season<0)return {};
     const entries=await readSeason(match.tmdbId,season);
+    const slotsForSeason=seasonLayout(get,groupId,season,match.tmdbId);
+    if(slotsForSeason){
+      const specials=slotsForSeason.some(s=>s.season===0)?await readSeason(match.tmdbId,0):null;
+      return arrangedGuide(slotsForSeason,entries,specials);
+    }
     const finale=Math.max(0,...Object.keys(entries).map(Number));
     if(!season||!finale||!art.items)return entries;
 
