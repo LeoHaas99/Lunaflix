@@ -23,6 +23,7 @@ import {filmDestination,importNames,needsMovieYear} from './film-destination.js'
 import {continueFor,continueList,missingEpisodes,remainingCountdown} from './continue.js';
 import {movieVersions} from './movie-versions.js';
 import {dateLabel,yearLabel,movieSeconds,runtimeSort,shelfVoteCount,sortCatalogue,validReleaseDate} from './release-dates.js';
+import {connectMovieYears} from './movie-years.js';
 import {isSubtitle,isVideo,pairSubtitle,subtitleNamesForVideo,validSubtitleSuffix} from './subtitles.js';
 import {createAppearance} from './theme.js';
 import {connectSettings} from './settings.js';
@@ -233,6 +234,7 @@ function filtered(discoverShelves=false,splitSeasons=false){
 // The drawer and the inline tabs use the same status handlers and reset path.
 $('#filterStatus').append($('.filters .watch-switch').cloneNode(true));
 const browse=connectBrowse(()=>{if(library){collections();render();}},post,resetCataloguePosition);
+const showMovieYears=connectMovieYears($('#grid'));
 const readShelfVotes=createShelfVotes(ids=>post('shelf-votes',{ids}),()=>{if($('#sort').value==='highlights')render();});
 const filmography=createFilmography((shelf,options,signal)=>post('directors/filmography',{shelf,...options},signal),render);
 const collectionFilms=createFilmography((id,options,signal)=>post('collections/filmography',{id,...options,tvFilter:browse.collectionTV,showHidden:$('#showHiddenTitles').checked},signal),render,(id,result)=>{
@@ -384,6 +386,7 @@ function render(){
  const row=cinema.prepare(view);
  if(view==='favorites'&&!cinematic()){navigateTo('home');return;}
  const saved=view==='favorites';
+ let datedMovies;
  const folderMode=view==='movie'&&movieLayout==='folders',folder=$('#collection').value,folderOverview=folderMode&&!folder;
  tools.setCatalogue(view,cinematic()&&folderMode);
  browse.enter(saved?'favorites':browseView(view,movieLayout),folderOverview);
@@ -526,6 +529,7 @@ function render(){
    const cards=items.map(shelf?s=>savedCard(s,library.artwork,esc,library.directorFamilies):titleCard).join('');
    return `<section class="favorite-group" aria-labelledby="saved-${kind}"><h2 id="saved-${kind}">${name} <span>${items.length}</span></h2><div class="favorite-grid${shelf?' saved-shelves':''}">${cards}</div></section>`;
   }).join(''):list.map(titleCard).join('');
+  if(movie&&!folderMode&&['oldest','newest'].includes($('#sort').value))datedMovies=list;
   if(includeCollectionMissing&&creditObserver)for(const el of document.querySelectorAll('#grid .missing-movie'))creditObserver.observe(el);
   if(home)renderContinuePages(list);
   if(cinematic()){
@@ -549,6 +553,7 @@ function render(){
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
   if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Open a movie, show, director or collection and select the heart to save it here.':$('#search').value?'No favorites match your search.':'No favorites in this category yet.';
  }finally{
+  showMovieYears(datedMovies,library.artwork);
   const movies=view==='home'&&cinematic()&&row!=='search'?groups.filter(g=>g.kind==='movie'):[];
   if(!movies.length)daily.hidden=true;
   categories.update(!!movies.length,JSON.stringify([library.artworkStatus?.configured,movies.map(g=>[g.id,library.artwork?.[g.id]?.tmdbId])]));

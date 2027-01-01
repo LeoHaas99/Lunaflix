@@ -53,7 +53,7 @@ test('clean startup serves the UI and keeps the catalogue local', async t => {
       assert.ok(ready,'temporary server started');
     }
     await start();
-    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/settings.js','/dialogs.css','/profile-transition.js','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/episodes.js','/favorites.js','/browse-defaults.js','/release-dates.js','/director-links.js','/film-destination.js','/discovery.js','/actor-shelf.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
+    for(const asset of ['/','/app.js','/cinema.js','/cinema.css','/settings.js','/dialogs.css','/profile-transition.js','/collection-links.js','/collection-picks.js','/collection-seasons.js','/series-detail-seasons.js','/episodes.js','/favorites.js','/browse-defaults.js','/release-dates.js','/movie-years.js','/director-links.js','/film-destination.js','/discovery.js','/actor-shelf.js','/lunaflix-logo.png','/favicon.ico'])assert.equal((await fetch(base+asset)).status,200,asset);
     assert.match((await fetch(base+'/director-names.js')).headers.get('content-type'),/javascript/);
     assert.match((await fetch(base+'/movie-versions.js')).headers.get('content-type'),/javascript/);
     const pointers=await fetch(base+'/pointers.svg');

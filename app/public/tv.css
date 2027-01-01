@@ -228,6 +228,44 @@ main:not([data-section=home]) .library>:not(#catalogueScroll){flex:none}
 main:not([data-section=home]) .section-head{margin-bottom:clamp(6px,.6vw,15px)}
 main:not([data-section=home]) #catalogueScroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding-block:6px;padding:5px 4px}
 #catalogueScroll:focus{outline:none}
+/* Release years scroll with the Movies grid. Preserve the number of columns. */
+#gridViewport.with-years {
+ position:relative;
+ --year-size:clamp(16px,1.13vw,38px);
+ --year-width:calc(5.52 * var(--year-size));
+ --year-accent:color-mix(in srgb,var(--library-focus) 78%,var(--text));
+ padding-inline-start:calc(var(--year-width) + 1.4 * var(--gap));
+}
+html[data-screen=tv] #gridViewport.with-years {--year-size:clamp(17px,1.24vw,42px)}
+.movie-years {
+ position:absolute;inset:0 auto 0 0;width:var(--year-width);pointer-events:none;
+ color:color-mix(in srgb,var(--text) 77%,var(--bg));
+ font:550 var(--year-size)/1.15 "Segoe UI Variable Text","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+}
+.movie-years>div {
+ position:absolute;inset-inline:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
+ gap:.28em;letter-spacing:-.02em;white-space:nowrap;
+}
+.movie-years>div::after {
+ content:'';position:absolute;inset:12% -.42em 12% auto;width:1px;border-radius:3px;background:var(--line);
+}
+.movie-years strong {font-size:1.08em;font-weight:620}
+.movie-years strong:not(:only-child) {font-size:.915em;font-weight:560}
+.movie-years span {display:none;font-size:.78em;font-weight:480;color:var(--muted)}
+.movie-years .current strong {color:var(--year-accent);font-size:1.46em;font-weight:680}
+.movie-years .current span {display:block}
+.movie-years .current::after {width:3px;background:var(--library-focus)}
+#grid .card[data-year-start] {position:relative}
+#grid .card[data-year-start]:not(:has(>.expanded-preview))::after {
+ content:attr(data-year-start);pointer-events:none;position:absolute;top:.65em;right:.7em;z-index:2;
+ font:620 max(10px,calc(.56 * var(--year-size)))/1.2 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+ padding:.08em .38em .14em;border:1px solid #ffffff24;border-radius:.28em;
+ color:white;background:#05090fd9;box-shadow:0 1px 4px #0002;
+}
+#grid .card.current-year[data-year-start]::after {background:var(--year-accent);color:var(--bg)}
+@media(max-width:1000px) {
+ html[data-screen] #gridViewport.with-years {--year-size:14px}
+}
 .shelf-preview{position:relative;isolation:isolate;display:flex;align-items:center;margin:clamp(6px,.7vw,16px) 0 0;height:var(--dock-height);padding:var(--dock-pad) clamp(16px,1.5vw,44px);overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--panel-text,var(--text))}
 .shelf-preview>div{display:flex;flex-direction:column;justify-content:center;gap:var(--dock-gap);width:76%;min-width:0;z-index:1}
 .shelf-preview p,.shelf-preview h3{margin:0}

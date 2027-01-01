@@ -859,6 +859,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/film-destination.js']='film-destination.js';
   assets['/movie-versions.js']='movie-versions.js';
   assets['/release-dates.js']='release-dates.js';
+  assets['/movie-years.js']='movie-years.js';
   assets['/browse-defaults.js']='browse-defaults.js';
   if(req.method==='GET' && Object.hasOwn(assets,url.pathname)) {
    const ext=path.extname(assets[url.pathname]);res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.png':'image/png','.webmanifest':'application/manifest+json'})[ext]});

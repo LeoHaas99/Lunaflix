@@ -339,7 +339,9 @@ function closePreview(){
 }
 function previewLayout(card){
  const shelf=card.closest('.shelf-results');
- const rect=card.getBoundingClientRect(),viewport=(shelf||$('#gridViewport')).getBoundingClientRect();
+ const area=shelf||$('#gridViewport');
+ // On Movies the left edge of the cards leaves the row's release year visible.
+ const rect=card.getBoundingClientRect(),viewport=(area.classList.contains('with-years')?$('#grid'):area).getBoundingClientRect();
  const bounds={
   left:Math.max(8,viewport.left),right:Math.min(innerWidth-8,viewport.right),
   top:Math.max(8,(shelf||$('#catalogueScroll')).getBoundingClientRect().top),bottom:innerHeight-8
