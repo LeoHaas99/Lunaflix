@@ -16,6 +16,8 @@ export function component(value){
 const safeTitle=s=>s.replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'');
 export function episodeCode(stem,relativePath=''){
  const match=stem.match(/(?<![\p{L}\p{N}])S(\d{1,2})E(\d{1,3})(E\d{1,3})?(?![\p{L}\p{N}])/iu)
+  // Some releases omit the separator before the title, e.g. S01E04Loves.
+  ||stem.match(/(?<![\p{L}\p{N}])S(\d{1,2})E(\d{2,3})(?=\p{L}{2})/iu)
   ||stem.match(/(?<![\p{L}\p{N}])(\d{1,2})x(\d{2})(?![\p{L}\p{N}])/iu);
  if(match)return {season:match[1],episode:match[2],extra:match[3],index:match.index,end:match.index+match[0].length};
  const folders=relativePath.split(/[\\/]/).slice(0,-1);

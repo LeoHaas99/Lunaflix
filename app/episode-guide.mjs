@@ -1,12 +1,9 @@
-// Only enrich seasons that are actually in the library. File identity, numbering
-// and playback always come from the local scan, even after a TMDB rematch.
+// File identity and playback order come from the local scan. Keep the cached
+// provider seasons independent of any local placement of specials.
 export function episodeGuide(art,get,put,now=Date.now) {
   const pending=new Map(),retry=new Map();
-  return async (file)=>{
-    const match=art.metadata[file.groupId],season=file.season;
-    if(match?.media!=='tv'||!Number.isSafeInteger(match.tmdbId)||match.tmdbId<1||
-       !Number.isSafeInteger(season)||season<0)return {};
-    const id=match.tmdbId,key=`episodes.${id}.${season}`,cached=get(key);
+  async function readSeason(id,season){
+    const key=`episodes.${id}.${season}`,cached=get(key);
     if(cached?.saved>now()-7*86400000)art.cacheHit?.();
     if(cached?.saved>now()-7*86400000||retry.get(key)>now()||!art.status().configured)
       return cached?.entries||{};
@@ -38,5 +35,33 @@ export function episodeGuide(art,get,put,now=Date.now) {
     };
     pending.set(key,load().finally(()=>pending.delete(key)));
     return pending.get(key);
+  }
+  return async ({groupId,season})=>{
+    const match=art.metadata[groupId];
+    if(match?.media!=='tv'||!Number.isSafeInteger(match.tmdbId)||match.tmdbId<1||
+       !Number.isSafeInteger(season)||season<0)return {};
+    const entries=await readSeason(match.tmdbId,season);
+    const finale=Math.max(0,...Object.keys(entries).map(Number));
+    if(!season||!finale||!art.items)return entries;
+
+    // A film can occupy the next local slot after a finale. Extend the guide
+    // only for a continuous run of uniquely named specials, so the player can
+    // verify the handoff to the next season without guessing across a gap.
+    const extra=art.items().filter(f=>f.groupId===groupId&&f.season===season&&f.episode>finale);
+    if(!extra.length)return entries;
+    const slots=Map.groupBy(extra,f=>f.episode),guide={...entries};
+    const used=new Set();
+    let specials;
+    for(let n=finale+1;slots.has(n);n++){
+      const files=slots.get(n),file=files[0];
+      if(files.length!==1||file.episodeEnd||!file.episodeTitle)break;
+      specials??=Object.values(await readSeason(match.tmdbId,0));
+      const title=file.episodeTitle.toLowerCase();
+      const matches=specials.filter(s=>s.title?.toLowerCase()===title);
+      if(matches.length!==1||used.has(title))break;
+      used.add(title);
+      guide[n]=matches[0];
+    }
+    return guide;
   };
 }

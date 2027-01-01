@@ -91,7 +91,10 @@ export async function backfillMovieDates(items){
 
 export function numberRange(item){
  if(item.kind!=='series'||item.episode==null||!item.relative)return;
- const result=path.basename(item.relative).match(/S(\d{1,2})E(\d{1,3})(?:\s*[-+&_.]?\s*E|\s*-\s*)(\d{1,3})(?!\d|[pi]\b)/i);
+ // Recheck cached ranges too. The end must be a whole number, not the
+ // beginning of an episode title such as "31st Century Fox" or "4-5-1".
+ delete item.episodeEnd;
+ const result=path.basename(item.relative).match(/S(\d{1,2})E(\d{1,3})(?:\s*[-+&_.]?\s*E|\s*-\s*)(\d{1,3})(?![\p{L}\p{N}]|-\d)/iu);
  if(result&&+result[1]===item.season&&+result[2]===item.episode&&+result[3]>item.episode&&+result[3]-item.episode<30)item.episodeEnd=+result[3];
 }
 

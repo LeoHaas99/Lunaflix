@@ -1,6 +1,6 @@
 {
   "name": "lunaflix",
-  "version": "0.93.47",
+  "version": "0.93.48",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },

@@ -133,6 +133,38 @@ test('episode rows keep local file controls, progress, unknown runtimes and next
   assert.match(started,/5m in/);
 });
 
+test('films placed after a finale use their own specials metadata, without altering either cached season',async()=>{
+  const movies=["Bender's Big Score",'The Beast with a Billion Backs',"Bender's Game",'Into the Wild Green Yonder'];
+  const finale={...file,season:5,episode:16};
+  const extras=movies.map((episodeTitle,i)=>({...finale,episode:17+i,episodeTitle}));
+  let items=[finale];
+  const db=new Map(),requests=[];
+  const art={
+    metadata:{show:{media:'tv',tmdbId:615}},items:()=>items,status:()=>({configured:true}),
+    async api(route){
+      requests.push(route);
+      if(route==='tv/615/season/5')return {season_number:5,episodes:[{episode_number:16,season_number:5,name:'Finale'}]};
+      assert.equal(route,'tv/615/season/0');
+      return {season_number:0,episodes:movies.map((name,i)=>({episode_number:[1,3,5,6][i],season_number:0,name,runtime:88}))};
+    }
+  };
+  const load=episodeGuide(art,key=>db.get(key),(key,value)=>db.set(key,value));
+  assert.deepEqual(Object.keys(await load(finale)),['16']);
+  assert.deepEqual(requests,['tv/615/season/5']);
+  items=[...extras.toReversed(),finale];
+  const guide=await load(extras[3]);
+  assert.deepEqual(Object.values(guide).map(e=>e.title),['Finale',...movies]);
+  assert.equal(guide[20].duration,88*60);
+  assert.deepEqual(Object.keys(db.get('episodes.615.5').entries),['16']);
+  assert.deepEqual(Object.keys(await load({...file,season:0})),['1','3','5','6']);
+  for(const other of [[],[{...extras[1],groupId:'other'}],[{...extras[1],episodeTitle:'Unrelated'}],
+    [{...extras[1],episodeTitle:movies[0]}],[extras[1],extras[1]]]){
+    items=[finale,extras[0],...other,extras[2]];
+    assert.deepEqual(Object.keys(await load(finale)),['16','17']);
+  }
+  assert.equal(requests.length,2);
+});
+
 test('episode metadata is keyed by matched show and season, coalesces reads and falls back to cache',async()=>{
   let now=1,online=true,configured=true;
   const db=new Map(),requests=[];

@@ -20,6 +20,21 @@ test('the fallback countdown only advances while the prompt is visible',()=>{
 
 const episode=n=>({id:String(n),episode:n,season:1,kind:'series',groupId:'g'});
 
+test('numeric titles do not make Next skip episodes, even with an old cached range',()=>{
+ for(const [season,n,title,oldEnd] of [[7,12,'31st Century Fox',31],[3,3,'4-5-1',4]]){
+  const file={...episode(n),season,episodeEnd:oldEnd,relative:'Show S0'+season+'E'+String(n).padStart(2,'0')+' - '+title+'.mkv'};
+  const next={...episode(n+1),season};
+  numberRange(file);
+  assert.equal(file.episodeEnd,undefined);
+  assert.equal(nextEpisode([file,next],file),next);
+ }
+ for(const suffix of ['E02','-02',' - 02','-E02',' - E02','+E02',' & E02']){
+  const file={...episode(1),relative:'Show.S01E01'+suffix+'.1080p.mkv'};
+  numberRange(file);
+  assert.equal(file.episodeEnd,2,suffix);
+ }
+});
+
 test('automatic next requires one exact successor and respects combined episodes',()=>{
  const [first,third,fourth]=[1,3,4].map(episode),files=[first,fourth,third];
  assert.equal(nextEpisode(files,first),undefined);

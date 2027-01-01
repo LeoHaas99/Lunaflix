@@ -28,6 +28,20 @@ test('scan lists only present files and duplicates distinguish remakes and episo
  assert.equal(duplicateCandidates('Test.Show.S01E02.mkv',[show]).length,1);assert.equal(duplicateCandidates('Test.Show.S01E03.mkv',[show]).length,0);
  const parsed=parseFile(path.join(hdd,'(2016) Arrival [Version 2].mkv'),hdd,'movie',99);assert.equal(parsed.title,'Arrival');assert.equal(parsed.edition,'[Version 2]');
 }));
+test('an episode title touching the code still goes to TV review and matches its slot',()=>fixture(async downloads=>{
+ const name='Futurama.S01E04Loves.Labours.Lost.in.Space.DVDRip.x264.mkv';
+ await fs.writeFile(path.join(downloads,name),'episode');
+ const existing={id:'ep',kind:'series',title:'Futurama',season:1,episode:4,path:'ep.mkv'};
+ const {files:[file]}=await new Downloads(downloads).scan([existing,{...existing,id:'next',episode:5}]);
+ assert.equal(file.kind,'series');
+ assert.deepEqual(file.duplicates.map(f=>f.id),['ep']);
+ const result=guess(file.name,file.kind);
+ assert.equal(result.title,'Futurama');
+ assert.equal(result.episode,'S01E04');
+ assert.equal(result.episodeTitle,'Loves Labours Lost in Space');
+ assert.equal(guess('TitleS01E04Title.mkv','series').episode,'');
+ assert.equal(guess('Show.S01E0405Title.mkv','series').episode,'');
+}));
 test('scan skips marked qBittorrent media until completion and separates episode filenames',()=>fixture(async downloads=>{
  const names=['Film.2024.mkv','Show_S02E03_Title.mkv','Other.Show.2x04.mkv','TitleS01E02.mkv','Another.mkv.!qB','Another.en.srt.!QB'];
  await Promise.all(names.map(name=>fs.writeFile(path.join(downloads,name),'data')));
