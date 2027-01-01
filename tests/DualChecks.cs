@@ -60,6 +60,32 @@ internal static class DualChecks {
         Check(watch.Failed(8001,true,false,true)==Result.FinishLocal);
         Check(watch.Failed(8001,true,false,false)==Result.Stop);
     }
+    static void CheckPointer(){
+        var lg=new Rectangle(0,0,3840,2160);
+        var right=new Rectangle(3840,0,3840,2160);
+        var edge=new DualPointer.Boundary(lg,right);
+        // Pixel coordinates are half-open. Preserve travel along the edge,
+        // including a fast diagonal move and exact corner hits.
+        Check(edge.Limit(new Point(3839,2159),lg)==new Point(3839,2159));
+        Check(edge.Limit(new Point(3840,0),lg)==new Point(3839,0));
+        Check(edge.Limit(new Point(4200,711),lg)==new Point(3839,711));
+        Check(edge.Limit(new Point(7679,2159),lg)==new Point(3839,2159));
+        Check(edge.Limit(new Point(7680,123),lg)==new Point(7680,123));
+        Check(edge.Limit(new Point(4000,2160),lg)==new Point(4000,2160));
+        // Leave other PC monitors accessible and respect their own edges.
+        var third=new Rectangle(3840,-1440,2560,1440);
+        Check(edge.Limit(new Point(5200,-10),lg)==new Point(5200,-10));
+        Check(edge.Limit(new Point(5200,10),third)==new Point(5200,-1));
+        Check(edge.Limit(new Point(5200,10),right)==new Point(3839,10));
+        var left=new DualPointer.Boundary(lg,new Rectangle(-3840,-120,3840,2160));
+        Check(left.Limit(new Point(-1,400),lg)==new Point(0,400));
+        Check(left.Limit(new Point(-300,-40),lg)==Point.Empty);
+        Check(left.Limit(new Point(4200,711),lg)==new Point(4200,711));
+        var above=new DualPointer.Boundary(lg,new Rectangle(0,-2160,3840,2160));
+        var below=new DualPointer.Boundary(lg,new Rectangle(0,2160,3840,2160));
+        Check(above.Limit(new Point(920,-2),lg)==new Point(920,0));
+        Check(below.Limit(new Point(920,2160),lg)==new Point(920,2159));
+    }
     static void CheckRtxPriority(){
         var area=System.Drawing.Rectangle.Empty;
         using(var local=new DualPlayer("local","a",area,null,true))
@@ -76,6 +102,7 @@ internal static class DualChecks {
     static void Main(){
         CheckSession();
         CheckDisplayChanges();
+        CheckPointer();
         CheckRtxPriority();
         var json=new JavaScriptSerializer();
         var numbers=json.Deserialize<int[]>(DualSunshine.Bindings());

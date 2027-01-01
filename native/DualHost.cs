@@ -26,6 +26,7 @@ internal sealed class DualHost : Form {
     static readonly StreamWriter output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     readonly DualSession windows=new DualSession();
     readonly DualScreens screens=new DualScreens();
+    readonly DualPointer pointer=new DualPointer();
     readonly DualDisplayWatch display=new DualDisplayWatch();
     readonly DualAudio audio=new DualAudio();
     readonly DualSunshine sunshine=new DualSunshine();
@@ -94,6 +95,7 @@ internal sealed class DualHost : Form {
         }
         if(canceled)throw new OperationCanceledException();
         sunshine.Find();screens.CheckLocal();audio.Open();screens.Open();
+        pointer.Update(screens.Local,screens.Remote);
         Bounds=screens.Remote;
         ShowWindow(Handle,0);
         for(int i=0;i<keys.Length;i++)
@@ -109,9 +111,12 @@ internal sealed class DualHost : Form {
             throw new InvalidOperationException("Could not return the Moonlight library to its display.");
     }
     void VerifyDisplays(){
-        string problem=screens.DisplayProblem(there==null);
-        if(problem!=null)throw new InvalidOperationException(problem);
-        PlaceLibrary(this,screens.Remote);
+        try{
+            string problem=screens.DisplayProblem(there==null);
+            if(problem!=null)throw new InvalidOperationException(problem);
+            PlaceLibrary(this,screens.Remote);
+            pointer.Update(screens.Local,screens.Remote);
+        }catch{pointer.Suspend();throw;}
     }
     void Verify(){
         if(localOnly||display.Retrying)throw new Exception("Wait for the Dual TV displays to reconnect.");
@@ -139,6 +144,7 @@ internal sealed class DualHost : Form {
     // browser must leave the local movie running and saving its position.
     void StopRemote(Exception error){
         localOnly=true;
+        pointer.Suspend();
         sunshine.Stop();
         connected=false;Send(new {@event="connection",connected});
         Failed(error);
@@ -243,6 +249,10 @@ internal sealed class DualHost : Form {
     protected override void WndProc(ref Message m){
         IntPtr result;
         if(windows.Handle(m.Msg,m.WParam,EndSession,out result)){m.Result=result;return;}
+        if(m.Msg==0x7e){ // WM_DISPLAYCHANGE: old coordinates may now be a physical monitor.
+            pointer.Suspend();
+            checkAt=0;
+        }
         if(m.Msg==0x312){
             int i=m.WParam.ToInt32()-100;
             if(i>=0&&i<keys.Length)Button(keys[i]);
@@ -356,7 +366,7 @@ internal sealed class DualHost : Form {
     void Restore(){
         if(restored)return;
         restored=true;
-        Clean(sunshine.Stop);Clean(audio.Dispose);Clean(screens.Dispose);
+        Clean(pointer.Dispose);Clean(sunshine.Stop);Clean(audio.Dispose);Clean(screens.Dispose);
         Clean(()=>sunshine.Restore(windows.Ending));
         tick.Dispose();
     }

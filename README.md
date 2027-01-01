@@ -83,6 +83,8 @@ On the desktop toolbar, the icon next to the two screens shows a minus when Dual
 
 On the connected LG, the Lunaflix controls take over when the movie reaches fullscreen. Press **Down** on the AIR-300 or move the mouse. No initial click is needed. This only changes the local Dual TV player.
 
+**PC mouse.** While Dual TV is on, the pointer stops at the edge of the Moonlight display, even while waiting for a connection. You can still move between physical monitors. Ending Dual TV removes the boundary automatically.
+
 **NVIDIA RTX Video.** Both TVs can display native HDR. [NVIDIA’s RTX Video enhancements](https://nvidia.custhelp.com/app/answers/detail/a_id/5448) apply to one video at a time. **Prioritize RTX Video on the connected LG** in Dual TV settings is off by default. Changes apply the next time you start a movie on the LG.
 
 With priority on, Lunaflix checks the LG movie’s main video track. If it confirms 4K or higher with HDR10, HDR10+, HLG or Dolby Vision, Moonlight can keep RTX without a pause. This includes widescreen movies with the black bars cropped off. A filename alone cannot trigger this exception.
