@@ -85,7 +85,7 @@ async function movieInfo(art,id){
 // One background pass shared by every screen. Use the artwork service's rate
 // limiter and leave room for interactive requests. Home never waits on TMDB.
 export function homeCategories(art,get,put,now=Date.now){
- let loading=false,retryAfter=0;
+ let active=null,retryAfter=0;
  const cache=new Map();
  function read(key){
   if(!cache.has(key))cache.set(key,get('home.'+key));
@@ -97,10 +97,11 @@ export function homeCategories(art,get,put,now=Date.now){
   cache.set(key,value);
  }
  const stale=(key,days)=>!(read(key)?.saved>now()-days*day);
- async function refresh(themes,today,owned){
+ async function refresh(pass,themes,today,owned){
   let failures=0;
   try{
    for(const {id,rule} of themes){
+    if(pass!==active)return;
     if(!stale(id,7))continue;
     try{
      const page=await art.api('discover/movie',discover(rule,today));
@@ -108,11 +109,13 @@ export function homeCategories(art,get,put,now=Date.now){
      save(id,{titles:creditMovies(page.results.filter(t=>t&&!t.adult&&!t.video))});
     }catch{failures++;}
    }
+   pass.discovering=false;
    // Load logos for the first visible tiles first, then index the whole library.
    const lists=themes.map(t=>read(t.id)?.titles||[]);
    const queue=new Set([...owned.slice(0,8),...lists.flatMap(list=>list.slice(0,7).map(t=>t.tmdbId)),...owned,...lists.flat().map(t=>t.tmdbId)]);
    let consecutive=0;
    for(const id of queue){
+    if(pass!==active)return;
     if(!stale(id,60))continue;
     if(localDateKey(now())!==today)break;
     try{
@@ -124,12 +127,16 @@ export function homeCategories(art,get,put,now=Date.now){
     }
    }
   }finally{
-   retryAfter=failures?now()+5*60000:0;
-   loading=false;
+   if(pass===active){
+    retryAfter=failures?now()+5*60000:0;
+    active=null;
+   }
   }
  }
  return ({rotate=false}={})=>{
   const today=localDateKey(now()),themes=selectThemes(today,rotate===true,get,put);
+  // Let an in-flight lookup finish, then stop fetching the previous set's logos.
+  if(rotate===true||active&&active.day!==today)active=null;
   const files=art.items(),links=get('movieDirectorLinks',{});
   const movies=new Map(),logos={};
   for(const f of files){
@@ -156,13 +163,13 @@ export function homeCategories(art,get,put,now=Date.now){
    const {byTmdbId}=matchFilmLibrary(list,files,art.metadata,links);
    rows.push({id,name,titles:ownedFirst(list,byTmdbId)});
   }
-  if(needsRefresh&&!loading&&now()>=retryAfter&&art.status().configured){
-   loading=true;
+  if(needsRefresh&&!active&&now()>=retryAfter&&art.status().configured){
+   active={day:today,discovering:true};
    // Prioritize recent additions when the library is being indexed for the first time.
-   void refresh(themes,today,ids.slice().sort((a,b)=>movies.get(b)-movies.get(a)));
+   void refresh(active,themes,today,ids.slice().sort((a,b)=>movies.get(b)-movies.get(a)));
   }
   const midnight=new Date(now()).setHours(24,0,0,0);
   const refreshIn=Math.max(1000,Math.min(midnight-now(),retryAfter>now()?retryAfter-now():30*60000));
-  return {day:today,rows,logos,loading,refreshIn};
+  return {day:today,rows,logos,loading:!!active,loadingRows:!!active?.discovering,refreshIn};
  };
 }

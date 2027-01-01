@@ -140,6 +140,7 @@ progress::-moz-progress-bar { background:var(--overlay-accent); }
 .frame .badge { top:50%; left:50%; transform:translate(-50%,-50%); width:2.5rem; height:2.5rem; }
 .frame .icon { width:1.3rem; height:1.3rem; }
 .daily-categories h2 { font-size:clamp(1.13rem,4.8vw,1.38rem); letter-spacing:-.028em; padding-block:.55rem; }
+#rotateCategories { scroll-margin-bottom:calc(5rem + var(--safe-bottom)); }
 .landscape-tile .frame { container-type:inline-size; margin:0; }
 .landscape-tile .frame :is(small,progress,.badge,.availability) { z-index:1; }
 .landscape-tile .frame .badge,.cover .badge:has([href$="#eye"]) { inset:.35rem auto auto .35rem; width:1.35rem; height:1.35rem; border:none; transform:none; }

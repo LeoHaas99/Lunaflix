@@ -252,7 +252,7 @@ function dailyCardKey({title,art}){
  return [title.id,title.title,art.tmdbId,art.logo,library.artwork?.[title.id]?.backdrop||art.backdrop,
   watched(title),progress?.position,progress?.duration];
 }
-const updateCategories=connectCategories(()=>post('home/categories'),(rows,logos)=>{
+const categories=connectCategories(rotate=>post('home/categories',{rotate}),(rows,logos)=>{
  const restore=keepFocus(daily),byId=new Map(groups.map(g=>[g.id,g]));
  cardLogos.seed(logos);
  const size=landscapePageSize();
@@ -288,7 +288,8 @@ const updateCategories=connectCategories(()=>post('home/categories'),(rows,logos
  });
  daily.hidden=!rows.length;
  restore();
-});
+},{daily,notify:toast});
+daily.append(categories.button);
 let seasonCards=new Map();
 const hiddenKey=g=>(g.kind==='series'?'tv:':'movie:')+g.art.tmdbId;
 const pendingHidden=new Set();
@@ -550,7 +551,7 @@ function render(){
  }finally{
   const movies=view==='home'&&cinematic()&&row!=='search'?groups.filter(g=>g.kind==='movie'):[];
   if(!movies.length)daily.hidden=true;
-  updateCategories(!!movies.length,JSON.stringify([library.artworkStatus?.configured,movies.map(g=>[g.id,library.artwork?.[g.id]?.tmdbId])]));
+  categories.update(!!movies.length,JSON.stringify([library.artworkStatus?.configured,movies.map(g=>[g.id,library.artwork?.[g.id]?.tmdbId])]));
   if(cinematic()&&(folderOverview||view==='collections'||saved))decorateShelves($('#grid'),favoriteTargets,favorites.targets);
   restore();restoreRecent();
  }

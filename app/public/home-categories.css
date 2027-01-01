@@ -1,3 +1,20 @@
+#rotateCategories {
+ display:flex;align-items:center;justify-content:center;gap:.55em;
+ width:fit-content;min-width:12em;min-height:44px;margin:1.6em auto .6em;padding:.75em 1.25em;
+ font-size:var(--cinema-type,1rem);font-weight:600;line-height:1.2;
+ color:var(--text);background:color-mix(in srgb,currentColor 10%,transparent);
+ border:1px solid var(--line);border-radius:var(--round,8px);scroll-margin-block:2em;
+}
+#rotateCategories .icon {width:1.28em;height:1.28em}
+#rotateCategories:hover {background:color-mix(in srgb,currentColor 18%,transparent)}
+#rotateCategories:focus-visible,html[data-remote=on] #rotateCategories:focus {
+ outline:3px solid var(--focus-color,var(--highlight));outline-offset:3px;
+}
+#rotateCategories[aria-busy=true] {cursor:progress}
+@media (prefers-reduced-motion:no-preference) {
+ #rotateCategories[aria-busy=true] .icon {animation:rotate-categories 1s linear infinite}
+ @keyframes rotate-categories {to {transform:rotate(360deg)}}
+}
 .movie-brand {
  position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;
  background:linear-gradient(to top,rgba(5,8,14,.72),rgba(5,8,14,.24) 35%,transparent 70%);

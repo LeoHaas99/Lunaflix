@@ -1,4 +1,5 @@
 import {missingTitle} from './director-filmography.js';
+import {glyph} from './avatar-presets.js';
 
 // Ownership comes from the PC. Only the ordering inside the library depends
 // on the current viewer, so different profiles share the same TMDB cache.
@@ -135,35 +136,82 @@ export function connectCardLogos(load){
 }
 
 // Refresh only on Home. A sleeping client checks the PC's day again on return.
-export function connectCategories(load,paint){
- let active=false,key,timer,pending=false,rows=[],logos={};
- async function refresh(){
+export function connectCategories(load,paint,{daily,notify}){
+ let active=false,key,timer,pending,rotating=false,rows=[],logos={};
+ const button=document.createElement('button'),label=document.createElement('span');
+ button.type='button';
+ button.id='rotateCategories';
+ button.hidden=true;
+ button.append(glyph('refresh'),label);
+ function busy(value){
+  rotating=value;
+  // Keep keyboard and remote focus on the button while the new rows load.
+  button.setAttribute('aria-disabled',String(value));
+  button.setAttribute('aria-busy',String(value));
+  label.textContent=value?'Rotating…':'Rotate categories';
+ }
+ busy(false);
+ button.onclick=()=>{
+  if(!active||rotating)return;
+  button.focus({preventScroll:true});
+  busy(true);
+  refresh(true);
+ };
+ async function refresh(rotate=false){
+  if(!active||document.hidden||pending&&!rotate)return;
   clearTimeout(timer);
-  if(!active||pending||document.hidden)return;
-  pending=true;
-  const requested=key;
+  // A click supersedes any ordinary poll already in flight.
+  const request={},requested=key;
+  pending=request;
   let delay=60000;
   try{
-   const data=await load();
-   if(!active||requested!==key)return;
+   const data=await load(rotate);
+   if(request!==pending||requested!==key)return;
+   delay=data.loading?5000:data.refreshIn||60000;
+   // Keep the old shelves in place through discovery, but don't wait for logos.
+   if(rotating&&data.loadingRows){delay=750;return;}
+   if(rotating&&!data.rows.length){
+    busy(false);
+    notify('No new categories available yet. Try again later.');
+    return;
+   }
    rows=data.rows;
    logos=data.logos||{};
-   delay=data.loading?5000:data.refreshIn||60000;
   }catch{
-   // A temporarily unreachable server should not empty the rows already on screen.
+   if(request===pending&&rotating){
+    busy(false);
+    notify('Couldn’t load new categories. Try again.');
+   }
+   return;
   }finally{
-   pending=false;
-   if(active)timer=setTimeout(refresh,requested!==key?0:delay);
+   if(request===pending){
+    pending=null;
+    timer=setTimeout(refresh,requested!==key?0:delay);
+   }
   }
-  if(active&&requested===key)paint(rows,logos);
+  paint(rows,logos);
+  button.hidden=!rows.length;
+  if(rotating){
+   busy(false);
+   if(document.activeElement!==button)return;
+   const first=daily.querySelector('section:not([hidden])');
+   first?.querySelector('.card')?.focus({preventScroll:true});
+   first?.scrollIntoView({block:'start',behavior:'instant'});
+  }
  }
- document.addEventListener('visibilitychange',refresh);
- return (enabled,libraryKey)=>{
+ document.addEventListener('visibilitychange',()=>refresh());
+ function update(enabled,libraryKey){
   const reload=enabled&&(!active||key!==libraryKey);
   active=enabled;
   key=libraryKey;
-  if(!enabled){clearTimeout(timer);return;}
+  if(!enabled){
+   clearTimeout(timer);
+   pending=null;
+   if(rotating)busy(false);
+   return;
+  }
   paint(rows,logos);
   if(reload)refresh();
- };
+ }
+ return {update,button};
 }

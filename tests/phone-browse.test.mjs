@@ -196,7 +196,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  const server=createPhoneServer({host:'127.0.0.1',password,publicDir:fileURLToPath(new URL('../app/public/',import.meta.url)),
   data:'.',items:()=>files,artwork:()=>art,movieDirectors:()=>credits,collections:()=>collections,profiles,
   readDirectorFamilies:people=>({directorFamilies:{[people.film[0].shelf]:'Winter'},familyLookupPending:false}),
-  readHomeCategories:()=>({rows:[],loading:true}),
+  readHomeCategories:({rotate}={})=>({rows:[],loading:true,rotate}),
   readShelfVotes:ids=>Object.fromEntries(ids.map(id=>[id,12])),
   cache:()=>({}),ready:async()=>{},onProgress:()=>{},onPreferences:p=>notices.push(p.id),
   favoritesFor,saveFavorite:(p,arg)=>favorites.set(p.id,updateFavorites(favoritesFor(p),arg,targets)),
@@ -212,6 +212,7 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  assert.equal((await post('/api/history',{action:'watched',id:'film',watched:true})).status,401);
  assert.equal((await fetch(base+season)).status,401);
  assert.equal((await fetch(base+'/api/home/categories')).status,401);
+ assert.equal((await post('/api/home/categories',{rotate:true})).status,401);
  assert.equal((await fetch(base+'/api/director-families')).status,401);
  assert.equal((await post('/api/shelf-votes',{ids:['film']})).status,401);
  for(const asset of ['phone-browse.js','phone-library.js','release-dates.js','director-names.js','theme.js','profile-transition.js','home-categories.js','director-filmography.js']){
@@ -222,6 +223,9 @@ test('mobile actions validate the viewer, origin, item and action and stay isola
  const get=route=>fetch(base+route,{headers});
  const catalog=await (await get('/api/catalogue')).json();
  assert.deepEqual(await (await get('/api/home/categories')).json(),{rows:[],loading:true});
+ assert.equal((await post('/api/home/categories',{rotate:true},{...headers,Origin:'https://example.com'})).status,403);
+ assert.equal((await post('/api/home/categories',{rotate:'true'},headers)).status,400);
+ assert.deepEqual(await (await post('/api/home/categories',{rotate:true},headers)).json(),{rows:[],loading:true,rotate:true});
  assert.equal(JSON.stringify(catalog).includes('private'),false);
  assert.equal(catalog.items[0].addedAt,15);
  assert.equal(catalog.items[4].addedAt,80);

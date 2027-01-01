@@ -348,6 +348,10 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     return json(res,401,{error:'Enter the phone access code.'});
    if(req.method==='GET'&&route==='/api/updates')return json(res,200,await updates());
    if(req.method==='GET'&&route==='/api/home/categories'&&readHomeCategories)return json(res,200,readHomeCategories());
+   if(req.method==='POST'&&route==='/api/home/categories'&&readHomeCategories){
+    if((await readJSON(req))?.rotate!==true)return json(res,400,{error:'Choose Rotate categories.'});
+    return json(res,200,readHomeCategories({rotate:true}));
+   }
    if(req.method==='POST'&&route==='/api/shelf-votes'&&readShelfVotes){
     const {ids}=await readJSON(req)||{};
     if(!Array.isArray(ids)||ids.length>8||ids.some(id=>typeof id!=='string'))return json(res,400,{error:'Choose up to eight titles.'});

@@ -15,7 +15,7 @@ const activeNav = () => $('#libraryNav button[aria-current="page"]:is(#navStats,
 const cards = (grid=$('#grid')) => [...grid.querySelectorAll('.card,.folder-card')].filter(visible);
 let onChange, lastMain, lastFocused, opener = new WeakMap(), stack = [];
 let editor=null, nativeSelect=null, lastKey=0;
-let railReturn=null, lastHeader=null, verticalFrom=null, verticalColumn=0;
+let railReturn=null, lastHeader=null, verticalFrom=null, verticalColumn=0, categoryReturn=null;
 const catalogue=()=>$('main').dataset.section!=='home';
 const cinema=()=>root.dataset.look==='cinema';
 const describe = el => {
@@ -255,6 +255,14 @@ function cinemaHome(el,key){
  const recent=el.closest('#recentShelf'),line=el.closest('.topbar,.feature-actions,#featurePicks,.section-head');
  const daily=el.closest('.daily-row'),row=el.closest('#grid,#recentGrid,.daily-row .continue-track');
  const shelves=()=>[$('#grid'),$('#recentGrid'),...document.querySelectorAll('.daily-row')].filter(r=>visible(r)&&r.querySelector('.card'));
+ if(el.id==='rotateCategories'){
+  if(up){
+   const last=shelves().at(-1);
+   const titles=last?cards(last):[];
+   focus(titles.find(card=>card.id===categoryReturn)||titles[0]);
+  }else if(left)enterRail(el);
+  return true;
+ }
  const selected=$('#grid .continue-page:not([inert]) .featured')||cards()[0];
  const tab=$('#homeRows [aria-pressed=true]');
  const kind=$('#continueKind [aria-pressed=true]');
@@ -267,6 +275,7 @@ function cinemaHome(el,key){
    const rows=shelves(),next=rows[rows.indexOf(daily||row)+(up?-1:1)];
    if(next)focus(nearest(el,cards(next),key)||cards(next)[0]);
    else if(up)focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
+   else if(daily){categoryReturn=el.id;focus($('#rotateCategories'));}
   }
   return true;
  }

@@ -50,6 +50,8 @@ In Cinema Settings, select a section on the left. On TV, press Up or Down to swi
 
 **Daily movie categories.** With TMDB connected, look below **Recently Added** on Home in Cinema or on your phone. On TV, press Down from either Home row. At midnight on the PC, Lunaflix picks ten of 345 themes. **Small Towns, Big Secrets** pairs a small-town setting with a mystery. **Life Behind the Crown** explores royal life. Each row appears once it has four matches and starts with movies you own, with unwatched titles first for the current viewer.
 
+Choose **Rotate categories** at the bottom of Home for a fresh set on all screens until midnight. On TV, press Down from the last row and then OK. Lunaflix takes you to the first new row.
+
 The daily schedule leaves 30–39 days between appearances of a theme. Lunaflix also remembers extra rotations for 30 days across screens and restarts. If you use all 34 full sets in that time, the oldest extra picks become available first. A movie can fit several themes.
 
 Dimmed **Not in library** cards open a description and links to search The Pirate Bay, 1337x, and EXT.to regardless of your browsing filters. Lunaflix checks your movie matches in the background, so the first set of rows can fill in gradually. If a logo is unavailable, the movie title appears over the artwork.

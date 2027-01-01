@@ -4,9 +4,55 @@ import {setImmediate} from 'node:timers/promises';
 import {dailyThemes,discover,homeCategories,fitsTheme} from '../app/home-categories.mjs';
 import {themePools} from '../app/home-themes.mjs';
 import {titleLogo} from '../app/title-logos.mjs';
-import {addMovieLogo,categoryTitles,connectCardLogos} from '../app/public/home-categories.js';
+import {addMovieLogo,categoryTitles,connectCardLogos,connectCategories} from '../app/public/home-categories.js';
 
 const day='2026-12-20';
+
+test('the Home button rotates once, ignores stale polls and waits for rows without waiting for logos',async t=>{
+ const node=()=>({setAttribute(k,v){this[k]=v;},append(){},focus(){document.activeElement=this;}});
+ let wake;
+ globalThis.document={createElement:node,createElementNS:node,addEventListener(_,listener){wake=listener;}};
+ const card=node(),messages=[],requests=[],painted=[];
+ let scrolled=0;
+ const daily={querySelector:()=>({querySelector:()=>card,scrollIntoView(){scrolled++;}})};
+ const load=rotate=>new Promise((resolve,reject)=>requests.push({rotate,resolve,reject}));
+ const {button,update}=connectCategories(load,rows=>painted.push(rows),{daily,notify:m=>messages.push(m)});
+ t.after(()=>{update(false);delete globalThis.document;});
+ update(true,'movies');
+ assert.equal(button.hidden,true);
+ requests[0].resolve({rows:['old']});
+ await setImmediate();
+ assert.equal(button.hidden,false);
+ wake();
+ button.onclick();
+ button.onclick();
+ assert.deepEqual(requests.map(r=>r.rotate),[false,false,true]);
+ requests[2].resolve({loading:true,loadingRows:true,rows:['partial']});
+ requests[1].resolve({rows:['stale']});
+ await setImmediate();
+ assert.equal(button['aria-busy'],'true');
+ assert.deepEqual(painted.at(-1),['old']);
+ wake();
+ assert.equal(requests[3].rotate,false);
+ requests[3].resolve({loading:true,loadingRows:false,rows:['new']});
+ await setImmediate();
+ assert.deepEqual(painted.at(-1),['new']);
+ assert.equal(document.activeElement,card);
+ assert.equal(scrolled,1);
+ assert.equal(button['aria-busy'],'false');
+ button.onclick();
+ requests[4].reject(Error('offline'));
+ await setImmediate();
+ assert.equal(messages.length,1);
+ assert.equal(button['aria-disabled'],'false');
+ assert.deepEqual(painted.at(-1),['new']);
+ button.onclick();
+ update(false);
+ requests[5].resolve({rows:['late']});
+ await setImmediate();
+ assert.equal(scrolled,1);
+ assert.deepEqual(painted.at(-1),['new']);
+});
 
 test('visible seasons share a lookup and get a late logo without replacing the cards',async t=>{
  let notify;
@@ -189,6 +235,32 @@ test('a manual rotation changes all ten rows until local midnight, even after re
  const tomorrow=ids(restarted().rows);
  assert.deepEqual(tomorrow,ids(dailyThemes('2026-12-21')));
  assert.ok(tomorrow.every(id=>!rotated.includes(id)));
+});
+
+test('rotating during logo indexing prioritizes the new themes and retires the old pass',async()=>{
+ const {read,art,calls}=setup();
+ const api=art.api,old=Promise.withResolvers(),fresh=Promise.withResolvers();
+ art.api=(route,params)=>{
+  if(route.startsWith('movie/'))return old.promise;
+  return api(route,params);
+ };
+ read();
+ await setImmediate();
+ const before=read();
+ assert.equal(before.loading,true);
+ assert.equal(before.loadingRows,false);
+ art.api=async(route,params)=>{await fresh.promise;return api(route,params);};
+ assert.equal(read({rotate:true}).loadingRows,true);
+ old.reject(Error('old logo failed'));
+ await setImmediate();
+ assert.equal(read().loadingRows,true);
+ fresh.resolve();
+ await setImmediate();
+ const after=read();
+ assert.equal(after.loading,false);
+ assert.equal(after.rows.length,10);
+ assert.ok(after.rows.every(row=>before.rows.every(prev=>prev.id!==row.id)));
+ assert.equal(calls.filter(c=>c.route==='discover/movie').length,20);
 });
 
 test('repeat rotations change every row and keep adjacent days out of the mix',()=>{

@@ -43,7 +43,8 @@ const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversi
   void loadSubtitles(active);
  }
 }});
-const browse=phoneBrowse({openGroup,openRelated,change,downloads,loadCategories:()=>api('/api/home/categories'),
+const browse=phoneBrowse({openGroup,openRelated,change,downloads,notify,
+ loadCategories:rotate=>api('/api/home/categories',rotate?{body:{rotate:true}}:undefined),
  loadVotes:ids=>api('/api/shelf-votes',{body:{ids}}),
  loadRecommendations:id=>api('/api/recommendations/'+id),loadLogos:ids=>api('/api/card-logos',{body:{ids}})});
 const episodes=episodeList({play,change:mark,api,handleError,downloads});

@@ -37,7 +37,7 @@ function chip(icon){
  return badge;
 }
 
-export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategories,loadLogos,loadRecommendations,loadVotes}){
+export function phoneBrowse({openGroup,openRelated,change,downloads,notify,loadCategories,loadLogos,loadRecommendations,loadVotes}){
  const cardLogos=connectCardLogos(loadLogos);
  const readVotes=createShelfVotes(loadVotes,()=>{if(screen?.filters.sort==='highlights')draw(true);});
  const search=$('search'),grid=$('grid'),form=$('filter-form'),dialog=$('filter-dialog');
@@ -328,7 +328,7 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
    drawSuggestions(results);
   }).catch(()=>{});
  }
- const updateCategories=connectCategories(loadCategories,(rows,logos)=>{
+ const categories=connectCategories(loadCategories,(rows,logos)=>{
   cardLogos.seed(logos);
   if(screen.view!=='home')return;
   const offsets=new Map([...daily.querySelectorAll('[data-row]')].map(row=>[row.dataset.row,row.scrollLeft]));
@@ -343,7 +343,7 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
    daily.append(section);
    cards.scrollLeft=offsets.get(id)||0;
   }
- });
+ },{daily,notify});
  function home(){
   const offsets=new Map([...$('rails').querySelectorAll('[data-row]')].map(row=>[row.dataset.row,row.scrollLeft]));
   $('rails').replaceChildren();
@@ -356,13 +356,14 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   $('rails').append(daily);
   const movies=library.groups.some(g=>g.kind==='movie');
   daily.hidden=!movies;
-  updateCategories(movies,library);
+  categories.update(movies,library);
   if(saved.titles.length)rail('favorites',saved.titles,titleCard,'wide');
   else rail('favorites',saved.shelves,shelfCard,'panoramas');
   rail('series',homeList('series').titles,titleCard,'wide');
   rail('collection',homeList('collection').shelves,shelfCard,'panoramas');
   rail('movie',homeList('movie').titles,titleCard,'wide');
   rail('director',homeList('director').shelves,shelfCard,'panoramas');
+  if(movies)$('rails').append(categories.button);
   if(!library.groups.length)$('rails').append(el('p','empty','Your library is empty. Add movies or TV shows on the PC to see them here.'));
   for(const row of $('rails').querySelectorAll('[data-row]'))row.scrollLeft=offsets.get(row.dataset.row)||0;
  }
@@ -417,7 +418,7 @@ export function phoneBrowse({openGroup,openRelated,change,downloads,loadCategori
   layout.hidden=!titles.length||['continue','search'].includes(view);
   layout.replaceChildren(glyph(portrait?'film':'library'),el('span','',portrait?'Wide':'Posters'));
   layout.setAttribute('aria-label',portrait?'Show landscape cards':'Show posters');
-  updateCategories(view==='recent',library);
+  categories.update(view==='recent',library);
   if(shelf)favorite($('save-shelf'),shelf);
   for(const [key,row] of Object.entries(tabs)){
    row.hidden=key!==tab||key==='source'&&!linkedCollections;
