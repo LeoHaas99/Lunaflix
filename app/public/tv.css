@@ -233,37 +233,24 @@ main:not([data-section=home]) .section-head{margin-bottom:clamp(6px,.6vw,15px)}
 }
 main:not([data-section=home]) #catalogueScroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding-block:6px;padding:5px var(--catalogue-inset)}
 #catalogueScroll:focus{outline:none}
-/* Release years scroll with the Movies grid. */
-:root {
- --year-size:clamp(14px,.86vw,28px);
- --year-width:calc(5.52 * var(--year-size));
- --year-space:calc(var(--year-width) + 1.4 * var(--gap));
-}
-#gridViewport.with-years {
- position:relative;
- --year-accent:color-mix(in srgb,var(--library-focus) 78%,var(--text));
- padding-inline-start:var(--year-space);
-}
-:root[data-screen=tv] {
- --year-size:clamp(15px,1vw,34px);
- --shelf-page:var(--cols);
+/* Match TV shelf paging and let cards fill each row at the normal grid gap. */
+:root[data-screen=tv] {--shelf-page:var(--cols)}
+html[data-screen=tv] .grid:not(.continue-track,.folder-grid) {
+ grid-template-columns:repeat(var(--title-columns),minmax(0,1fr));
 }
 /* Keep the same usable width across scrolling catalogues and paged shelves. */
 html[data-screen=tv] main[data-section=home] .content-stage {max-width:none}
 html[data-screen=tv] main[data-section=home] .library {padding-inline-end:var(--scrollbar-size,0px)}
 html[data-screen=tv] main[data-section=home] #catalogueScroll {padding-inline:var(--catalogue-inset)}
-/* The dated grid already has padding for the years. Other TV rows distribute
-   that space between equally sized cards, even on a partially filled page. */
-html[data-screen=tv] #gridViewport.with-years #grid {--year-space:0px}
-html[data-screen=tv] #insights .discovery-grid {--extra-inset:calc(var(--shelf-inset) - var(--catalogue-inset))}
-html[data-screen=tv] :is(#catalogueScroll #grid:not(.continue-track,.folder-grid),.favorite-grid:not(.saved-shelves),
- #insights .discovery-grid,#grid .continue-page,.daily-row .continue-page,#details .related .continue-page) {
- --row-width:calc(100% - var(--year-space) + 2 * var(--extra-inset,0px));
- --title-width:calc((var(--row-width) + var(--gap)) / var(--title-columns) - var(--gap));
- grid-template-columns:repeat(var(--title-columns),minmax(0,var(--title-width)));
- justify-content:space-between;
- @media(max-width:950px) {justify-content:space-evenly}
+/* Only date-sorted Movies needs room for the year column. */
+#gridViewport.with-years {
+ position:relative;
+ --year-size:clamp(14px,.86vw,28px);
+ --year-width:calc(5.52 * var(--year-size));
+ --year-accent:color-mix(in srgb,var(--library-focus) 78%,var(--text));
+ padding-inline-start:calc(var(--year-width) + 1.4 * var(--gap));
 }
+html[data-screen=tv] #gridViewport.with-years {--year-size:clamp(15px,1vw,34px)}
 .movie-years {
  position:absolute;inset:0 auto 0 0;width:var(--year-width);pointer-events:none;
  color:color-mix(in srgb,var(--text) 77%,var(--bg));
@@ -287,7 +274,7 @@ html[data-screen=tv] :is(#catalogueScroll #grid:not(.continue-track,.folder-grid
 .movie-years .current span {display:block}
 .movie-years .current::after {width:3px;background:var(--library-focus)}
 @media(max-width:1000px) {
- :root[data-screen] {--year-size:13px}
+ html[data-screen] #gridViewport.with-years {--year-size:13px}
 }
 .shelf-preview{position:relative;isolation:isolate;display:flex;align-items:center;margin:clamp(6px,.7vw,16px) 0 0;height:var(--dock-height);padding:var(--dock-pad) clamp(16px,1.5vw,44px);overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--panel-text,var(--text))}
 .shelf-preview>div{display:flex;flex-direction:column;justify-content:center;gap:var(--dock-gap);width:76%;min-width:0;z-index:1}

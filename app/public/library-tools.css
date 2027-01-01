@@ -57,7 +57,7 @@ html[data-screen=tv][data-look=cinema] .rail #libraryNav button{min-height:max(3
  #insightKicker{order:1;font:400 1em/1.2 "Segoe UI",sans-serif;color:var(--muted);letter-spacing:normal;text-transform:none;white-space:nowrap}
  #insightBack{background:none;border-radius:var(--action-corner,4px);width:2em;height:2.35em;padding:0;outline-offset:-1px}
  #insightBody,#insightBody>div{display:contents}
- .shelf-results{grid-column:1/-1;grid-row:2;align-self:stretch;overflow-y:auto;min-height:0;--shelf-inset:5px;padding:4px var(--shelf-inset) 1.25em}
+ .shelf-results{grid-column:1/-1;grid-row:2;align-self:stretch;overflow-y:auto;min-height:0;padding:4px 5px 1.25em}
  .shelf-switch{display:flex;align-items:center;justify-content:end;gap:1.4em;margin-right:.35em}
  .shelf-switch::after,.shelf-switch::before{display:none}
  .shelf-switch button{position:relative;outline-offset:0;background:none;box-shadow:none;white-space:nowrap;min-height:2.35em;padding:0}
