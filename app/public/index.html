@@ -294,6 +294,8 @@
    <div class="startup-settings" id="dualTV">
     <div class="setting-row"><h3>Dual TV</h3><button type="button" class="secondary" id="dualToggle" aria-describedby="dualStatus">Start Dual TV</button></div>
     <small id="dualStatus" role="status">Checking the connected TV…</small>
+    <label><input type="checkbox" id="dualCalibration" disabled aria-describedby="dualCalibrationHint"> Allow PC mouse and keyboard for HDR calibration</label>
+    <small id="dualCalibrationHint">Close any Moonlight video first. This hides Lunaflix and shows your Windows desktop on the Moonlight TV. Turning this off or disconnecting restores the lock.</small>
     <label><input type="checkbox" id="preferLocalRtx" disabled aria-describedby="localRtxHint"> Prioritize RTX Video on the connected LG</label>
     <small id="localRtxHint">When the LG plays 4K HDR or 4K Dolby Vision, Moonlight keeps RTX without a pause. Other movies on the LG pause Moonlight for about two seconds at startup and keep priority until closed.</small>
     <small>Start here before opening Moonlight. Windows may ask to create a temporary HDR display. Use the AIR-300 here and the LG arrows and OK in Moonlight. End Dual TV here to restore normal playback.</small>
@@ -397,6 +399,11 @@
  </fieldset>
 </dialog>
 <dialog id="moveDialog"><button class="close" aria-label="Close move">×</button><h2 id="moveTitle">Move movie</h2><form id="moveForm"><label>Destination folder<input id="moveFolder" list="moveFolders" placeholder="Movie library root (leave empty)"><datalist id="moveFolders"></datalist></label><p id="moveMessage" class="muted" role="status"></p><button id="moveConfirm" class="primary">Move files</button></form></dialog>
+<dialog id="tvKeyboard" aria-labelledby="tvKeyboardTitle">
+  <h2 id="tvKeyboardTitle">Search</h2>
+  <output aria-live="polite"></output>
+  <div class="keyboard-rows"></div>
+</dialog>
 <dialog id="directorChoices" aria-labelledby="directorChoiceTitle" aria-describedby="directorChoiceInfo">
  <button type="button" class="close" aria-label="Close director choices">×</button>
  <p class="eyebrow" id="directorChoiceKicker">Edit directors</p><h2 id="directorChoiceTitle"></h2>

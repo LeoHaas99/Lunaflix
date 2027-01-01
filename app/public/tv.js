@@ -1,5 +1,6 @@
 import {landscapePageSize} from './cinema.js';
 import {pageControl,shelfReturn} from './library-pages.js';
+import {remoteKeyboard} from './remote-keyboard.js';
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
 const controls = 'button:not(:disabled),a[href],summary,select:not(:disabled),input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),[tabindex="0"]';
@@ -502,8 +503,13 @@ export function connectTV(redraw){
  // A resumed Moonlight page can already have a viewer and no profile dialog.
  if(tv()&&document.activeElement===document.body){root.dataset.remote='on';focus(mainFirst())||focus(activeNav());}
  if(url.searchParams.get('launcher')==='moonlight'){
+  const keyboard=remoteKeyboard(input=>{
+   if(!input.value.trim())return;
+   if(input.id==='search')focus(cards()[0]);
+   if(input.id==='shelfSearch')focus($('#insights .shelf-results .card'));
+  });
   window.addEventListener('lunaflix-direction',e=>{
-   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Home'].includes(e.detail))navigate(e.detail);
+   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Home'].includes(e.detail)&&!keyboard(e.detail))navigate(e.detail);
   });
   root.dataset.remote='on';
   return;

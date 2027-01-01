@@ -400,6 +400,10 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/dual-tv'){
     if(roomKey||port!==47831||process.env.REELROOM_DATA)
      return json(res,403,{error:'Start Dual TV from the installed desktop app.'});
+    if(typeof arg?.calibrating==='boolean'&&arg.enabled===undefined){
+     try{await dual.setCalibration(arg.calibrating);return json(res,200,dual.status());}
+     catch(e){return json(res,409,{error:e.message});}
+    }
     if(typeof arg?.preferLocalRtx==='boolean'&&arg.enabled===undefined){
      try{dual.localRtx.set(arg.preferLocalRtx);return json(res,200,dual.status());}
      catch{return json(res,409,{error:'Could not save RTX priority. Check the Dual TV installation.'});}
@@ -825,6 +829,7 @@ const server=http.createServer(async(req,res)=>{
   assets['/profile-transition.js']='profile-transition.js';
   assets['/settings.js']='settings.js';
   assets['/dual-tv.js']='dual-tv.js';
+  assets['/remote-keyboard.js']='remote-keyboard.js';
   assets['/director-filmography.js']='director-filmography.js';
   assets['/collection-links.js']='collection-links.js';
   assets['/collection-picks.js']='collection-picks.js';

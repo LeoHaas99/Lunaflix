@@ -41,8 +41,16 @@ test('Moonlight keeps PC focus local and restores a hidden, blank library on Con
  writeFileSync(page,readFileSync(page,'utf8').replace('<script src="/app.js" type="module"></script>',`<script type="module">
   import {connectTV} from './tv.js';
   import {connectDualTV} from './dual-tv.js';
+  import {homeTitles} from './cinema.js';
   connectDualTV();
   const home=!!sessionStorage.viewer;
+  const search=document.querySelector('#search');
+  document.querySelector('#navSearch').onclick=()=>search.focus();
+  search.oninput=()=>{
+   const titles=[{title:'One',collections:[]},{title:'Two',collections:[],directors:['Ang Lee']}];
+   const results=homeTitles(titles,search.value);
+   ['first','second'].forEach((id,i)=>document.getElementById(id).hidden=!results.includes(titles[i]));
+  };
   for(const id of ['first','second']){
    const el=document.createElement('button');
    el.id=id;el.className=home?'card':'viewer-tile';
@@ -125,7 +133,7 @@ const movie={id:'a',path:'movie.mkv'};
 const other={id:'b',path:'other.mkv'};
 const viewer=(id,resume=0)=>({id,resume,positions:{},states:{}});
 test('desktop toolbar and Settings share Dual TV actions and follow the host with Settings closed',async t=>{
- const {tv,send,connection,exit}=setup();
+ const {tv,send,connection,exit,sent}=setup();
  const elements=new Map();
  function control(selector){
   if(!elements.has(selector))elements.set(selector,{
@@ -146,13 +154,19 @@ test('desktop toolbar and Settings share Dual TV actions and follow the host wit
  });
  const errors=[];
  const {connectDualTV}=await import('../app/public/dual-tv.js');
- connectDualTV(async(route,{enabled})=>{
+ connectDualTV(async(route,{enabled,calibrating})=>{
   assert.equal(route,'dual-tv');
-  if(enabled)await tv.enable();else tv.disable();
+  if(calibrating!==undefined){
+   const change=tv.setCalibration(calibrating);
+   send({...sent.at(-1),event:'calibration'});
+   await change;
+  }else if(enabled)await tv.enable();else tv.disable();
   return tv.status();
  },message=>errors.push(message));
  const toggle=control('#dualQuickToggle'),status=control('#dualQuickStatus'),button=control('#dualToggle');
+ const calibration=control('#dualCalibration');
  await nextTurn();
+ assert.equal(calibration.disabled,true);
  assert.equal(toggle['aria-label'],'Start Dual TV');
  assert.equal(status.dataset.state,'off');
  await toggle.onclick();
@@ -165,6 +179,15 @@ test('desktop toolbar and Settings share Dual TV actions and follow the host wit
  assert.equal(toggle.title,button.textContent);
  connection(true);await refresh();
  assert.equal(status.dataset.state,'connected');
+ assert.equal(calibration.disabled,false);
+ calibration.checked=true;
+ await calibration.onchange();
+ assert.equal(status.dataset.state,'calibration');
+ assert.match(status.title,/Windows desktop/);
+ assert.equal(tv.status().calibrating,true);
+ connection(false);await refresh();
+ assert.equal(calibration.checked,false);
+ connection(true);await refresh();
  await toggle.onclick();
  assert.match(errors[0],/disconnect Moonlight/);
  connection(false);await button.onclick();
@@ -182,6 +205,46 @@ test('desktop toolbar and Settings share Dual TV actions and follow the host wit
  await refresh();
  assert.equal(control('#dualControls').hidden,true);
  assert.equal(reads,before);
+});
+
+test('HDR calibration requires host confirmation, protects playback and resets on disconnect or exit',async()=>{
+ const {tv,start,sent,event,connection,exit}=setup();
+ assert.throws(()=>tv.setCalibration(true),/Start Dual TV/);
+ await start();connection(true);
+ const remote={launcher:'moonlight',roomKey:sent[0].key};
+ const opened=tv.play(viewer('here'),movie,local);
+ event(1,'progress');await opened;
+ const pending=tv.setCalibration(true);
+ assert.equal(sent[2].action,'calibration');
+ event(2,'calibration',{ticket:'old-request'});
+ assert.equal(tv.status().calibrating,false);
+ assert.throws(()=>tv.setCalibration(true),/finish switching/);
+ assert.throws(()=>tv.play(viewer('there'),other,remote),/Finish HDR/);
+ event(2,'calibration');await pending;
+ assert.ok(tv.status().calibrating&&tv.status().local);
+ assert.throws(()=>tv.play(viewer('there'),other,remote),/Finish HDR/);
+ const restore=tv.setCalibration(false);
+ event(3,'calibration');await restore;
+ assert.equal(tv.status().calibrating,false);
+ const playing=tv.play(viewer('there'),other,remote);
+ assert.throws(()=>tv.setCalibration(true),/Close the Moonlight video/);
+ event(4,'progress');await playing;
+ assert.throws(()=>tv.setCalibration(true),/Close the Moonlight video/);
+ event(4,'closed');
+ const refused=tv.setCalibration(true);
+ event(5,'calibration',{error:'Wait for the display',calibrating:false});
+ await assert.rejects(refused,/Wait for the display/);
+ assert.equal(tv.status().calibrating,false);
+ const enabled=tv.setCalibration(true);
+ event(6,'calibration');await enabled;
+ connection(false);
+ event(6,'calibration');
+ assert.ok(!tv.status().calibrating&&tv.status().local);
+ connection(true);
+ const interrupted=tv.setCalibration(true);
+ exit();
+ await assert.rejects(interrupted,/closed or disconnected/);
+ assert.equal(tv.status().calibrating,false);
 });
 
 test('Dual TV lets the overlay handle episode endings while movies still exit automatically',async()=>{

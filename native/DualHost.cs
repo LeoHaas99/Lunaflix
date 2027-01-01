@@ -25,8 +25,8 @@ internal sealed class DualHost : Form {
     static readonly StreamReader input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
     static readonly StreamWriter output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     readonly DualSession windows=new DualSession();
-    readonly DualScreens screens=new DualScreens();
-    readonly DualPointer pointer=new DualPointer();
+    readonly DualScreens screens;
+    readonly DualPointer pointer;
     readonly DualDisplayWatch display=new DualDisplayWatch();
     readonly DualAudio audio=new DualAudio();
     readonly DualSunshine sunshine=new DualSunshine();
@@ -36,7 +36,7 @@ internal sealed class DualHost : Form {
     DualPlayer here,there,yieldFrom;
     int holdingOverlay;
     long checkAt,missing=-1;
-    bool connected,reloadOnConnect,ready,closing,starting,restored,localOnly;
+    bool connected,reloadOnConnect,ready,closing,starting,restored,localOnly,calibrating;
     Task opening;
     volatile bool canceled;
 
@@ -44,6 +44,7 @@ internal sealed class DualHost : Form {
         public string action{get;set;}
         public bool atSignIn{get;set;}
         public bool preferLocalRtx{get;set;}
+        public bool calibrating{get;set;}
         public bool fade{get;set;}
         public bool episode{get;set;}
         public string key{get;set;}
@@ -65,7 +66,8 @@ internal sealed class DualHost : Form {
     protected override CreateParams CreateParams{
         get{var p=base.CreateParams;p.ExStyle|=0x08000080;return p;}
     }
-    internal DualHost(){
+    internal DualHost(DualScreens screens,DualPointer pointer){
+        this.screens=screens;this.pointer=pointer;
         Text="Lunaflix · Moonlight";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;BackColor=Color.Black;AutoScaleMode=AutoScaleMode.None;
         Controls.Add(web);
@@ -114,9 +116,12 @@ internal sealed class DualHost : Form {
         try{
             string problem=screens.DisplayProblem(there==null);
             if(problem!=null)throw new InvalidOperationException(problem);
-            PlaceLibrary(this,screens.Remote);
-            pointer.Update(screens.Local,screens.Remote);
+            if(!calibrating)PositionLibrary();
         }catch{pointer.Suspend();throw;}
+    }
+    void PositionLibrary(){
+        PlaceLibrary(this,screens.Remote);
+        pointer.Update(screens.Local,screens.Remote);
     }
     void Verify(){
         if(localOnly||display.Retrying)throw new Exception("Wait for the Dual TV displays to reconnect.");
@@ -130,7 +135,7 @@ internal sealed class DualHost : Form {
         }
         try{
             VerifyDisplays();
-            if(display.Retrying){display.Reset();ShowWindow(Handle,4);}
+            if(display.Retrying){display.Reset();if(!calibrating)ShowWindow(Handle,4);}
         }catch(InvalidOperationException error){
             ShowWindow(Handle,0);
             var result=display.Failed(now,screens.SameLG(),there==null&&!connected&&live==false,here!=null&&here.Ready);
@@ -194,6 +199,15 @@ internal sealed class DualHost : Form {
     }
     void Receive(Request request){
         if(!ready||closing)return;
+        if(request.action=="calibration"){
+            string problem=null;
+            try{
+                Verify();
+                Calibration(request.calibrating);
+            }catch(Exception error){problem=error.Message;}
+            Send(new {@event="calibration",request.ticket,calibrating,error=problem});
+            return;
+        }
         bool remote=request.room=="remote";
         if(!remote&&request.room!="local")return;
         var active=remote?there:here;
@@ -204,6 +218,7 @@ internal sealed class DualHost : Form {
         if(request.action!="play")return;
         try{
             if(active!=null)throw new Exception("This TV is already playing.");
+            if(remote&&calibrating)throw new Exception("Finish HDR calibration on the connected LG first.");
             if(remote&&(!connected||SunshineStream.Connected()!=true))throw new Exception("Reconnect Moonlight.");
             Verify();
             var player=new DualPlayer(request.room,request.ticket,remote?screens.Remote:screens.Local,Send,request.preferLocalRtx);
@@ -242,7 +257,7 @@ internal sealed class DualHost : Form {
         }
     }
     void Button(string button){
-        if(!ready||closing||!connected||String.IsNullOrEmpty(button))return;
+        if(!ready||closing||!connected||calibrating||String.IsNullOrEmpty(button))return;
         if(there==null)web.CoreWebView2.PostWebMessageAsString(button);
         else there.Button(button);
     }
@@ -276,7 +291,23 @@ internal sealed class DualHost : Form {
             }
         }catch(Exception error){Finish(remote,false,error.Message);}
     }
+    // The form owns the display and Sunshine. Hide only the library so
+    // Windows apps on this screen can take normal PC focus during setup.
+    internal void Calibration(bool enabled){
+        if(enabled==calibrating)return;
+        if(enabled){
+            if(there!=null||holdingOverlay!=0)throw new Exception("Close the Moonlight video before calibration.");
+            calibrating=true;
+            ShowWindow(Handle,0);
+            pointer.Suspend();
+        }else{
+            PositionLibrary();
+            calibrating=false;
+            ShowLibrary();
+        }
+    }
     void ShowLibrary(){
+        if(calibrating)return;
         // HWND_TOPMOST, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE.
         SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x53);
     }
@@ -303,6 +334,7 @@ internal sealed class DualHost : Form {
         if(missing<0)missing=now;
         if(now-missing<3000)return;
         connected=false;reloadOnConnect=true;
+        Calibration(false);
         Send(new {@event="connection",connected});
         Finish(true,false,null);
         // The old episode may already have closed MPC-BE and left its
@@ -382,7 +414,7 @@ internal sealed class DualHost : Form {
             SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-            using(var host=new DualHost{key=request.key}){
+            using(var host=new DualHost(new DualScreens(),new DualPointer()){key=request.key}){
                 try{
                     host.Prepare(request.atSignIn);
                     Application.Run(host);

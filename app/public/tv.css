@@ -1,13 +1,38 @@
 #dualTV[hidden], :root[data-moonlight=true] :is(#blackScreen,#closeApp,#fullscreenSwitch,#settings,#libraryTools,.letterboxd-links){display:none!important}
-#dualTV .setting-row{display:flex;align-items:center;justify-content:space-between;gap:1em}
+#dualTV .setting-row{display:flex;align-items:center;justify-content:space-between;gap:1em;width:100%}
+#dualTV .setting-row h3{width:auto}
 #dualStatus{display:block;line-height:1.5;margin-top:.5em}
 #dualControls{display:flex;align-items:center;gap:.1em}
 #dualQuickToggle[data-state=on] .start,#dualQuickToggle:not([data-state=on]) .end{display:none}
 #dualQuickToggle:disabled{opacity:.6;cursor:default}
 #dualQuickStatus[data-state=off] .icon{opacity:.75}
 #dualQuickStatus:is([data-state=ready],[data-state=connected]) .icon{color:light-dark(#087449,#66e5a2)}
-#dualQuickStatus[data-state=pending] .icon{color:light-dark(#945400,#ffd07a)}
+#dualQuickStatus:is([data-state=pending],[data-state=calibration]) .icon{color:light-dark(#945400,#ffd07a)}
 #dualQuickStatus[data-state=error] .icon{color:light-dark(#ba293e,#ff8d89)}
+#dualCalibrationHint{display:block;line-height:1.45}
+#tvKeyboard{
+ font-size:min(1.75vw,3vh);width:39em;max-width:90vw;max-height:92vh;
+ padding:1.2em 1.4em 1.4em;border:1px solid #ffffff28;border-radius:1em;
+ color:#f6f8fc;background:var(--overlay-panel,#0d1729);box-shadow:0 1em 4em #0008
+}
+#tvKeyboard::backdrop{background:#03070ec9}
+#tvKeyboard h2{font-size:1.05em;font-weight:600;line-height:1.3;margin:0 0 .6em;color:inherit}
+#tvKeyboard output{
+ display:block;white-space:pre;overflow:hidden;font-size:1.32em;line-height:1.8;
+ padding:0 .6em;background:#0005;border-radius:.35em;margin-bottom:.6em
+}
+#tvKeyboard output::after{content:'';display:inline-block;height:1em;width:.07em;vertical-align:-.1em;background:var(--overlay-accent,#a5c7fc)}
+#tvKeyboard .keyboard-rows>div{display:flex;gap:.4em;margin-top:.4em}
+#tvKeyboard button{
+ flex:1 1 0;min-width:0;height:2.25em;font:inherit;font-weight:600;
+ color:inherit;background:#ffffff13;border:none;border-radius:.4em;padding:0
+}
+#tvKeyboard .keyboard-rows>div:last-child{margin-top:.8em}
+#tvKeyboard .keyboard-rows>div:last-child button{height:2.65em;font-size:.9em}
+#tvKeyboard .keyboard-rows>div:last-child button:last-child{background:var(--overlay-accent,#a5c7fc);color:#080f1c}
+html[data-remote=on] #tvKeyboard .keyboard-rows button:focus{
+ background:#fff;color:#080f1c;outline:.09em solid #fff;outline-offset:.09em
+}
 /* Poster geometry is shared by both layouts. Living-room settings only scale type and controls. */
 :root{--rail:clamp(204px,12.3vw,275px);--gut:clamp(22px,2.8vw,78px);--cols:8;--shelf-page:8;--gap:clamp(12px,1.05vw,25px);--ui:14px;--card-type:15px;--meta:13px;--section-type:clamp(29px,2.15vw,44px);--rail-type:15px}
 :root[data-screen=tv]{--ui:clamp(18px,1.04vw,37px);--card-type:clamp(20px,1.19vw,40px);--meta:clamp(16px,.96vw,32px);--rail-type:clamp(18px,1.05vw,35px);--section-type:clamp(32px,2.1vw,64px)}

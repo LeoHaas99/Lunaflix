@@ -14,12 +14,14 @@ internal static class DualRemoteChecks {
     [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int command);
     static DualHost host;
+    static readonly DualScreens screens=new DualScreens();
     static WebView2 web;
     static int result=1;
     static Process browser;
     [STAThread]static int Main(){
         Application.EnableVisualStyles();
-        using(host=new DualHost()){
+        using(var pointer=new DualPointer())
+        using(host=new DualHost(screens,pointer)){
             web=(WebView2)host.Controls[0];
             host.SetBounds(-25000,-25000,1600,900);
             host.Shown+=(s,e)=>Run();
@@ -36,6 +38,9 @@ internal static class DualRemoteChecks {
             await Task.Delay(50);
         }
         throw new Exception("Moonlight navigation failed: "+condition);
+    }
+    static void Press(params string[] keys){
+        foreach(string key in keys)web.CoreWebView2.PostWebMessageAsString(key);
     }
     static async void Run(){
         try{
@@ -89,6 +94,45 @@ internal static class DualRemoteChecks {
                 core.PostWebMessageAsString("Enter");
                 await Expect("window.chosen==='second' && document.querySelector('#second')?.matches(':focus')");
             }
+            // Spell a director's full name with just the remote, including a
+            // space, a correction and a jump to the bottom row from the top.
+            await core.ExecuteScriptAsync("document.documentElement.dataset.look='cinema';document.querySelector('#navSearch').focus()");
+            await Expect("document.activeElement.id==='navSearch'");
+            Press("Enter");
+            await Expect("document.querySelector('#tvKeyboard[open] button:focus')?.textContent==='A'");
+            Press("Enter","ArrowDown","ArrowRight","ArrowRight","ArrowRight","ArrowRight","Enter",
+                  "ArrowUp","ArrowRight","ArrowRight","Enter","ArrowUp","ArrowLeft","Enter");
+            await Expect("document.querySelector('#tvKeyboard output').value==='ang '");
+            Press("ArrowDown","ArrowLeft","ArrowLeft","ArrowDown","Enter","ArrowUp","ArrowRight",
+                  "ArrowRight","Enter","Enter","ArrowUp","Enter","ArrowRight","Enter");
+            await Expect("document.querySelector('#tvKeyboard output').value==='ang lee' && !document.querySelector('#search').value");
+            Press("ArrowRight","Enter");
+            await Expect("!document.querySelector('#tvKeyboard').open && document.querySelector('#search').value==='ang lee' && document.querySelector('#first').hidden && document.activeElement.id==='second'");
+            await core.ExecuteScriptAsync("document.querySelector('#search').focus()");
+            Press("Enter","ArrowUp","ArrowRight","Enter");
+            await Expect("document.querySelector('#tvKeyboard').open && !document.querySelector('#tvKeyboard output').value");
+            Press("Escape");
+            await Expect("document.activeElement.id==='search' && document.activeElement.value==='ang lee'");
+            await core.ExecuteScriptAsync("const field=document.createElement('input');field.type='search';field.id='shelfSearch';document.body.append(field);field.focus()");
+            Press("Enter","Enter","ArrowUp","ArrowLeft","Enter");
+            await Expect("document.querySelector('#shelfSearch').value==='a' && document.querySelector('#search').value==='ang lee'");
+
+            // Both rectangles are offscreen. Calibration must uncover Windows
+            // without closing the host, then restore it on request or disconnect.
+            screens.Remote=assigned;
+            screens.Local=new System.Drawing.Rectangle(assigned.Right,assigned.Y,assigned.Width,assigned.Height);
+            host.Calibration(true);
+            if(IsWindowVisible(host.Handle))throw new Exception("The library is covering calibration.");
+            host.Calibration(false);
+            if(!IsWindowVisible(host.Handle)||host.Bounds!=assigned||loads!=3)throw new Exception("The library did not return in place.");
+            host.Calibration(true);
+            host.UpdateConnection(30000,false);
+            host.UpdateConnection(32999,false);
+            if(IsWindowVisible(host.Handle))throw new Exception("A brief interruption stopped calibration.");
+            host.UpdateConnection(33000,false);
+            if(!IsWindowVisible(host.Handle)||(GetWindowLong(host.Handle,-20)&8)==0)throw new Exception("Disconnect did not restore the library.");
+            host.UpdateConnection(34000,true);
+            await Expect("document.querySelector('#grid #first')?.matches(':focus')");
             result=0;
         }catch(Exception error){Console.Error.WriteLine(error);}
         finally{host.Close();}

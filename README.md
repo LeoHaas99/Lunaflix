@@ -85,6 +85,10 @@ On the connected LG, the Lunaflix controls take over when the movie reaches full
 
 **PC mouse.** While Dual TV is on, the pointer stops at the edge of the Moonlight display, even while waiting for a connection. You can still move between physical monitors. Ending Dual TV removes the boundary automatically.
 
+**HDR calibration on the Moonlight LG.** Close any video on that TV. On the connected LG, open **Settings → Display & playback → Dual TV** and check **Allow PC mouse and keyboard for HDR calibration**. Lunaflix hides its Moonlight window and the Windows desktop becomes visible to the stream. Move Windows HDR Calibration to the virtual display, click it to give it keyboard focus and run it fullscreen. Close the calibration app and uncheck the box to bring the library and pointer boundary back. A confirmed Moonlight disconnect also restores the lock. PC access is temporary and starts off in every new Dual TV session.
+
+**Search with the Moonlight remote.** Leave PC access off. Select **Search** or a search field and press **OK**. Use the arrows and **OK** to spell a name. **Space** separates words and **Delete** removes one character. Choose **Search** to apply the text, or **Cancel** to leave the previous search unchanged. You can also press **Up** from the first row to jump to the action buttons.
+
 **NVIDIA RTX Video.** Both TVs can display native HDR. [NVIDIA’s RTX Video enhancements](https://nvidia.custhelp.com/app/answers/detail/a_id/5448) apply to one video at a time. **Prioritize RTX Video on the connected LG** in Dual TV settings is off by default. Changes apply the next time you start a movie on the LG.
 
 With priority on, Lunaflix checks the LG movie’s main video track. If it confirms 4K or higher with HDR10, HDR10+, HLG or Dolby Vision, Moonlight can keep RTX without a pause. This includes widescreen movies with the black bars cropped off. A filename alone cannot trigger this exception.

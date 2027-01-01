@@ -59,7 +59,8 @@ export class DualTV {
  }
  status(){
   return {state:this.state,error:this.error,connected:!!this.connected,rate:this.state==='on'?this.rate:undefined,
-   local:this.slots.has('local'),remote:this.slots.has('remote'),preferLocalRtx:!!this.localRtx?.pending()};
+   local:this.slots.has('local'),remote:this.slots.has('remote'),preferLocalRtx:!!this.localRtx?.pending(),
+   calibrating:!!this.calibrating};
  }
  async resume(available){
   // The background shortcut runs at sign-in. Duplicate launches, a manual
@@ -84,6 +85,7 @@ export class DualTV {
     if(this.key!==key)return;
     if(this.state!=='stopping'&&!this.error)this.error='The Dual TV helper exited unexpectedly. Check Sunshine before reconnecting.';
     this.key=null;this.send=null;this.state='off';this.connected=false;
+    this.resetCalibration();
     for(const room of [...this.slots.keys()])this.release(room);
    });
    this.send({action:'start',key,atSignIn});
@@ -95,10 +97,33 @@ export class DualTV {
   this.signIn?.set(false);
   this.state='stopping';this.send(null);
  }
+ resetCalibration(){
+  this.calibrating=false;
+  this.calibrationTicket=null;
+  this.calibrationRequest?.finish('Dual TV closed or disconnected during the change.');
+ }
+ setCalibration(calibrating){
+  if(this.state!=='on')throw Error('Start Dual TV before HDR calibration.');
+  if(this.calibrationRequest)throw Error('Wait for the Moonlight display to finish switching.');
+  if(calibrating&&this.slots.has('remote'))throw Error('Close the Moonlight video before calibration.');
+  const ticket=this.calibrationTicket=randomUUID();
+  // Confirm the window has actually switched before updating the checkbox.
+  return new Promise((resolve,reject)=>{
+   const finish=error=>{
+    clearTimeout(timeout);
+    this.calibrationRequest=null;
+    if(error)reject(Error(error));else resolve();
+   };
+   const timeout=setTimeout(()=>finish('Moonlight did not confirm the change. Check Dual TV status.'),8000);
+   this.calibrationRequest={finish};
+   try{this.send({action:'calibration',calibrating,ticket});}catch(error){finish(error.message);}
+  });
+ }
  room(launcher,key){
   if(this.state!=='on')throw Error('Dual TV is unavailable. Open Settings on the connected LG.');
   if(launcher==='moonlight'){
    if(!this.connected||key!==this.key)throw Error('Reconnect to Lunaflix in Moonlight.');
+   if(this.calibrating||this.calibrationRequest)throw Error('Finish HDR calibration on the connected LG first.');
    return 'remote';
   }
   if(key!=null||launcher==='tv')throw Error('Open Lunaflix from Start on the connected LG or reconnect in Moonlight.');
@@ -148,11 +173,20 @@ export class DualTV {
    try{this.signIn?.set(true);}catch{this.error='Dual TV is on, but Windows could not save the sign-in preference.';}
    return;
   }
-  if(m.event==='shutdown'){this.state='stopping';return;}
-  if(m.event==='connection'){this.connected=m.connected===true;return;}
+  if(m.event==='calibration'&&this.state==='on'){
+   // A late reply after a timeout is still useful unless a disconnect or
+   // another request has superseded it.
+   if(!m.ticket||m.ticket!==this.calibrationTicket)return;
+   this.calibrationTicket=null;
+   this.calibrating=m.calibrating===true;
+   this.calibrationRequest?.finish(m.error);
+   return;
+  }
+  if(m.event==='shutdown'){this.state='stopping';this.resetCalibration();return;}
+  if(m.event==='connection'){this.connected=m.connected===true;if(!this.connected)this.resetCalibration();return;}
   if(m.event==='failed'){
    if(this.state==='on')try{this.signIn?.set(false);}catch{}
-   this.error=m.error;this.state='stopping';return;
+   this.error=m.error;this.state='stopping';this.resetCalibration();return;
   }
   const s=this.slots.get(m.room);
   if(!s||s.ticket!==m.ticket)return;
