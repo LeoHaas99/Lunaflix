@@ -228,15 +228,20 @@ main:not([data-section=home]) .library>:not(#catalogueScroll){flex:none}
 main:not([data-section=home]) .section-head{margin-bottom:clamp(6px,.6vw,15px)}
 main:not([data-section=home]) #catalogueScroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding-block:6px;padding:5px 4px}
 #catalogueScroll:focus{outline:none}
-/* Release years scroll with the Movies grid. Preserve the number of columns. */
+/* Release years scroll with the Movies grid. */
 #gridViewport.with-years {
  position:relative;
- --year-size:clamp(16px,1.13vw,38px);
+ --year-size:clamp(14px,.86vw,28px);
  --year-width:calc(5.52 * var(--year-size));
  --year-accent:color-mix(in srgb,var(--library-focus) 78%,var(--text));
  padding-inline-start:calc(var(--year-width) + 1.4 * var(--gap));
 }
-html[data-screen=tv] #gridViewport.with-years {--year-size:clamp(17px,1.24vw,42px)}
+/* One fewer movie per TV row leaves room for both the year and larger cards. */
+html[data-screen=tv] #gridViewport.with-years {
+ --year-size:clamp(15px,1vw,34px);
+ --movie-columns:max(2,var(--cols) - 1);
+}
+html[data-screen=tv] #gridViewport.with-years #grid {grid-template-columns:repeat(var(--movie-columns),minmax(0,1fr))}
 .movie-years {
  position:absolute;inset:0 auto 0 0;width:var(--year-width);pointer-events:none;
  color:color-mix(in srgb,var(--text) 77%,var(--bg));
@@ -254,13 +259,13 @@ html[data-screen=tv] #gridViewport.with-years {--year-size:clamp(17px,1.24vw,42p
 /* Keep the main number centered when the smaller range appears below it. */
 .movie-years span {
  display:none;position:absolute;top:calc(50% + var(--year-size));
- font-size:.78em;font-weight:480;color:var(--muted);
+ font-size:max(11px,.82em);font-weight:480;color:var(--muted);
 }
-.movie-years .current strong {color:var(--year-accent);font-size:1.46em;font-weight:680}
+.movie-years .current strong {color:var(--year-accent);font-size:1.25em;font-weight:680}
 .movie-years .current span {display:block}
 .movie-years .current::after {width:3px;background:var(--library-focus)}
 @media(max-width:1000px) {
- html[data-screen] #gridViewport.with-years {--year-size:14px}
+ html[data-screen] #gridViewport.with-years {--year-size:13px}
 }
 .shelf-preview{position:relative;isolation:isolate;display:flex;align-items:center;margin:clamp(6px,.7vw,16px) 0 0;height:var(--dock-height);padding:var(--dock-pad) clamp(16px,1.5vw,44px);overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--panel-text,var(--text))}
 .shelf-preview>div{display:flex;flex-direction:column;justify-content:center;gap:var(--dock-gap);width:76%;min-width:0;z-index:1}

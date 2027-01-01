@@ -723,6 +723,11 @@ html[data-look=cinema] {
     display:grid;grid-template-columns:repeat(max(2, var(--shelf-page) - 1),minmax(0,1fr));
     align-items:start;gap:var(--gap);
   }
+  &[data-screen=tv] #gridViewport.with-years {
+    --movie-columns:calc(var(--shelf-page) - 2);
+    @media(max-width:850px) {--movie-columns:3}
+    @media(max-width:680px) {--movie-columns:2}
+  }
   #grid.folder-grid,.favorite-grid.saved-shelves {grid-template-columns:repeat(var(--scenes),minmax(0,1fr))}
   main[data-section=favorites] #grid {display:block}
   .favorite-group {margin:.5em 0 1.75em;font-size:var(--cinema-heading)}
