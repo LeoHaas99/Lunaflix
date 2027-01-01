@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,expandedSize,previewStart,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
+import {connectCinema,decorateShelves,featureMetadata,formatBadges,homeTitles,posterInfo,previewInfo,bannerMode,expandedPosition,expandedSize,previewStart,recommendationTitles,remaining,resumeCaption,showHeart,showPage} from '../app/public/cinema.js';
 import {folderCard,savedCard,paintCollections} from '../app/public/collections.js';
 
 const movie={id:'one',title:'First film',kind:'movie',year:2008,collections:['Shared'],directors:['A. Director'],files:[{addedAt:100,duration:5100},{addedAt:300}]};
@@ -75,6 +75,39 @@ test('Recently Added stops at the newest 30 and search still finds older movies'
  assert.deepEqual(homeTitles([...films,series]),[series,...films.slice(-29).reverse()]);
  assert.deepEqual(homeTitles(films,'Movie 0'),[films[0]]);
 });
+test('TV and desktop page Recently Added independently of Continue Watching',t=>{
+ const nodes=new Map(),get=selector=>{
+  if(!nodes.has(selector))nodes.set(selector,{addEventListener(){}});
+  return nodes.get(selector);
+ };
+ globalThis.document={
+  documentElement:{dataset:{look:'cinema'}},querySelector:get,querySelectorAll:()=>[],addEventListener(){},
+  createElement:()=>({append(...cards){this.children=cards;},setAttribute(){}})
+ };
+ globalThis.getComputedStyle=()=>({getPropertyValue:()=>'7'});
+ t.after(()=>{delete globalThis.document;delete globalThis.getComputedStyle;});
+ for(const screen of ['tv','desktop']){
+  document.documentElement.dataset.screen=screen;
+  const recent={
+   style:{setProperty(){}},
+   set innerHTML(html){this.children=[...html];},
+   replaceChildren(...pages){this.children=pages;}
+  };
+  nodes.set('#recentGrid',recent);
+  get('#recentShelf').hidden=true;
+  get('#grid').style={transform:'translateX(0%)'};
+  const cinema=connectCinema({});
+  const films=Array.from({length:8},(_,i)=>String(i));
+  cinema.recent(films,id=>id);
+  assert.equal(get('#recentShelf').hidden,false);
+  assert.equal(get('#recentShelf .page-arrows').hidden,false);
+  assert.deepEqual(recent.children.map(page=>page.children.length),[6,2]);
+  get('#recentNext').onclick();
+  assert.equal(recent.children[1].inert,false);
+  assert.equal(recent.style.transform,'translateX(-100%)');
+  assert.equal(get('#grid').style.transform,'translateX(0%)');
+ }
+});
 test('Home rows clamp at both ends and offscreen pages cannot receive focus',()=>{
  const track={style:{},children:Array.from({length:3},()=>({setAttribute(){}}))},prev={},next={};
  assert.equal(showPage(track,-1,prev,next),0);assert.ok(prev.disabled);assert.ok(!next.disabled);
@@ -142,10 +175,8 @@ test('Expanded cards follow the Cinema preview preference on title grids and Hom
 });
 test('Expanded cards leave the playback banner and Classic previews intact',()=>{
  for(const enabled of [true,false]){
-  for(const row of ['watch','recent']){
-   assert.equal(bannerMode('home',row,true,enabled,true),'feature');
-   assert.equal(bannerMode('home',row,true,enabled,false),'feature');
-  }
+  assert.equal(bannerMode('home','watch',true,enabled,true),'feature');
+  assert.equal(bannerMode('home','watch',true,enabled,false),'feature');
   assert.equal(bannerMode('home','watch',false,enabled,true),'feature');
   assert.equal(bannerMode('movie','watch',false,enabled,true),'classic');
   assert.equal(bannerMode('collections','watch',false,enabled,false),null);

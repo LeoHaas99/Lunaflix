@@ -420,11 +420,11 @@ export function refreshPreviewDirectors(id){
 function select(id,force=false){
  if(!mode||mode==='expanded')return;
  const g=titles.get(id);
- if(!g||(!force&&(id===currentId||home?.row==='recent')))return;
+ if(!g||(!force&&id===currentId))return;
  currentId=g.id;picked.set(section,g.id);
  if(mode==='feature'){
   paintFeature(g,home.groups,catalogue,home.progressFor,home.detail);
-  if(cinematic()&&home.row!=='recent'){
+  if(cinematic()){
    for(const dot of $('#featurePicks').children)dot.setAttribute('aria-pressed',String(dot.dataset.pick===id));
    $('#grid .featured')?.classList.remove('featured');
    $('#grid .card[data-id="'+CSS.escape(id)+'"]')?.classList.add('featured');
@@ -440,7 +440,7 @@ export function renderBanners(view,list,{row,groups,library,progressFor,detail})
  $('#browsePreview').hidden=mode!=='classic';
  if($('#browsePreview').hidden)featureImage($('#previewImage'),null);
  if(mode==='feature'){
-  home={groups,progressFor,detail,row};
+  home={groups,progressFor,detail};
   $('#featurePicks').replaceChildren();
   if(cinematic()&&document.documentElement.dataset.screen==='desktop'&&row==='watch'){
    // Keep the feature useful on a new profile with no resume points yet.
@@ -459,7 +459,7 @@ export function renderBanners(view,list,{row,groups,library,progressFor,detail})
  select(titles.has(previous)?previous:list[0].id,true);
 }
 export function bannerPage(page){
- if(!home||home.row==='recent')return;
+ if(!home)return;
  const ids=page?[...page.querySelectorAll('.card')].map(el=>el.dataset.id):[];
  if(!ids.includes(currentId)&&ids.length&&!home?.extras?.has(currentId))select(ids[0]);
  if(home?.picks){

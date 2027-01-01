@@ -21,6 +21,8 @@ const cinema=()=>root.dataset.look==='cinema';
 const describe = el => {
  if (!el || el === document.body) return null;
  if (el.id) return '#' + CSS.escape(el.id);
+ // A title can be on both Home rows. Return to the one that had focus.
+ if (el.matches('.recent-tile')) return '.recent-tile[data-id="'+CSS.escape(el.dataset.id)+'"]';
  const attrs = ['id','folder','collectionId','saved','view','status','layout','viewer','avatar','addViewer','downloadPick','action','display','textSize','downloadCheck'];
  for (const a of attrs) if (Object.hasOwn(el.dataset,a)) {
   const attr = a.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
@@ -38,7 +40,7 @@ function focus(el,scroll=true) {
   const above=r.top-area.top-5,below=r.bottom-area.bottom+5;
   if(above<0 || (below>0&&r.height+10>scroller.clientHeight))scroller.scrollTop+=above;
   else if(below>0)scroller.scrollTop+=below;
- }else if(scroll) (el.closest('.daily-row')||el.closest('.continue-viewport')||el).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ }else if(scroll) (el.closest('.daily-row,#recentShelf')||el.closest('.continue-viewport')||el).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
  return true;
 }
 export function resetCataloguePosition(){
@@ -115,8 +117,7 @@ function nearest(from,options,key) {
 }
 function mainFirst(){
  const saved=lastMain&&document.querySelector('main '+lastMain);
- const tab=$('#homeRows [aria-pressed=true]');
- return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||(visible(tab)&&tab)||$('#search');
+ return (visible(saved)&&saved)||cards()[0]||(visible($('#featureOpen'))&&$('#featureOpen'))||cards($('#recentGrid'))[0]||$('#search');
 }
 function viewControl(){
  for(const el of [$('#movieLayouts [aria-pressed=true]'),$('#allCollections'),$('#collectionTabs [aria-pressed=true]'),$('#newCollection'),$('#favoriteKind'),$('.filters .watch-switch [aria-pressed=true]'),$('#showFilters')])if(visible(el))return el;
@@ -264,7 +265,6 @@ function cinemaHome(el,key){
   return true;
  }
  const selected=$('#grid .continue-page:not([inert]) .featured')||cards()[0];
- const tab=$('#homeRows [aria-pressed=true]');
  const kind=$('#continueKind [aria-pressed=true]');
  if(row){
   if(horizontal){
@@ -274,7 +274,7 @@ function cinemaHome(el,key){
   }else{
    const rows=shelves(),next=rows[rows.indexOf(daily||row)+(up?-1:1)];
    if(next)focus(nearest(el,cards(next),key)||cards(next)[0]);
-   else if(up)focus(tab)||focus(kind)||focus($('#featureOpen'))||focus($('#search'));
+   else if(up)focus(kind)||focus($('#featureOpen'))||focus($('#search'));
    else if(daily){categoryReturn=el.id;focus($('#rotateCategories'));}
   }
   return true;
@@ -292,13 +292,13 @@ function cinemaHome(el,key){
  }else if(daily){
   const rows=shelves(),target=up?rows[rows.indexOf(daily)-1]:daily;
   if(target)focus(cards(target)[0]);
-  else focus(tab)||focus(kind)||focus($('#featureOpen'));
+  else focus(kind)||focus($('#featureOpen'));
  }else if(el.closest('.topbar')){
-  if(!up)focus($('#featureOpen'))||focus(tab)||focus(selected)||focus(kind);
+  if(!up)focus($('#featureOpen'))||focus(selected)||focus(kind);
  }else if(el.closest('.hero')){
   if(up){if(tv())enterRail(el);else focus(activeNav());}
-  else focus(tab)||focus(selected)||focus(kind)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
- }else if(up)focus(recent?selected:$('#featureOpen'))||focus(activeNav());
+  else focus(selected)||focus(kind)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
+ }else if(up)focus(recent&&(selected||kind))||focus($('#featureOpen'))||focus(activeNav());
  else focus(!recent&&selected)||focus($('#recentGrid .continue-page:not([inert]) .card'))||focus($('#dailyCategories .continue-page:not([inert]) .card'));
  return true;
 }
@@ -425,7 +425,7 @@ export function connectTV(redraw){
    opener.set(d,{el:prev,selector:describe(prev),shelf:shelfReturn(prev)});
    stack.push(d);
   }
-  const mark=describe(el);if(el.closest('#grid,#dailyCategories')&&mark)lastMain=mark;
+  const mark=describe(el);if(el.closest('#grid,#recentGrid,#dailyCategories')&&mark)lastMain=mark;
   lastFocused=el;
  });
  for(const d of document.querySelectorAll('dialog')){

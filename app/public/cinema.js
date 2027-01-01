@@ -372,8 +372,7 @@ export function decorateShelves(grid, catalog, entries) {
 export function connectCinema({post, redraw, toast, favorite}) {
   const root = document.documentElement;
   const designs = [...document.querySelectorAll('button[data-look]')];
-  let look = 'cinema', layout, undo, saving = false, revision = 0, row = 'watch', recentPage = 0, lastQuery = '';
-  const tabs = [...document.querySelectorAll('#homeRows button')];
+  let look = 'cinema', layout, undo, saving = false, revision = 0, recentPage = 0, lastQuery = '';
   const search = $('#search');
   function sync() {
     const next = look + root.dataset.screen;
@@ -381,7 +380,6 @@ export function connectCinema({post, redraw, toast, favorite}) {
     undo?.();
     layout = next;
     root.dataset.look = look;
-    row = 'watch';
     recentPage = 0;
     undo = arrangeControls();
     const series = $('#seriesLabel'), name = cinematic() ? 'TV Shows' : 'Series';
@@ -428,17 +426,6 @@ export function connectCinema({post, redraw, toast, favorite}) {
     const button = event.target.closest('[data-favorite-title],[data-save-type]');
     if (button) favorite(button.dataset.saveType || 'title',button.dataset.favoriteTitle || button.dataset.id);
   });
-  for (const button of tabs) button.onclick = () => {
-    if (button.dataset.row === 'favorites') {
-      $('#openFavorites').click();
-      ($('#grid .scene-card,#grid .card') || $('#favoriteKind')).focus({preventScroll:true});
-      return;
-    }
-    row = button.dataset.row;
-    search.value = '';
-    redraw();
-    $('#grid .continue-page:not([inert]) .card')?.focus({preventScroll:true});
-  };
   const recent = $('#recentGrid'), prev = $('#recentPrev'), next = $('#recentNext');
   function page(by) {
     recentPage = showPage(recent,recentPage + by,prev,next);
@@ -447,23 +434,17 @@ export function connectCinema({post, redraw, toast, favorite}) {
   next.onclick = () => page(1);
   return {
     get revision() { return revision; },
-    resetHome() { row='watch';recentPage=0; },
+    resetHome() { recentPage = 0; },
     load(value, requestRevision) {
       if (!saving && requestRevision === revision) look = value === 'classic' ? 'classic' : 'cinema';
     },
     prepare(view) {
       sync();
-      if (view !== 'home') row = 'watch';
       if (search.value !== lastQuery) { recentPage = 0; lastQuery = search.value; }
       $('#recentShelf').hidden = true;
       $('#favoriteScope').hidden = view !== 'favorites';
       $('#surprise').hidden = view !== 'home';
-      if (!cinematic()) return 'watch';
-      const searching = !!search.value.trim();
-      const active = searching ? 'search' : row;
-      for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.row === active));
-      $('#homeRows').hidden = !tv() || searching;
-      return active;
+      return cinematic() && search.value.trim() ? 'search' : 'watch';
     },
     filters(context, results, list, library) {
       const sort = !$('#sortControl').hidden;
@@ -480,7 +461,7 @@ export function connectCinema({post, redraw, toast, favorite}) {
       if (first && filterArt.getAttribute('src') !== library.artwork[first.id].backdrop) filterArt.src = library.artwork[first.id].backdrop;
     },
     recent(list, card) {
-      if (tv() || !list.length) return;
+      if (!list.length) return;
       const size = landscapePageSize();
       $('#recentShelf').hidden = false;
       $('#recentShelf .page-arrows').hidden = list.length <= size;

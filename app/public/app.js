@@ -132,7 +132,7 @@ function libraryCard(g,{home=false,row,mixed=false,linked=false,lengthOrder,show
  }
  const seconds=lengthOrder&&movieSeconds(g,lengthOrder);
  const runtime=lengthOrder?(seconds?Math.ceil(seconds/60)+' min':'Runtime unknown'):'';
- if(cinematic())return catalogueCard(g,runtime,home&&row==='recent');
+ if(cinematic())return catalogueCard(g,runtime);
  const year=yearLabel(g,g.art||library.artwork?.[g.id]);
  const meta=g.seriesId?['TV show',year,countLabel(g.files.length,'episode')].filter(Boolean).join(' · '):mixed?(g.kind==='movie'?['Movie',year,...g.directors].filter(Boolean).join(' · '):`TV show · ${g.files.length} episode${g.files.length===1?'':'s'}`):g.kind==='movie'?[runtime,year,...g.directors].filter(Boolean).join(' · '):`${g.files.length} episodes · ${new Set(g.files.map(f=>f.season).filter(s=>s!==null)).size} seasons`;
  // Keep the title ID for the banner, focus and context menu. On Home the
@@ -426,12 +426,9 @@ function render(){
    sections=favoriteSections(list,shelves);
    savedCount=shelves.length+list.length;
   }
-  // On TV the two Home tabs share a grid. Switching to Recently Added must
-  // leave the Home banner and its resume target on the current watch list.
-  const bannerList=home&&row==='recent'?list:null;
   if(home&&cinematic()){
-   if(row!=='watch')list=homeTitles(groups,$('#search').value);
-   else if(document.documentElement.dataset.screen==='desktop')cinema.recent(homeTitles(groups),g=>catalogueCard(g,'',true));
+   if(row==='search')list=homeTitles(groups,$('#search').value);
+   else cinema.recent(homeTitles(groups),g=>catalogueCard(g,'',true));
   }
   if(remote?.titles.length){
    if(linked)for(const g of remote.titles){if(g.kind!=='movie')continue;const names=creditData.known(g.art.tmdbId);if(names!==undefined)g.directors=names;}
@@ -499,7 +496,7 @@ function render(){
   $('#grid').classList.toggle('folder-grid',overview||folderOverview);
   $('#playbackMessage').textContent=library.playback?.message||'Reading playback history…';
   $('.section-head').hidden=!home;
-  renderBanners(view,overview||folderOverview?[]:bannerList??list,{row,groups,library:shelfLibrary,progressFor,detail});
+  renderBanners(view,overview||folderOverview?[]:list,{row,groups,library:shelfLibrary,progressFor,detail});
   if(overview){
    const all=library.customCollections||[],visible=paintCollections({collections:all,source:browse.collectionSource,groups,order:browse.sortCollections,artwork:library.artwork,query:$('#search').value,esc,cinema:cinematic()});
    showPageHeading('Collections',visible===all.length?countLabel(visible,'collection'):`${visible} of ${countLabel(all.length,'collection')}`);return;
@@ -513,7 +510,7 @@ function render(){
   if(folderOverview){showPageHeading(cinematic()?'Directors':'Movies',countLabel(folderCount,'director'));return;}
   const lengthOrder=movie&&runtimeSort($('#sort').value)?$('#sort').value:null;
   if(home){
-   const label=cinematic()?{watch:'Continue Watching',recent:'Recently Added',search:'Search Results'}[row]:'Continue watching';
+   const label=row==='search'?'Search Results':cinematic()?'Continue Watching':'Continue watching';
    $('#continueControls').setAttribute('aria-label',label+' pages');
    showPageHeading('Home');$('#heading').innerHTML=`${label} <span>${countLabel(list.length,'title')}</span>`;
   }else if(saved){
@@ -549,7 +546,7 @@ function render(){
    $('#empty').textContent=message;
   }else $('#empty').textContent=home?continueEmptyMessage():record?(!record.members.length?'This collection is empty. Choose Edit collection to add movies or TV shows.':!groups.some(g=>record.members.includes(g.id))?'The titles in this collection are unavailable in the current library.':'No titles match these filters. Choose All to include watched and unwatched titles, or clear your search and filters.'):'No titles here yet. Try another filter or connect your drive and rescan.';
   if(hidden.size&&includeCollectionMissing&&!showHidden&&!list.length)$('#empty').textContent+=' Turn on Show hidden in Filters to include titles you hid.';
-  if(home&&row!=='watch')$('#empty').textContent={recent:'No recent additions yet.',search:'No titles match your search.'}[row];
+  if(home&&row==='search')$('#empty').textContent='No titles match your search.';
   if(remote?.loading&&!list.length)$('#empty').hidden=true;
   if(saved&&!savedCount)$('#empty').textContent=!library.favorites.length?'Open a movie, show, director or collection and select the heart to save it here.':$('#search').value?'No favorites match your search.':'No favorites in this category yet.';
  }finally{
