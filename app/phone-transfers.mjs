@@ -12,6 +12,7 @@ export function phoneTransfers(){
  function release(job,abort){
   jobs.delete(job.id);
   if(abort){
+   job.abort?.();
    cancelled.add(job.id);
    if(cancelled.size>1024)cancelled.delete(cancelled.values().next().value);
    for(const res of job.responses)res.destroy();
@@ -69,7 +70,8 @@ export function phoneTransfers(){
    const job=jobs.get(id);
    if(job)release(job,false);
   },
-  list:()=>[...jobs.values()].map(job=>({id:job.id,title:job.title,quality:job.quality,...status(job)})),
+  list:()=>[...jobs.values()].map(job=>({id:job.id,title:job.title,quality:job.quality,...status(job),
+   ...(job.usb?{usb:job.usb,waitingUsb:!!job.waitingUsb}:{})})),
   close(){clearInterval(cleanup);for(const job of jobs.values())release(job,true);}
  };
 }

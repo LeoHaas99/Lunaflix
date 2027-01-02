@@ -5,6 +5,7 @@ import {downloadFormat,mediaTypes,validDownloadQuality} from './phone-formats.js
 // The installed mobile app owns a small directory per edition or episode.
 // A file becomes playable only after the writer flushes it and records its size.
 export function installedMobile(win){
+ if(win.lunaApp)return true;
  const nav=win.navigator;
  const mobile=nav.userAgentData?.mobile||nav.userAgentData?.platform==='Android'||/Android|iPhone|iPad|iPod/i.test(nav.userAgent)||
   (nav.platform==='MacIntel'&&nav.maxTouchPoints>1);
@@ -46,7 +47,8 @@ export async function savedExtras(file){
  const result=data?await data.json():{};
  for(const kind of artKinds){
   const key=artKey(kind,artId(file,kind));
-  if(await cache.match(key))result[kind]=key;
+  const image=await cache.match(key);
+  if(image)result[kind]=globalThis.lunaApp?URL.createObjectURL(await image.blob()):key;
  }
  return result;
 }
@@ -103,6 +105,7 @@ const gib=1024**3;
 // Chromium can report usage plus a fixed 10 GiB (or rounded disk size on
 // smaller devices). This reveals neither free space nor the enforced quota.
 export async function estimatedSpace(storage=navigator.storage){
+ if(globalThis.lunaApp)return globalThis.lunaApp.free();
  try{
   const {quota,usage}=await storage.estimate();
   if(!Number.isFinite(quota)||!Number.isFinite(usage))return;
@@ -189,13 +192,19 @@ export async function resumeDownload(root,id){
 }
 
 export async function savedTitles(){
+ if(globalThis.lunaApp)return globalThis.lunaApp.saved();
  const root=await downloadFolder(),titles=[];
  for await(const [id,entry] of root.entries()){
   if(!idPattern.test(id)||entry.kind!=='directory')continue;
   try{titles.push((await readDownload(root,id)).file);}
   catch{
-   // An interrupted download can occupy space. Let the owner clear or retry it.
-   titles.push({id,title:'Incomplete download',incomplete:true});
+   // A writer may have run out of space before publishing its metadata.
+   // Count the files actually on disk, even without a resume marker.
+   let size=0;
+   for(const format of Object.keys(mediaTypes)){
+    try{size+=(await readFile(entry,'video.'+format)).size;}catch{}
+   }
+   titles.push({id,title:'Incomplete download',incomplete:true,size});
   }
  }
  return titles;
@@ -216,10 +225,22 @@ export function withDownloadLock(id,action){
  });
 }
 
-export async function deleteDownload(id){
- await withDownloadLock(id,async()=>{
+async function deleteLocalFile(id,incomplete){
+  if(globalThis.lunaApp)return globalThis.lunaApp.remove(id);
   const root=await downloadFolder();
+  if(incomplete){
+   // An earlier scan can be stale after the background worker closes.
+   const completed=await readDownload(root,id).catch(error=>{
+    if(error.name!=='NotFoundError'&&error.message!=='Incomplete download.')throw error;
+   });
+   if(completed)throw Error('The download finished. Refresh Downloads first.');
+  }
   await root.removeEntry(id,{recursive:true});
+}
+
+export async function deleteDownload(id,incomplete=false){
+ await withDownloadLock(id,async()=>{
+  await deleteLocalFile(id,incomplete);
   await deleteSubtitles(id).catch(()=>{});
   if(globalThis.caches)await caches.open(artCache).then(cache=>Promise.all(['info','still'].map(kind=>cache.delete(artKey(kind,id))))).catch(()=>{});
  });

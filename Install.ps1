@@ -8,6 +8,8 @@ param(
   [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$LetterboxdProfile,
   [ValidatePattern('^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$')][string]$PhoneAddress,
   [string]$PhoneFFmpeg,
+  [string]$AndroidBundle,
+  [string]$AndroidPlatformTools,
   [switch]$PhoneRTX,
   [ValidateSet('Code','HomeNetwork')][string]$PhoneAccessMode,
   [switch]$PhoneHttps,
@@ -85,6 +87,23 @@ function Copy-Changed([string]$From, [string]$To) {
 $runtime = Join-Path $InstallDir 'runtime'
 $public = Join-Path $InstallDir 'public'
 foreach ($dir in @($InstallDir,$public,$runtime,$DataDir)) { [void][IO.Directory]::CreateDirectory($dir) }
+if ($AndroidBundle) {
+  $apk=Join-Path $AndroidBundle 'Lunaflix.apk'
+  $releaseInfo=Join-Path $AndroidBundle 'release.json'
+  $release=Get-Content -LiteralPath $releaseInfo -Raw | ConvertFrom-Json
+  if (!$release.code -or (Get-FileHash -LiteralPath $apk).Hash -ne $release.sha256) { throw 'Android package verification failed.' }
+  $destination=Join-Path $DataDir 'android'
+  [void][IO.Directory]::CreateDirectory($destination)
+  Copy-Changed $apk (Join-Path $destination 'Lunaflix.apk')
+  Copy-Changed $releaseInfo (Join-Path $destination 'release.json')
+}
+if ($AndroidPlatformTools) {
+  $toolsDirectory=Join-Path $runtime 'platform-tools'
+  [void][IO.Directory]::CreateDirectory($toolsDirectory)
+  foreach ($name in @('adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','NOTICE.txt')) {
+    Copy-Changed (Join-Path $AndroidPlatformTools $name) (Join-Path $toolsDirectory $name)
+  }
+}
 if ($PhoneRTX) {
   if (![Environment]::Is64BitOperatingSystem) { throw 'Phone RTX requires Windows x64.' }
   $version = '9.46'

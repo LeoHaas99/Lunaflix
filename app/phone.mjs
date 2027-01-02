@@ -18,6 +18,7 @@ import {episodePreviews,mediaProbe,audioIndex,videoOptions,downloadSizes,prepara
  overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 import {phoneTransfers,downloadParts,sendDownloadPart} from './phone-transfers.mjs';
+import {phoneUsb} from './phone-usb.mjs';
 import {hdrSource,hdrSize,hdrAudio,dolbyAudio,hdrOptions,verifyHdr} from './phone-hdr.mjs';
 import {installedRtx,rtxSize,rtxRate,startRtx} from './phone-rtx.mjs';
 import {sendOfflineSubtitles} from './phone-subtitles.mjs';
@@ -331,10 +332,35 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
   return current;
  }
 
+ async function capabilities(id,viewer,audio){
+  const item=items().find(f=>f.id===id);
+  if(!item)throw Error('Choose a title.');
+  if(!ffmpeg)return {estimates:{},original:item.size};
+  const source=await playbackSource(item,viewer,audio);
+  const estimates=downloadSizes(source);
+  const copy=await preparedCopy(preparedFile);
+  const hdr=hdrSource(source.streams);
+  if(hdr&&hdr!=='dv5'){
+   estimates.hdr10=source.size;
+   if(!hdrSize(source.streams,'hdr10-1080').scaled)estimates['hdr10-1080']=source.size;
+  }
+  const targets=rtxTargets(source);
+  const options=[...Object.keys(estimates),...(hdr?['hdr10','hdr10-1080']:[]),
+   ...(targets.rtx?['rtx']:[]),...(targets.rtx1080?['rtx-1080']:[])];
+  const ready=copy&&options.find(q=>{
+   const videoCopy=hdrQuality(q)&&!rtxQuality(q)&&hdr!=='dv5'&&!hdrSize(source.streams,q).scaled;
+   const key=preparationKey(source,videoCopy,null,q);
+   return ['','|parts','|aac-first','|aac-first|parts'].some(extra=>copy.matches(key+extra));
+  });
+  if(ready)estimates[ready]=copy.size;
+  return {estimates,ready,hdr,...targets,dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,
+   audioLanguages:source.audioLanguages};
+ }
  const cookieName=tls?'__Host-lunaflix_phone':'lunaflix_phone';
  const server=tls?https.createServer({pfx:tls.pfx,minVersion:'TLSv1.2'}):http.createServer();
  server.directAccess=direct;
  server.downloads={list:transfers.list,cancel:transfers.cancel};
+ server.usb=phoneUsb({items,transfers,prepare,preparedFile,capabilities});
  let push;
  if(tls&&data){
   try{push=phonePush(data);}
@@ -402,6 +428,18 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    }
    if(!direct&&!req.headers.cookie?.split(';').some(value=>value.trim()===`${cookieName}=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
+   if(req.method==='GET'&&tls&&(route==='/api/android'||route==='/api/android/apk')){
+    const folder=path.join(data,'android');
+    const info=JSON.parse(await readFile(path.join(folder,'release.json'),'utf8').catch(()=>'null'));
+    if(!info||!Number.isSafeInteger(info.code))return json(res,404,{error:'Android build unavailable.'});
+    if(route==='/api/android')return json(res,200,{code:info.code,version:info.version});
+    const file=await open(path.join(folder,'Lunaflix.apk'),'r');
+    try{
+     res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive',
+      'Content-Disposition':'attachment; filename="Lunaflix.apk"','Content-Length':(await file.stat()).size});
+     return await pipeline(file.createReadStream({autoClose:false}),res);
+    }finally{await file.close();}
+   }
    if(req.method==='GET'&&route==='/api/updates')return json(res,200,await updates());
    if(req.method==='GET'&&route==='/api/home/categories'&&readHomeCategories)return json(res,200,readHomeCategories());
    if(req.method==='POST'&&route==='/api/home/categories'&&readHomeCategories){
@@ -438,24 +476,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    if(req.method==='GET'&&sizes&&ffmpeg){
     const item=items().find(f=>f.id===sizes[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const source=await playbackSource(item,req.headers['x-lunaflix-profile'],url.searchParams.get('audio'));
-    const estimates=downloadSizes(source);
-    const copy=await preparedCopy(preparedFile);
-    const hdr=hdrSource(source.streams);
-    if(hdr&&hdr!=='dv5'){
-     estimates.hdr10=source.size;
-     if(!hdrSize(source.streams,'hdr10-1080').scaled)estimates['hdr10-1080']=source.size;
-    }
-    const targets=rtxTargets(source);
-    const options=[...Object.keys(estimates),...(hdr?['hdr10','hdr10-1080']:[]),
-     ...(targets.rtx?['rtx']:[]),...(targets.rtx1080?['rtx-1080']:[])];
-    const ready=copy&&options.find(q=>{
-     const videoCopy=hdrQuality(q)&&!rtxQuality(q)&&hdr!=='dv5'&&!hdrSize(source.streams,q).scaled;
-     const key=preparationKey(source,videoCopy,null,q);
-     return ['','|parts','|aac-first','|aac-first|parts'].some(extra=>copy.matches(key+extra));
-    });
-    if(ready)estimates[ready]=copy.size;
-    return json(res,200,{estimates,ready,hdr,...targets,dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
+    return json(res,200,await capabilities(item.id,req.headers['x-lunaflix-profile'],url.searchParams.get('audio')));
    }
    const related=/^\/api\/recommendations\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&related&&readRecommendations){

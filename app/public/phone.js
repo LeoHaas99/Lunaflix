@@ -28,7 +28,8 @@ const subtitles = $('subtitles');
 const season = $('season');
 const settings = phoneSettings();
 const subtitlePrefs=subtitlePreferences();
-if('serviceWorker' in navigator&&window.isSecureContext){
+const native=window.lunaApp;
+if(!native&&'serviceWorker' in navigator&&window.isSecureContext){
  const background=window.ServiceWorkerRegistration&&['backgroundFetch','sync','periodicSync','pushManager'].some(name=>name in ServiceWorkerRegistration.prototype);
  navigator.serviceWorker.register(background?'/phone-background.js':'/phone-worker.js',
   {type:background?'module':'classic',updateViaCache:'none'}).catch(()=>{});
@@ -319,9 +320,10 @@ async function loadHistory(){
 }
 
 function checkpoint(ended = false, stopped = false, leaving = false){
- if(!active?.started||!Number.isFinite(video.duration)||video.duration<=0)return;
+ const media=active?.android||video;
+ if(!active?.started||!Number.isFinite(media.duration)||media.duration<=0)return;
  const {file,viewer} = active;
- const position = ended ? video.duration : Math.min(video.currentTime,video.duration);
+ const position = ended ? media.duration : Math.min(media.currentTime,media.duration);
  if(active.offline){
   const timing=offlineTiming(active,position);
   // Leaving a long-paused window is not a new viewing event.
@@ -329,12 +331,12 @@ function checkpoint(ended = false, stopped = false, leaving = false){
   active.saved=position;
   active.stopped=stopped||ended;
   active.ended=ended;
-  const at=sync.record(viewer,{id:file.id,position,duration:video.duration,ended,stopped,timing,movieRun:active.movieRun});
-  savePosition(file.id,ended?0:position,video.duration,ended,viewer,at);
+  const at=sync.record(viewer,{id:file.id,position,duration:media.duration,ended,stopped,timing,movieRun:active.movieRun});
+  savePosition(file.id,ended?0:position,media.duration,ended,viewer,at);
   return;
  }
  const heartbeat=!ended&&!stopped&&!leaving;
- const body = {id:file.id,position,duration:video.duration,ended,stopped,heartbeat};
+ const body = {id:file.id,position,duration:media.duration,ended,stopped,heartbeat};
  const save = async()=>{
   try{
    const result = await api('/api/history',{viewer,body,keepalive:true});
@@ -349,7 +351,8 @@ function checkpoint(ended = false, stopped = false, leaving = false){
 }
 
 function stopVideo(){
- checkpoint(video.ended,true);
+ checkpoint(active?.android?.ended||video.ended,true);
+ if(active?.android)native.stop();
  active?.stopAudio?.();
  clearTimeout(active?.waiting);
  if(active?.stream)closeStream(active);
@@ -647,6 +650,57 @@ async function startVideo(playback){
  }
 }
 
+async function playAndroid(playback,stereo){
+ const {file,viewer}=playback;
+ playback.android={};
+ playback.offline=!!file.offline;
+ const next=file.kind==='series'&&nextEpisode(openedFiles,file);
+ const restart=(position,retry=false)=>play(file,{position,stereo:retry});
+ try{
+  const choices=playback.offline?file:conversion?await api('/subtitles/'+file.id,{viewer}):{};
+  if(active!==playback||!detail.open)return;
+  const quality=playback.offline?file.quality:native.quality(conversion?settings.quality:'original',choices,playbackQuality);
+  const subtitle=preferredSubtitle(choices.tracks||[],playback.subtitleLanguage,choices.audioLanguage,playback.subtitleTrack);
+  let token;
+  if(!playback.offline&&conversion&&(quality!=='original'||subtitle?.overlay)){
+   const result=await api('/stream/'+file.id,{viewer,body:{resume:playback.resume,quality,uhd:true,
+    supportedAudio:stereo?[]:native.audio,subtitle:subtitle?.overlay?subtitle.id:undefined}});
+   playback.stream=result.stream;
+   if(active!==playback||!detail.open){closeStream(playback);return;}
+   token=result.stream.token;
+  }
+  const audios=playback.offline||quality==='original'?[]:audioOptions(choices);
+  native.play({id:file.id,title:file.title,episode:file.kind==='series'?label(file):'',next:!!next,offline:playback.offline,
+   token,resume:playback.resume,quality,tracks:choices.tracks||[],subtitle:subtitle?.id,audios,rtx,conversion,
+   captions:document.documentElement.dataset.captions},async event=>{
+   if(active!==playback)return;
+   const {action,position,duration,ended,value}=event;
+   if(duration>0){
+    playback.started=true;
+    playback.android={duration,currentTime:position,ended};
+    checkpoint(ended,action==='close'||action==='next');
+   }
+   if(action==='close'){
+    if(directPlay)detail.close();
+    else $('back-to-episodes').click();
+   }else if(action==='next'&&next)void play(next);
+   else if(action==='quality'){settings.quality=value;void restart(position);}
+   else if(action==='stereo')void restart(position,true);
+   else if(action==='audio'&&audios[value]){
+    const {language,track}=audios[value];
+    change(null,{action:'audio',id:file.id,language,track});
+    await saveQueue;
+    if(active===playback)void restart(position);
+   }
+  });
+ }catch(error){
+  if(active!==playback)return;
+  if(error.status===401)return handleError(error);
+  notify('Couldn’t start this video. Check your PC and playback quality.');
+  if(directPlay)detail.close();else $('back-to-episodes').click();
+ }
+}
+
 async function play(file,{
  prepare=conversion&&file.prepareFirst,
  hevc=!!video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0"'),
@@ -659,6 +713,10 @@ async function play(file,{
  playback.subtitleLanguage=subtitlePrefs.language(playback.viewer,file,history.states,settings.language);
  playback.subtitleTrack=subtitlePrefs.track(playback.viewer,file,history.states,playback.subtitleLanguage);
  playback.followAudio=subtitle===undefined&&playback.subtitleLanguage==='auto';
+ if(native){
+  if(file.offline)playback.resume=position??savedPosition(file.id,playback.viewer);
+  return playAndroid(playback,stereo);
+ }
  episodes.clear();
  $('files').hidden=true;
  season.hidden=true;
@@ -887,7 +945,7 @@ video.addEventListener('error',()=>{
  }
 });
 setInterval(()=>{if(!video.paused&&!video.seeking)checkpoint();},15000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint(video.ended);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!active?.android)checkpoint(video.ended);});
 window.addEventListener('pagehide',event=>{
  checkpoint(video.ended,true,true);
  if(active?.stream&&!event.persisted)closeStream(active);

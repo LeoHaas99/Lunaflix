@@ -9,7 +9,21 @@ export function languageName(code){
 }
 
 export function setupInstall(win,button,help){
+ if(win.lunaApp)return win.lunaApp.settings(button,help);
  const {navigator}=win;
+ if(win.isSecureContext&&/Android/i.test(navigator.userAgent||'')&&win.fetch&&button.ownerDocument){
+  const offer=async()=>{
+   const response=await win.fetch('/api/android');
+   if(!response.ok)return;
+   const {version}=await response.json();
+   const link=button.ownerDocument.createElement('a');
+   link.href='/api/android/apk';
+   link.textContent='Download Android app · '+version;
+   link.download='Lunaflix.apk';
+   help.after(link);
+  };
+  void offer().catch(()=>{});
+ }
  const standalone=win.matchMedia('(display-mode: standalone)');
  const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);

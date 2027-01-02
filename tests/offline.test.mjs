@@ -379,6 +379,19 @@ test('fixed Chromium quotas are hidden and large prepared videos use a single co
  assert.equal(preferDirectSave(60,100,20),false);
 });
 
+test('a partial is visible with its byte count and a stale cleanup cannot delete a completed movie',async t=>{
+ const {root}=storage(t);
+ const signal=new AbortController().signal;
+ await assert.rejects(saveDownload(file,fragment('abc'),signal),/interrupted/);
+ const partial=(await savedTitles())[0];
+ assert.equal(partial.incomplete,true);
+ assert.equal(partial.size,3);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads');
+ await saveDownload(file,fragment('def','bytes 3-5/6'),signal,()=>{},await partialDownload(folder,file.id));
+ await assert.rejects(deleteDownload(file.id,true),/finished/);
+ assert.equal((await savedTitles())[0].size,6);
+});
+
 test('an underestimated quota never blocks a successful write',async t=>{
  const {space}=storage(t);
  space.quota=5;

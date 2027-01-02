@@ -149,6 +149,11 @@
         <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
       </div>
       <small id="downloads-free"></small>
+      <div id="storage-actions">
+        <button id="scan-downloads" class="secondary">Check storage</button>
+        <button id="import-device" class="secondary" hidden>Open from USB or Files</button>
+      </div>
+      <small id="storage-report" role="status" hidden></small>
       <div class="saved-history" hidden>
         <select id="saved-viewer" aria-label="Watching downloads as" hidden></select>
         <button id="sync-history" class="secondary" data-glyph="refresh" aria-label="Sync progress now">
@@ -166,6 +171,7 @@
       </details>
       <input id="download-search" type="search" placeholder="Search titles, episodes or directors" aria-label="Search downloads" enterkeyhint="search" hidden>
       <div id="download-queue"></div>
+      <div id="incomplete-downloads"></div>
       <label id="download-awake" hidden><input type="checkbox"> Keep screen awake while downloading</label>
       <p id="download-status" role="status"></p>
       <section id="saved-feature" aria-label="Featured download" hidden></section>
@@ -190,7 +196,6 @@
         <button id="remove-selection" disabled>Choose titles to delete</button>
       </div>
       <div id="saved-empty" class="empty" hidden><h3></h3><p></p><button id="saved-reset" hidden></button></div>
-      <div id="incomplete-downloads"></div>
       <div class="saved-footer">
         <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
         <small id="sync-status" role="status"></small>

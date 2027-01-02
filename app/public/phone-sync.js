@@ -302,6 +302,7 @@ export function phoneSync({profile,downloads,playingId,onViewer,onSynced,onChang
  function record(viewer,entry){
   if(!viewer){message('Choose a profile at home to sync');return;}
   last=Math.max(last+1,Date.now()+skew);
+  if(downloads.localOnly?.(entry.id))return last;
   const change={...entry,viewer,at:last};
   let buffered=false;
   try{localStorage.setItem(stagingKey+key(change),JSON.stringify(change));buffered=true;}catch{}

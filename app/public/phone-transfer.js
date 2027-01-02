@@ -4,6 +4,7 @@ import {dolbyCodecs,hdrQuality,rtxQuality} from './phone-formats.js';
 import {partURL,firstPart,saveParts,partExtras,signalPC} from './phone-parts.js';
 
 export function supportedAudio(){
+ if(globalThis.lunaApp)return globalThis.lunaApp.audio;
  const audio=document.createElement('audio');
  return Object.entries({...dolbyCodecs,dts:'dtsc',flac:'fLaC',opus:'opus',alac:'alac',mp3:'mp4a.6B'})
   .filter(([,codec])=>audio.canPlayType('audio/mp4; codecs="'+codec+'"')).map(([name])=>name);
@@ -207,6 +208,7 @@ async function transfer(job,signal,report,manager){
 }
 
 export async function runDownload(job,signal,report){
+ if(globalThis.lunaApp)return globalThis.lunaApp.download(job,signal,report);
  if(!job.download)return runTransfer(job,signal,report);
  const controller=new AbortController(),url='/api/downloads/'+job.download;
  const cancel=()=>{void signalPC(job.download,'cancel');controller.abort();};

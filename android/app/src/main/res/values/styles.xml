@@ -1,0 +1,10 @@
+<resources>
+    <style name="Luna" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#03060c</item>
+        <item name="android:colorAccent">#bad7ff</item>
+        <item name="android:statusBarColor">#03060c</item>
+        <item name="android:navigationBarColor">#03060c</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

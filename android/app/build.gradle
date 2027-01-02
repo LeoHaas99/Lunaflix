@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.21'
+}
+
+android {
+    namespace 'app.lunaflix.mobile'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.lunaflix.mobile'
+        minSdk 28
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/phone/assets')
+    sourceSets.main.res.srcDir layout.buildDirectory.dir('generated/phone/res')
+    if (providers.gradleProperty("testResources").present) {
+        sourceSets.debug.res.srcDir file(providers.gradleProperty("testResources").get())
+    }
+    buildTypes.debug.applicationIdSuffix '.debug'
+}
+
+def mobile = file('../../app/public')
+def phoneServer = file('../../app/phone.mjs')
+def home = providers.gradleProperty("lunaflixHome")
+def packagePhone = tasks.register("packagePhone", Sync) {
+    inputs.file(phoneServer)
+    into(layout.buildDirectory.dir('generated/phone'))
+    def routes = phoneServer.text.split('const assets = ', 2)[1].split('};', 2)[0]
+    def files = (routes =~ /:\['([^']+)'/).collect { it[1] }.unique()
+    if (!files.containsAll(['phone.html','phone.js','phone.css'])) throw new GradleException("Missing mobile shell")
+    from(mobile) { include files; into 'assets/mobile' }
+    from(new File(mobile, 'icon-192.png')) { rename { 'lunaflix.png' }; into 'res/mipmap-xxxhdpi' }
+    if(home.present) {
+        from(file(home.get())) { include 'home.txt'; into 'assets' }
+    }
+}
+tasks.named('preBuild').configure { dependsOn(packagePhone) }
+
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.11.2'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.11.2'
+    implementation 'androidx.media3:media3-ui:1.11.2'
+    implementation 'androidx.activity:activity-ktx:1.11.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}

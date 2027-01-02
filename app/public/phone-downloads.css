@@ -10,6 +10,9 @@
 .downloads-head>div { flex:1; }
 .downloads-head small { font-size:.78rem; }
 #downloads-free { display:block; margin:0 0 .7rem; font-size:.85rem; color:var(--muted); }
+#storage-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-bottom:.7rem; }
+#storage-actions button { font-size:.86rem; min-height:42px; padding:.55rem .7rem; }
+#storage-report { overflow-wrap:anywhere; line-height:1.5; }
 .downloads-head .secondary { padding:0; min-width:44px; }
 #downloads-title { font-size:1.35rem; outline:none; }
 #download-reconnect { font-size:.82rem; gap:.28rem; }

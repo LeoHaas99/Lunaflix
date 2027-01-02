@@ -7,8 +7,9 @@ import {languageName} from './phone-settings.js';
 import {exportableQuality,hdrQuality,mediaTypes,qualityName,rtxQuality,rtxTarget,validDownloadQuality} from './phone-formats.js';
 
 const $=id=>document.getElementById(id);
+const native=globalThis.lunaApp;
 const spaceLabel=free=>free==null?'Check your device settings for free space.':
- 'Browser estimate · '+(free>0?bytes(free):'0 MB')+' available.';
+ (native?'Device storage':'Browser estimate')+' · '+(free>0?bytes(free):'0 MB')+' available.';
 // A streaming preference for Original must never opt someone into a multi-GB download.
 export function downloadQuality(preferred,streaming){
  if(validDownloadQuality(preferred))return preferred;
@@ -198,7 +199,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  audio.onchange=()=>{chosenAudio=audio.value;refresh();};
  return {refresh,open(all,target){
   files=all;
-  directSave.hidden=!window.ServiceWorkerRegistration||!('backgroundFetch' in ServiceWorkerRegistration.prototype);
+  directSave.hidden=!!native||!window.ServiceWorkerRegistration||!('backgroundFetch' in ServiceWorkerRegistration.prototype);
   manualDirect=false;
   chosenAudio=undefined;
   audio.replaceChildren();
@@ -235,6 +236,46 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  if(!installedMobile(window))return null;
  const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
+ const scan=$('scan-downloads'),report=$('storage-report');
+ async function inspect(){
+  scan.disabled=true;
+  try{
+   const files=await savedTitles();
+   let complete=0,incomplete=0;
+   for(const file of files){
+    if(file.incomplete)incomplete+=file.size||0;
+    else complete+=file.size||0;
+    if(file.id===active?.file.id)continue;
+    if(!file.incomplete){
+     if(saved.get(file.id)?.downloadedAt===file.downloadedAt)continue;
+     await hydrate(file);
+    }
+    if(file.id!==active?.file.id)saved.set(file.id,file);
+   }
+   const usage=native?null:await navigator.storage.estimate?.().catch(()=>null);
+   const amount=size=>size?bytes(size):'0 MB';
+   report.textContent=[location.host,amount(complete)+' complete',amount(incomplete)+' unfinished',
+    Number.isFinite(usage?.usage)?amount(usage.usage)+' used by this site':''].filter(Boolean).join(' · ');
+   report.hidden=false;
+   update();
+  }catch{
+   report.textContent='Storage could not be checked. Try again once the transfer finishes.';
+   report.hidden=false;
+  }finally{scan.disabled=false;}
+ }
+ scan.onclick=inspect;
+ if(native){
+  $('import-device').hidden=false;
+  $('import-device').onclick=()=>native.pick();
+  native.onImport=async file=>{
+   const source=catalogue?.get(file.id);
+   if(source)await fetchExtras(source,true).then(saveExtras).catch(()=>{});
+   await hydrate(file);
+   saved.set(file.id,file);
+   update();
+   notify('Added to Downloads');
+  };
+ }
  const picker=downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show});
  let pending=pendingDownloads(),catalogue;
  const sync=$('sync-subtitles'),syncStatus=$('sync-status');
@@ -357,7 +398,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     await hydrate(file);
     saved.set(file.id,file);
     checkHistory();
-    if(!file.subtitles||file.subtitles.incomplete)syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
+    if(!native&&(!file.subtitles||file.subtitles.incomplete))syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
    }
    active=null;
    if(error){
@@ -365,6 +406,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     notify('Download stopped. Open Downloads to retry.');
    }else{
     jobs.delete(job.file.id);
+    if(!file&&saved.get(job.file.id)?.incomplete)saved.delete(job.file.id);
     saveQueue(jobs.values());
     if(job.pcCancelled)notify('Download cancelled on the PC.');
     else if(file&&!jobs.size)notify('Ready to watch offline');
@@ -453,11 +495,14 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const title=groups.size>1?files.length+' files across '+groups.size+' titles':
    files.length>1?files.length+(files[0].kind==='series'?' episodes of ':' versions of ')+files[0].title:
    files[0].kind==='series'?files[0].title+' · '+label(files[0]):files[0].title;
-  if(!confirm('Delete '+title+' from this phone? Your PC library will stay unchanged.'))return;
+  if(!confirm(files.some(file=>file.usb)?'Remove '+title+' from Downloads? Linked files stay on your device. Other selected downloads will be deleted.':
+    'Delete '+title+' from this phone? Your PC library will stay unchanged.'))return;
   fault='';
   try{
    for(const file of files){
-    await deleteDownload(file.id);
+    if(jobs.has(file.id))throw Error('In use');
+    await deleteDownload(file.id,file.incomplete);
+    report.hidden=true;
     if(pending.some(entry=>entry.id===file.id)){
      pending=pending.filter(entry=>entry.id!==file.id);
      saveQueue(pending);
@@ -477,7 +522,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const [tracks,extras]=await Promise.all([
    subtitleInfo(file.id).catch(()=>null),savedExtras(file).catch(()=>({})),loadInitialHistory(file).catch(()=>{})
   ]);
-  Object.assign(file,extras,{subtitles:tracks});
+  Object.assign(file,extras,{subtitles:tracks||file.subtitles});
  }
  async function fillMissingDetails(){
   // Repair old copies one at a time, without blocking playback or the queue.
@@ -490,7 +535,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     if(!parts.length)continue;
     await navigator.locks.request('lunaflix-'+file.id,async()=>{
      if(saved.get(file.id)!==file)return;
-     await readDownload(await downloadFolder(),file.id);
+     if(!native)await readDownload(await downloadFolder(),file.id);
      await saveExtras(parts);
      Object.assign(file,await savedExtras(file));
     });
@@ -554,7 +599,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    }));
    else if(job!==active&&active&&job!==next)
     row.append(control('Next',()=>prioritize(job),'secondary'));
-   row.append(control('Cancel',()=>{cancel(job);if(job.error)pump();},'secondary'));
+   row.append(control('Cancel',()=>{cancel(job);if(job.error){void inspect();pump();}},'secondary'));
    queue.append(row);
   }
   if(expanded&&jobs.size>1)queue.append(control('Cancel all',()=>{
@@ -567,23 +612,25 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   void refreshStorage();
   const all=[...saved.values()];
   $('saved-note').hidden=!all.some(file=>!file.incomplete);
-  const total=all.reduce((sum,file)=>sum+(file.size||0)+(file.subtitles?.size||0),0);
-  sync.hidden=!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
+  const total=all.reduce((sum,file)=>file.incomplete?sum:sum+(file.size||0)+(file.subtitles?.size||0),0);
+  sync.hidden=!!native||!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
   if(!all.length)syncStatus.textContent='';
   $('downloads-size').textContent=total?bytes(total)+' saved':loading?'Loading…':'On this phone';
   $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
    jobs.size?queueMessage():'');
   renderQueue();
   shelf.render(all);
-  if(loading||(!all.length&&jobs.size))$('saved-empty').hidden=true;
+  if(loading||(!all.length&&jobs.size)||all.length&&all.every(file=>file.incomplete))$('saved-empty').hidden=true;
   const broken=$('incomplete-downloads');
   broken.replaceChildren();
-  for(const file of all.filter(f=>f.incomplete)){
+  for(const file of all.filter(f=>f.incomplete&&f.id!==active?.file.id)){
    const row=node('div',null,'download-row');
    const info=node('div');
-   info.append(node('strong',file.title),node('small',pending.some(job=>job.id===file.id)?
-    'Paused · Reconnect at home':'Remove and try again'));
-   row.append(info,control('Delete',()=>remove([file]),'secondary'));
+   const waiting=jobs.has(file.id);
+   info.append(node('strong',catalogue?.get(file.id)?.title||file.title),node('small',
+    (file.size?bytes(file.size)+' · ':'')+(waiting?'Cancel the queue entry to remove this partial file':'Incomplete download')));
+   row.append(info);
+   if(!waiting)row.append(control('Delete',()=>remove([file]),'secondary'));
    broken.append(row);
   }
  }
@@ -605,6 +652,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     pending=unfinished;
     saveQueue(pending);
    }
+   if(native){available=true;update();return;}
    if(!navigator.serviceWorker||!navigator.locks)throw Error();
    // On the first launch after an upgrade, ready can resolve to the previous
    // worker before the new shell finishes installing.
@@ -627,7 +675,6 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   for(const {id,quality,viewer,audio,download,foreground} of pending.splice(0)){
    const file=catalogue.get(id);
    if(!file||(saved.has(id)&&!saved.get(id).incomplete))continue;
-   saved.delete(id);
    jobs.set(id,{file,quality,viewer,audio,download,foreground,status:'Queued'});
   }
   saveQueue(jobs.values());
@@ -637,7 +684,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   bind(titleButton,files);
   const file=files[0];
   const exportButton=$('export-saved');
-  exportButton.hidden=!file.offline||file.kind!=='movie'||!exportableQuality(file.quality);
+  exportButton.hidden=!!file.usb||!file.offline||file.kind!=='movie'||!exportableQuality(file.quality);
   exportButton.onclick=()=>saveToFiles(file);
   if(!file.offline)return;
   $('saved-file-info').textContent=file.kind==='movie'?savedFileInfo(file):
@@ -649,6 +696,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  // Stream the saved Blob to the browser's download manager. Large MKVs can
  // then be opened in a native player even when the web decoder rejects them.
  async function saveToFiles(file){
+  if(native)return native.exportFile(file.id);
   try{
    const {video}=await readDownload(await downloadFolder(),file.id);
    const link=node('a');
@@ -673,7 +721,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  }
  return {show,restore,connection,refresh:update,title,quickAction,saveToFiles,
   get loaded(){return !loading;},
-  copies:()=>[...saved.values()].filter(file=>!file.incomplete),
+  localOnly:id=>saved.get(id)?.localOnly,
+  copies:()=>[...saved.values()].filter(file=>!file.incomplete&&!file.localOnly),
   contains:file=>saved.get(file.id)===file,
   refreshHistory(){if(dialog.open)render();},
   episode(row,file){
@@ -684,7 +733,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    button.setAttribute('aria-label','Delete '+label(file));
    button.onclick=()=>remove([file]);
    row.append(node('small',savedFileInfo(file),'episode-download-info'));
-   if(exportableQuality(file.quality))row.append(control('Save to Files',()=>saveToFiles(file),'export-episode secondary'));
+   if(!file.usb&&exportableQuality(file.quality))row.append(control('Save to Files',()=>saveToFiles(file),'export-episode secondary'));
    return;
   }
   bind(button,[file]);

@@ -389,7 +389,8 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET' && url.pathname==='/api/session') return json(res,200,{token});
   if(req.method==='GET' && url.pathname==='/api/backups')return json(res,200,backups.status());
   if(req.method==='GET' && url.pathname==='/api/import/jobs')return json(res,200,{
-   jobs:importJobs.list(),inbox:inbox.status(),mobile:phoneService?.current?.downloads.list()??[]
+   jobs:importJobs.list(),inbox:inbox.status(),mobile:phoneService?.current?.downloads.list()??[],
+   usb:phoneService?.current?.usb?.status()
   });
   if(req.method==='PUT' && url.pathname==='/api/import/file') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token)return json(res,403,{error:'Invalid session'});
@@ -439,6 +440,23 @@ const server=http.createServer(async(req,res)=>{
    }
    if(roomKey&&(dual.state!=='on'||roomKey!==dual.key||['/api/open-external','/api/black-screen'].includes(url.pathname)))
     return json(res,409,{error:'This action is unavailable in Moonlight.'});
+   if(url.pathname==='/api/phone-downloads/usb'){
+    const usb=phoneService?.current?.usb;
+    if(roomKey||!usb)return json(res,409,{error:'Enable Phone access and use Lunaflix on your PC.'});
+    try{
+     if(arg.action==='devices')return json(res,200,{devices:await usb.devices()});
+     if(arg.action==='titles'){
+      const q=String(arg.search||'').toLowerCase().trim().slice(0,120);
+      const results=itemsWithEditionLabels().map(({id,title,year,kind,season,episode,episodeTitle,edition,size})=>({
+       id,size,name:[title,year,kind==='series'?'S'+season+' E'+episode:null,episodeTitle,edition].filter(Boolean).join(' · ')
+      })).filter(item=>q.split(/\s+/).every(word=>item.name.toLowerCase().includes(word)));
+      return json(res,200,{matches:results.slice(0,150),total:results.length});
+     }
+     if(arg.action==='options')return json(res,200,await usb.capabilities(arg.id,viewer().id,arg.audio));
+     if(arg.action==='send')return json(res,200,await usb.start(arg,viewer().id));
+     return json(res,400,{error:'Unknown transfer action.'});
+    }catch(e){return json(res,409,{error:e.code?'Could not reach the Android USB tools. Check your cable.':e.message});}
+   }
    if(url.pathname==='/api/phone-downloads/cancel'){
     if(!phoneService?.current?.downloads.cancel(arg?.id))return json(res,409,{error:'This download is no longer running.'});
     return json(res,200,{ok:true});
