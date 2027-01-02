@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {hdrSource,hdrOptions,hdrAudio,profile5Options,dolbyAudio} from '../app/phone-hdr.mjs';
+import {hdrSource,hdrSize,hdrOptions,hdrAudio,profile5Options,dolbyAudio} from '../app/phone-hdr.mjs';
 
 const hevc={codec_type:'video',codec_name:'hevc',pix_fmt:'yuv420p10le',width:3840,height:2160};
 const hdr={...hevc,color_transfer:'smpte2084',color_space:'bt2020nc',color_primaries:'bt2020'};
@@ -29,6 +29,44 @@ test('Profile 5 must apply the Dolby Vision reshape before 10-bit PQ encoding',(
   assert.ok(video.includes(gpu?'p010le':'yuv420p10le'));
   assert.ok(!video.includes('copy'));
  }
+});
+
+test('1080p HDR10 preserves cropped aspect ratios and never enlarges smaller frames',()=>{
+ for(const [width,height,w,h] of [[3840,2160,1920,1080],[3840,1920,1920,960],[3840,1608,1920,804],
+  [1920,1080,1920,1080],[1280,536,1280,536],[2048,1536,1440,1080]]){
+  const streams=[{...hevc,disposition:{attached_pic:1}},{...hdr,width,height}];
+  assert.deepEqual(hdrSize(streams,'hdr10-1080'),{width:w,height:h,scaled:width>w});
+  assert.deepEqual(hdrSize(streams,'hdr10'),{width,height,scaled:false});
+ }
+});
+
+test('Profile 5 reshaping and resizing run together for downloads and seekable Main 10 streams',()=>{
+ const size=hdrSize([hdr],'hdr10-1080');
+ for(const gpu of [true,false])for(const stream of [undefined,{rate:24,seconds:2,mbps:12,level:'4.1'}]){
+  const {video}=profile5Options({source_min_pq:62,source_max_pq:3696},gpu,{size,stream});
+  const filter=video[video.indexOf('-vf')+1];
+  assert.match(filter,/apply_dolbyvision=true:.*:w=1920:h=1080:/);
+  assert.ok(video.includes('main10')&&video.includes('smpte2084'));
+  assert.equal(video.includes('-g'),!!stream);
+  if(stream){
+   assert.match(filter,/^fps=24:start_time=0,/);
+   assert.equal(video[video.indexOf('-g')+1],'48');
+   assert.equal(video[video.indexOf('-bf')+1],'0');
+  }
+ }
+});
+
+test('resizing an HDR10 base removes dynamic metadata and keeps bitmap subtitles in 10-bit video',async()=>{
+ const size=hdrSize([hdr],'hdr10-1080');
+ const audio=hdrAudio({streams:[]},[]);
+ // An unavailable GPU probe selects the software encoder.
+ const {args}=await hdrOptions('missing-hdr-test-encoder',null,'dv81',audio,size,3);
+ assert.equal(args[1],'[captioned]');
+ const graph=args[args.indexOf('-filter_complex')+1];
+ assert.match(graph,/DOVI_METADATA.*DOVI_RPU_BUFFER.*DYNAMIC_HDR_PLUS.*scale=1920:1080/);
+ assert.match(graph,/\[0:3\].*overlay=format=yuv420p10/);
+ assert.ok(args.includes('libx265')&&args.includes('yuv420p10le'));
+ assert.ok(!args.includes('copy'));
 });
 
 test('HDR10 remux retains the video, removing enhancement layers only when present',async()=>{

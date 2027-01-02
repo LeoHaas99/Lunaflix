@@ -9,5 +9,9 @@ export function downloadFormat(headers){
  return Object.keys(mediaTypes).find(key=>mediaTypes[key]===type);
 }
 
-export const fullQuality=quality=>quality==='original'||quality==='hdr10';
-export const qualityName=quality=>quality==='original'?'Original':quality==='hdr10'?'HDR10':quality+'p';
+export const hdrQuality=quality=>quality==='hdr10'||quality==='hdr10-1080';
+export const exportableQuality=quality=>quality==='original'||hdrQuality(quality);
+export const validDownloadQuality=quality=>exportableQuality(quality)||['480','720','1080'].includes(quality);
+export const qualityName=quality=>quality==='original'?'Original':quality==='hdr10'?'HDR10':
+ quality==='hdr10-1080'?'1080p HDR10':quality==='auto'?'Auto':quality+'p';
+export const dolbyCodecs={eac3:'ec-3',ac3:'ac-3',truehd:'mlpa'};

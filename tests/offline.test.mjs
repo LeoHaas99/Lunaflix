@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
  pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON,markDownload,
  fetchExtras,saveExtras,savedExtras,removeArtwork,applyDownloadHistory,loadInitialHistory} from '../app/public/phone-storage.js';
-import {offlineGroups,selectDownloads,offlineHistory} from '../app/public/phone-offline.js';
+import {offlineGroups,selectDownloads,offlineHistory,savedFileInfo} from '../app/public/phone-offline.js';
 import {deliverHistory,downloadHistory,refreshCopies} from '../app/public/phone-sync.js';
 import {backgroundViewer,readRefresh,refreshTag,rememberViewer,saveRefresh,scheduleRefresh} from '../app/public/phone-refresh.js';
 import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
@@ -194,11 +194,15 @@ test('reloads retain download order and quality without saving cancelled jobs or
  assert.deepEqual(pendingDownloads(),[]);
 });
 
-test('full resolution downloads are opt-in and both queue choices survive restart',t=>{
+test('full resolution downloads are opt-in and both HDR10 sizes survive restart',t=>{
  storage(t);
  assert.equal(downloadQuality(null,'original'),'1080');
  assert.equal(downloadQuality(null,'auto'),'720');
- const jobs=['original','hdr10'].map((quality,i)=>({id:String(i).repeat(24),quality}));
+ assert.equal(downloadQuality(null,'hdr10'),'hdr10-1080');
+ assert.equal(downloadQuality(null,'hdr10-1080'),'hdr10-1080');
+ assert.equal(downloadQuality('720','hdr10-1080'),'720');
+ assert.match(savedFileInfo({quality:'hdr10-1080',size:12345}),/^1080p HDR10 · /);
+ const jobs=['original','hdr10','hdr10-1080'].map((quality,i)=>({id:String(i).repeat(24),quality}));
  saveQueue(jobs);
  assert.deepEqual(pendingDownloads(),jobs);
  for(const {quality} of jobs)assert.equal(downloadQuality(quality,'480'),quality);

@@ -1,6 +1,6 @@
 import {deleteSubtitles} from './phone-subtitles.js';
 import {finished} from './continue.js';
-import {downloadFormat,mediaTypes} from './phone-formats.js';
+import {downloadFormat,mediaTypes,validDownloadQuality} from './phone-formats.js';
 
 // The installed mobile app owns a small directory per edition or episode.
 // A file becomes playable only after the writer flushes it and records its size.
@@ -19,7 +19,7 @@ const queueKey='lunaflix-download-queue';
 export function pendingDownloads(){
  try{
   const entries=JSON.parse(localStorage.getItem(queueKey)||'[]');
-  return entries.filter(entry=>idPattern.test(entry?.id)&&['480','720','1080','original','hdr10'].includes(entry.quality));
+  return entries.filter(entry=>idPattern.test(entry?.id)&&validDownloadQuality(entry.quality));
  }catch{return [];}
 }
 

@@ -6,13 +6,93 @@ import path from 'node:path';
 import test from 'node:test';
 import {fragments,phoneStreams,playlist,streamPlan} from '../app/phone-stream.mjs';
 import {createPhoneServer} from '../app/phone.mjs';
-import {adaptiveQuality,attachStream,canRetryManaged} from '../app/public/phone-stream.js';
+import {adaptiveQuality,attachStream,canRetryManaged,supportedStreamAudio} from '../app/public/phone-stream.js';
 
 const source={duration:18.25,streams:[
  {codec_type:'video',disposition:{attached_pic:1}},
  {codec_type:'video',avg_frame_rate:'24000/1001',width:3840,height:2160},
  {codec_type:'audio'},
 ]};
+
+const hdrSource={...source,audioIndex:1,streams:[
+ {...source.streams[1],codec_name:'hevc',pix_fmt:'yuv420p10le',color_space:'bt2020nc',color_primaries:'bt2020',color_transfer:'smpte2084'},
+ {codec_type:'audio',codec_name:'aac'},
+ {codec_type:'audio',codec_name:'eac3',profile:'Dolby Digital Plus + Dolby Atmos'}
+]};
+
+test('fixed HDR10 streams offer the requested size and actual Dolby codec in native HLS',async()=>{
+ const streams=phoneStreams('unused');
+ const file={id:'a'.repeat(24),path:'movie.mkv'};
+ for(const [quality,id,width,height,level] of [['hdr10-1080','1080',1920,1080,123],['hdr10','2160',3840,2160,153]]){
+  const plan=streams.open(file,hdrSource,12.5,null,quality,false,['eac3']);
+  assert.equal(plan.variants.length,1);
+  assert.equal(plan.hdr,'hdr10');
+  assert.equal(plan.audioLabel,'Dolby Digital Plus with Atmos');
+  assert.equal(plan.copyAudio,true);
+  assert.equal(plan.seconds,2);
+  assert.equal(plan.count,10);
+  const read=async name=>(await streams.read(plan.token,name,[file])).body.toString();
+  const master=await read('index.m3u8');
+  assert.ok(master.includes('CODECS="hvc1.2.4.L'+level+'.B0,ec-3",VIDEO-RANGE=PQ,RESOLUTION='+width+'x'+height+',FRAME-RATE=24'));
+  assert.ok(master.includes(id+'/index.m3u8'));
+  const list=await read(id+'/index.m3u8');
+  assert.match(list,/#EXT-X-TARGETDURATION:2/);
+  assert.match(list,/#EXT-X-START:TIME-OFFSET=12\.500/);
+  assert.match(list,/#EXTINF:0\.250,\n9\.m4s/);
+  streams.close(plan.token);
+ }
+ assert.equal(streams.open(file,source,0,null,'hdr10-1080',true,['eac3']),null);
+});
+
+test('HDR10 negotiates the selected audio without implying Atmos from codec support alone',()=>{
+ const plan=(audio,supported)=>streamPlan({...hdrSource,streams:[hdrSource.streams[0],hdrSource.streams[1],audio]},0,'hdr10',true,supported);
+ for(const [name,tag] of [['ac3','ac-3'],['truehd','mlpa'],['eac3','ec-3']]){
+  const track={codec_type:'audio',codec_name:name};
+  const dolby=plan(track,[name]);
+  assert.equal(dolby.audioCodec,tag);
+  assert.equal(dolby.copyAudio,true);
+  assert.doesNotMatch(dolby.audioLabel,/Atmos/);
+  for(const supported of [undefined,[],['unknown'],'eac3']){
+   const fallback=plan(track,supported);
+   assert.equal(fallback.audioCodec,'mp4a.40.2');
+   assert.equal(fallback.audioLabel,'AAC stereo');
+   assert.equal(fallback.copyAudio,false);
+  }
+ }
+ const silent=streamPlan({...hdrSource,streams:[hdrSource.streams[0]]},0,'hdr10');
+ assert.equal(silent.audio,false);
+ assert.equal(silent.audioCodec,undefined);
+});
+
+test('MediaSource opens the negotiated HEVC and Dolby stream and resumes at its two-second fragment',async t=>{
+ let media,codec;
+ class Source extends EventTarget{
+  static isTypeSupported(type){return type.includes('ec-3');}
+  constructor(){super();media=this;}
+  addSourceBuffer(type){
+   codec=type;
+   const buffer=new EventTarget();
+   buffer.buffered={length:0};
+   buffer.appendBuffer=()=>queueMicrotask(()=>buffer.dispatchEvent(new Event('updateend')));
+   return buffer;
+  }
+ }
+ globalThis.window={MediaSource:Source};
+ t.after(()=>delete globalThis.window);
+ const video=Object.assign(new EventTarget(),{canPlayType:()=>''});
+ const supported=supportedStreamAudio(video);
+ assert.deepEqual(supported,['eac3']);
+ const plan={...streamPlan(hdrSource,8.5,'hdr10-1080',true,supported),token:'hdr'};
+ const paths=[];
+ t.mock.method(URL,'createObjectURL',()=> 'blob:hdr');
+ t.mock.method(globalThis,'fetch',async path=>{paths.push(path);return new Response('part');});
+ const detach=attachStream(video,plan,assert.fail);
+ media.dispatchEvent(new Event('sourceopen'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(codec,'video/mp4; codecs="hvc1.2.4.L123.B0, ec-3"');
+ assert.deepEqual(paths.slice(0,2),['/stream/hdr/init.mp4','/stream/hdr/4.m4s']);
+ detach();
+});
 
 test('stream advertises the entire movie including resume and a partial final segment',()=>{
  const plan=streamPlan(source,12.5);

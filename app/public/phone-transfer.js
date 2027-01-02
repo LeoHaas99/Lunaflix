@@ -1,9 +1,10 @@
 import {downloadFolder,offlineMetadata,partialDownload,resumeDownload,readJSON,writeJSON,withDownloadLock} from './phone-storage.js';
 import {subtitleRequest} from './phone-subtitles.js';
+import {dolbyCodecs,hdrQuality} from './phone-formats.js';
 
 export function supportedAudio(){
  const audio=document.createElement('audio');
- return Object.entries({eac3:'ec-3',ac3:'ac-3',truehd:'mlpa',dts:'dtsc',flac:'fLaC',opus:'opus',alac:'alac',mp3:'mp4a.6B'})
+ return Object.entries({...dolbyCodecs,dts:'dtsc',flac:'fLaC',opus:'opus',alac:'alac',mp3:'mp4a.6B'})
   .filter(([,codec])=>audio.canPlayType('audio/mp4; codecs="'+codec+'"')).map(([name])=>name);
 }
 
@@ -34,7 +35,7 @@ async function prepare(job,signal,retry){
  if(response.status>=500)throw new TypeError('PC unavailable.');
  if(!response.ok)throw Error('Could not prepare this title. Reconnect to your library and retry.');
  const result=await response.json();
- if(result.state==='failed'&&job.quality==='hdr10')throw Error('Couldn’t prepare HDR10. Check the source, FFmpeg Full and free PC space.');
+ if(result.state==='failed'&&hdrQuality(job.quality))throw Error('Couldn’t prepare HDR10. Check the source, FFmpeg Full and free PC space.');
  if(!['ready','busy','pending'].includes(result.state))throw Error('The PC couldn’t prepare this title.');
  return result;
 }
@@ -183,7 +184,7 @@ async function transfer(job,signal,report,manager){
 }
 
 export async function runDownload(job,signal,report){
- if(job.quality==='hdr10')job={...job,supportedAudio:supportedAudio()};
+ if(hdrQuality(job.quality))job={...job,supportedAudio:supportedAudio()};
  const registration=await navigator.serviceWorker.ready;
  let manager=registration.active?.scriptURL.endsWith('/phone-background.js')&&registration.backgroundFetch;
  let delay=2000;

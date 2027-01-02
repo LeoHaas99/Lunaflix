@@ -156,6 +156,8 @@ export function phoneSettings(){
   $('quality-note').textContent=values.quality==='auto'
    ?'Uses the original file when possible. Streams adapt to your connection, up to 4K.'
    :values.quality==='original'?'Plays the original file or converts at up to 4K. Needs fast Wi-Fi.'
+   :values.quality==='hdr10'?'Streams HDR10 at source resolution over fast Wi-Fi. Keeps Atmos on compatible players. Other titles use Original.'
+   :values.quality==='hdr10-1080'?'Streams HDR10 up to 1080p. Keeps Atmos on compatible players. Other titles use regular 1080p.'
    :'Limits playback to '+values.quality+'p. Smaller videos keep their resolution.';
   root.dataset.theme=values.themes;
   const theme=themes[values.themes];

@@ -1,9 +1,10 @@
 import {finished,nextAvailable as nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
-import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
+import {attachStream,canStream,canStreamUHD,canRetryManaged,supportedStreamAudio} from './phone-stream.js';
 import {languageCode,selectAudio,trackNumber,savedTrack} from './audio.js';
 import {phoneSettings,preferredSubtitle,subtitlePreferences,audioOptions,languageName} from './phone-settings.js';
-import {fullQuality,qualityName} from './phone-formats.js';
+import {exportableQuality,hdrQuality,qualityName} from './phone-formats.js';
+import {supportedAudio} from './phone-transfer.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition,markDownload} from './phone-storage.js';
@@ -366,7 +367,7 @@ function stopVideo(){
  delete $('play-audio').dataset.hint;
  $('quality-picker').hidden=true;
  $('stream-info').textContent='';
- $('quality-label').textContent=settings.quality==='auto'?'Auto':settings.quality==='original'?'Original':settings.quality+'p';
+ $('quality-label').textContent=qualityName(settings.quality);
  $('subtitle-status').textContent='';
  video.removeAttribute('src');
  video.load();
@@ -392,9 +393,9 @@ function playbackPosition(playback){
 
 function showResolution(){
  if(!active||!video.videoWidth||video.hidden)return;
- const mode=active.offline?(fullQuality(active.file.quality)?qualityName(active.file.quality)+' download':'Downloaded'):
-  active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
- $('stream-info').textContent=mode+' · '+video.videoWidth+' × '+video.videoHeight;
+ const mode=active.offline?(exportableQuality(active.file.quality)?qualityName(active.file.quality)+' download':'Downloaded'):
+  hdrQuality(active.quality)?'HDR10':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
+ $('stream-info').textContent=[mode,video.videoWidth+' × '+video.videoHeight,active.stream?.audioLabel].filter(Boolean).join(' · ');
 }
 video.addEventListener('resize',showResolution);
 
@@ -419,6 +420,11 @@ $('play-quality').onchange=()=>{
 function offerFullCopy(playback){
  const {file,subtitle}=playback;
  showAction('Prepare full MP4',()=>play(file,{prepare:true,stream:false,position:playbackPosition(playback),subtitle}));
+ if(hdrQuality(playback.quality)){
+  const button=element('button','Switch to Auto','secondary');
+  button.onclick=()=>switchToAuto(playback);
+  $('player-actions').append(button);
+ }
  if(subtitle?.overlay){
   const button=element('button','Play without subtitles','secondary');
   button.onclick=()=>play(file,{position:playbackPosition(playback),subtitle:null});
@@ -426,14 +432,24 @@ function offerFullCopy(playback){
  }
 }
 
+function switchToAuto(playback){
+ settings.quality='auto';
+ void changePlayback(playback,{managed:false,paused:false});
+}
+
 function streamFailed(playback){
  if(active!==playback||playback.interrupted)return;
  playback.interrupted=true;
  if(!playback.managed&&playback.stream&&canRetryManaged(video,playback.stream)){
-  void changePlayback(playback,{prepare:true,managed:true,uhd:false});
+  void changePlayback(playback,{prepare:true,managed:true,uhd:false,stereo:playback.stereo});
   return;
  }
- if(settings.quality==='auto'&&playback.stream?.variants.some(v=>v.height>1080)){
+ if(playback.stream?.copyAudio){
+  // Some browsers advertise a Dolby codec but reject it alongside HEVC.
+  void changePlayback(playback,{prepare:true,managed:false,stereo:true});
+  return;
+ }
+ if(playback.quality==='auto'&&playback.stream?.variants.some(v=>v.height>1080)){
   void changePlayback(playback,{prepare:true,uhd:false});
   return;
  }
@@ -441,7 +457,8 @@ function streamFailed(playback){
  video.pause();
  closeStream(playback);
  $('preparing').hidden=true;
- $('player-status').textContent='Streaming stopped. You can prepare a full MP4 copy.';
+ $('player-status').textContent=hdrQuality(playback.quality)?'HDR10 streaming stopped. This browser may not support 10-bit HEVC.':
+  'Streaming stopped. You can prepare a full MP4 copy.';
  offerFullCopy(playback);
 }
 
@@ -451,7 +468,7 @@ function watchBuffer(playback){
  // Auto initially keeps compatible files untouched. If direct playback
  // stalls on a slow connection, resume via the adaptive stream instead.
  if(!playback.stream){
-  if(!playback.prepare&&settings.quality==='auto'&&conversion&&canStream(video)){
+  if(!playback.prepare&&playback.quality==='auto'&&conversion&&canStream(video)){
    playback.waiting=setTimeout(()=>{
     if(active===playback&&!video.paused&&video.readyState<3){
      void changePlayback(playback,{prepare:true,uhd:false});
@@ -632,12 +649,12 @@ async function startVideo(playback){
 async function play(file,{
  prepare=conversion&&file.prepareFirst,
  hevc=!!video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0"'),
- stream=true,position,subtitle,choices,paused=false,managed=false,uhd=!managed&&canStreamUHD(video),
+ stream=true,position,subtitle,choices,paused=false,managed=false,stereo=false,uhd=!managed&&canStreamUHD(video),
 }={}){
  stopVideo();
  $('toast').hidden=true;
  const entry = history.positions?.[file.id];
- const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused,managed};
+ const playback = active = {file,viewer:profile.value,resume:position??(entry?.inProgress?entry.position:0),started:false,choices,paused,managed,stereo};
  playback.subtitleLanguage=subtitlePrefs.language(playback.viewer,file,history.states,settings.language);
  playback.subtitleTrack=subtitlePrefs.track(playback.viewer,file,history.states,playback.subtitleLanguage);
  playback.followAudio=subtitle===undefined&&playback.subtitleLanguage==='auto';
@@ -675,7 +692,20 @@ async function play(file,{
   }
   return;
  }
- const quality=settings.quality;
+ let quality=conversion?settings.quality:'original';
+ // An HDR preference is per viewer. Apply it only to an eligible title.
+ if(hdrQuality(quality)){
+  $('player-status').textContent='Checking HDR format…';
+  try{
+   playback.choices??=await api('/subtitles/'+file.id,{viewer:playback.viewer});
+   if(!playback.choices.hdr)quality=quality==='hdr10'?'original':'1080';
+  }catch(error){
+   if(error.status===401){handleError(error);return;}
+  }
+  if(active!==playback||!detail.open)return;
+ }
+ playback.quality=quality;
+ $('quality-label').textContent=qualityName(quality);
  if(conversion&&!video.audioTracks&&history.states?.[file.groupId]?.audioLanguage)prepare=true;
  const fixed=quality!=='original'&&quality!=='auto';
  const direct=!prepare;
@@ -700,7 +730,8 @@ async function play(file,{
   $('preparing').hidden=false;
   $('player-status').textContent=managed?'Starting compatibility stream…':'Starting stream…';
   try{
-   const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,direct:direct&&fixed&&!overlay}});
+   const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,
+    supportedAudio:hdrQuality(quality)?stereo?[]:supportedStreamAudio(video):undefined,direct:direct&&fixed&&!overlay}});
    playback.stream=result.stream;
    if(active!==playback||!detail.open){closeStream(playback);return;}
    if(result.direct)playback.prepare=prepare=false;
@@ -716,10 +747,11 @@ async function play(file,{
   }catch(error){
    if(active!==playback)return;
    if(error.status===401){handleError(error);return;}
-   if(managed){streamFailed(playback);return;}
+   if(managed||hdrQuality(quality)){streamFailed(playback);return;}
    closeStream(playback);
   }
  }
+ if(prepare&&stream&&hdrQuality(quality)){streamFailed(playback);return;}
  if(prepare){
   playback.fullCopy=true;
   $('preparing').hidden=false;
@@ -727,11 +759,12 @@ async function play(file,{
   try{
    let retry = true;
    while(active===playback && detail.open){
-    const {state,copyHEVC} = await api('/video/'+file.id,{viewer:playback.viewer,body:{retry,hevc,subtitle:overlay,quality}});
+    const {state,copyHEVC} = await api('/video/'+file.id,{viewer:playback.viewer,body:{retry,hevc,subtitle:overlay,quality,
+     supportedAudio:hdrQuality(quality)?supportedAudio():undefined}});
     retry = false;
     if(active!==playback || !detail.open)return;
     if(state==='ready'){playback.copyHEVC=copyHEVC;break;}
-    if(state==='failed'&&copyHEVC)return play(file,{prepare,hevc:false,stream:false,position:playback.resume,subtitle,paused});
+    if(state==='failed'&&copyHEVC&&!hdrQuality(quality))return play(file,{prepare,hevc:false,stream:false,position:playback.resume,subtitle,paused});
     if(state==='failed')throw new Error('This video could not be prepared.');
     if(state==='busy')throw new Error('Another title is being prepared or played. Try again when it finishes.');
     await new Promise(resolve=>setTimeout(resolve,2000));
@@ -825,7 +858,7 @@ video.addEventListener('error',()=>{
  const status=$('player-status');
  if(active.offline){
   const {file}=active;
-  if(fullQuality(file.quality)){
+  if(exportableQuality(file.quality)){
    status.textContent='This browser couldn’t play the saved format. Save a copy to open in a compatible video player.';
    showAction('Save to Files',()=>downloads.saveToFiles(file));
   }else status.textContent='This download could not play. Download it again at home.';
@@ -833,13 +866,16 @@ video.addEventListener('error',()=>{
  }
  const {file,prepare,subtitle}=active;
  const position=playbackPosition(active);
- if(!prepare&&conversion&&settings.quality==='auto'){
+ if(!prepare&&conversion&&active.quality==='auto'){
   void changePlayback(active,{prepare:true,paused:false});
   return;
  }
  status.textContent = 'This video could not play. Check that the media drive is connected.';
  if(subtitle?.overlay){
   showAction('Play without subtitles',()=>play(file,{subtitle:null,position}));
+ }else if(hdrQuality(active.quality)){
+  status.textContent='This browser couldn’t play the HDR10 copy.';
+  showAction('Switch to Auto',()=>switchToAuto(active));
  }else if(active.copyHEVC){
   status.textContent='This phone couldn’t play the HEVC copy.';
   showAction('Prepare H.264 copy',()=>play(file,{prepare:true,hevc:false,stream:false,subtitle,position}));

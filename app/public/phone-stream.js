@@ -1,6 +1,20 @@
+import {dolbyCodecs} from './phone-formats.js';
+
 const mime=(audio,level)=>'video/mp4; codecs="avc1.42C0'+level.toString(16)+(audio?', mp4a.40.2':'')+'"';
 const nativeHls=video=>!!video.canPlayType('application/vnd.apple.mpegurl');
 const mediaSource=(audio,level)=>!!window.MediaSource?.isTypeSupported(mime(audio,level));
+
+function streamMime(plan,level){
+ if(!plan.hdr)return mime(plan.audio,level);
+ return 'video/mp4; codecs="'+[plan.videoCodec,plan.audioCodec].filter(Boolean).join(', ')+'"';
+}
+
+export function supportedStreamAudio(video){
+ return Object.entries(dolbyCodecs).filter(([,codec])=>{
+  const type='audio/mp4; codecs="'+codec+'"';
+  return window.MediaSource?.isTypeSupported(type)||(nativeHls(video)&&video.canPlayType(type));
+ }).map(([name])=>name);
+}
 
 export function canStream(video){
  return nativeHls(video)||mediaSource(true,31);
@@ -36,25 +50,28 @@ export function adaptiveQuality(variants,connection){
 // Use the same timed fragments for native HLS and browsers with MediaSource.
 export function canRetryManaged(video,plan){
  const level=Math.min(plan.variants.at(-1).level,40);
- return nativeHls(video)&&!!window.ManagedMediaSource?.isTypeSupported(mime(plan.audio,level));
+ return nativeHls(video)&&!!window.ManagedMediaSource?.isTypeSupported(streamMime(plan,level));
 }
 
 export function attachStream(video,plan,failed,managed=false){
  const base='/stream/'+plan.token+'/';
  // Some native HLS players fetch the opening segments before seeking. On
  // resume or a subtitle change, go straight to the requested segment when possible.
- const {duration,count,seconds,start,audio,variants}=plan;
+ const {duration,count,seconds,start,variants}=plan;
  const level=variants.at(-1).level;
- if(!managed&&nativeHls(video)&&((variants.length===1&&!start)||!mediaSource(audio,level))){
+ const type=streamMime(plan,level);
+ const supported=window.MediaSource?.isTypeSupported(type);
+ if(!managed&&nativeHls(video)&&((!plan.hdr&&variants.length===1&&!start)||!supported)){
   video.src=base+'index.m3u8';
   return ()=>{};
  }
+ if(!managed&&!supported)throw Error('Unsupported stream format.');
  // iPhone requires remote playback to be disabled for ManagedMediaSource
  // when no alternate AirPlay source is attached.
  const source=managed?new window.ManagedMediaSource():new window.MediaSource();
  const url=URL.createObjectURL(source);
  const quality=adaptiveQuality(variants,navigator.connection);
- const ahead=level>=51?12:20;
+ const ahead=plan.hdr?(level>=51?8:12):level>=51?12:20;
  let loaded=quality.current;
  let next=Math.min(count-1,Math.floor(start/seconds));
  let buffer,request,busy=false,closed=false;
@@ -125,7 +142,7 @@ export function attachStream(video,plan,failed,managed=false){
  source.addEventListener('sourceopen',async()=>{
   if(closed)return;
   try{
-   buffer=source.addSourceBuffer(mime(audio,level));
+   buffer=source.addSourceBuffer(type);
    const init=await read(loaded,'init.mp4');
    if(closed)return;
    await update(()=>buffer.appendBuffer(init));

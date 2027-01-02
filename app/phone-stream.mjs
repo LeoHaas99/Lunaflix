@@ -3,40 +3,57 @@ import {randomBytes} from 'node:crypto';
 import {availableParallelism} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {videoFilter,overlayIndex,renditions,scaleVideo} from './phone-media.mjs';
+import {hdrSource,hdrSize,hdrVideo,hdrStreamAudio} from './phone-hdr.mjs';
+import {hdrQuality} from './public/phone-formats.js';
 
-const seconds=4;
-// Allow for a four-second UHD fragment plus a burst from the encoder buffer.
+// Allow for a UHD fragment plus a burst from the encoder buffer.
 const maxBox=20*1024*1024;
 
 // Advertise the full timeline up front. Only requested segments are encoded.
-export function streamPlan({streams,duration},resume=0,quality='auto',uhd=true){
+export function streamPlan(source,resume=0,quality='auto',uhd=true,supportedAudio){
+ const {streams,duration}=source;
  const video=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
  if(!video||!Number.isFinite(duration)||duration<=0||duration>86400)return null;
  const [num,den]=String(video.avg_frame_rate).split('/').map(Number);
  const fps=Math.round(num/den);
- const rate=[24,25,30].includes(fps)?fps:30;
+ const hdr=hdrQuality(quality);
+ // Shorter HEVC fragments reduce startup latency and keep the per-packet
+ // TrueHD sample table small enough for FFmpeg's non-seekable MP4 output.
+ const seconds=hdr?2:4;
+ const rate=([24,25,30].includes(fps)||hdr&&[48,50,60].includes(fps))?fps:30;
  const audio=streams.some(s=>s.codec_type==='audio');
  // Container durations can include a few extra milliseconds of audio padding.
  const count=Math.max(1,Math.ceil((duration-.08)/seconds));
  const start=Number.isFinite(resume)&&resume>0&&resume<duration?resume:0;
+ if(hdr){
+  const mode=hdrSource(streams);
+  if(!mode)return null;
+  const size=hdrSize(streams,quality);
+  const high=size.width>1920||size.height>1080;
+  const variant={...size,id:high?'2160':'1080',level:high?51:41,mbps:high?32:12};
+  return {seconds,count,duration,audio,rate,start,variants:[variant],hdr:mode,
+   videoCodec:high?'hvc1.2.4.L153.B0':'hvc1.2.4.L123.B0',...hdrStreamAudio(source,supportedAudio)};
+ }
  const variants=renditions(video,quality,uhd);
  return {seconds,count,duration,audio,rate,start,variants};
 }
 
 // The native HLS player picks a rendition based on measured download speed.
 // Offer Full HD first so that an unknown connection needn't start at 4K.
-export function masterPlaylist({variants,audio}){
+export function masterPlaylist({variants,audio,hdr,videoCodec,audioCodec,rate}){
  const lines=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-INDEPENDENT-SEGMENTS'];
  const initial=variants.find(v=>v.id==='1080')||variants.at(-1);
  for(const v of [initial,...variants.filter(v=>v!==initial)]){
-  const codecs='avc1.42C0'+v.level.toString(16)+(audio?',mp4a.40.2':'');
-  const bandwidth=Math.ceil((v.mbps*1.2+.2)*1e6);
-  lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},CODECS="${codecs}"`,v.id+'/index.m3u8');
+  const codecs=hdr?[videoCodec,audioCodec].filter(Boolean).join(','):'avc1.42C0'+v.level.toString(16)+(audio?',mp4a.40.2':'');
+  const audioRate=({mlpa:18,'ec-3':1.5,'ac-3':.64})[audioCodec]??.2;
+  const bandwidth=Math.ceil((v.mbps*1.2+audioRate)*1e6);
+  const range=hdr?',VIDEO-RANGE=PQ,RESOLUTION='+v.width+'x'+v.height+',FRAME-RATE='+rate:'';
+  lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},CODECS="${codecs}"`+range,v.id+'/index.m3u8');
  }
  return lines.join('\n')+'\n';
 }
 
-export function playlist({duration,count,start}){
+export function playlist({duration,count,start,seconds}){
  const lines=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-PLAYLIST-TYPE:VOD',
   '#EXT-X-TARGETDURATION:'+seconds,'#EXT-X-INDEPENDENT-SEGMENTS','#EXT-X-MAP:URI="init.mp4"'];
  if(start)lines.push('#EXT-X-START:TIME-OFFSET='+start.toFixed(3)+',PRECISE=YES');
@@ -82,22 +99,28 @@ export async function* fragments(input){
  if(used||first)throw Error('Incomplete stream.');
 }
 
-function encoder(ffmpeg,file,{rate,audio},index,overlay,size,audioIndex){
+function encoder(ffmpeg,file,{rate,audio,copyAudio,audioCodec,seconds},index,overlay,size,audioIndex,hdr){
  const start=index*seconds;
  const threads=String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2))));
- const child=spawn(ffmpeg,[
-  '-v','error','-nostdin','-protocol_whitelist','file','-ss',String(start),'-i',file,
-  '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+audioIndex+'?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
+ const video=hdr?[...hdr.video,'-tag:v','hvc1']:[
   ...videoFilter(`fps=${rate}:start_time=0,${scaleVideo(size)}`,overlay),
   '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads',threads,
   '-profile:v','baseline','-level:v',(size.level/10).toFixed(1),'-pix_fmt','yuv420p','-crf','22',
   '-maxrate',size.mbps+'M','-bufsize',size.buffer+'M',
   '-g',String(rate*seconds),'-sc_threshold','0',
-  ...(audio?['-af','aresample=48000:async=1:first_pts=0','-c:a','aac','-ar','48000','-ac','2','-b:a','128k']:[]),
+ ];
+ const sound=copyAudio?['-c:a','copy',...(audioCodec==='mlpa'?['-strict','-2']:[])]:
+  ['-af','aresample=48000:async=1:first_pts=0','-c:a','aac','-ar','48000','-ac','2','-b:a','128k'];
+ const child=spawn(ffmpeg,[
+  '-v','error','-nostdin','-protocol_whitelist','file',...(hdr?.input||[]),'-ss',String(start),'-i',file,
+  // Drop audio packets before the seek point when copying the bitstream.
+  ...(copyAudio&&start?['-ss','0']:[]),
+  '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+audioIndex+'?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
+  ...video,...(audio?sound:[]),
   // Keep timestamps on the original timeline after a seek. AAC has one frame of delay.
-  '-output_ts_offset',String(start+(audio?1024/48000:0)),'-avoid_negative_ts','disabled',
+  '-output_ts_offset',String(start+(audio&&!copyAudio?1024/48000:0)),'-avoid_negative_ts','disabled',
   '-video_track_timescale','90000','-use_editlist','0','-fragment_index',String(index+1),
-  '-movflags','+default_base_moof+frag_keyframe+skip_trailer+delay_moov+frag_discont',
+  '-movflags','+default_base_moof+frag_keyframe+skip_trailer+delay_moov+frag_discont'+(hdr?'+write_colr':''),
   '-f','mp4','pipe:1',
  ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
  child.on('error',()=>child.stdout.destroy());
@@ -115,7 +138,7 @@ function stop(session){
 
 // Read only as far as the browser requests. Backpressure on stdout pauses
 // FFmpeg between requests. A distant seek starts a new encoder at that time.
-async function readPart(session,index,ffmpeg){
+async function readPart(session,index,ffmpeg,hdr){
  const {plan,file}=session;
  let job=session.job;
  if(job&&index>=0&&!job.cache.has(index)&&(index<job.next||index>job.next+2)){
@@ -127,8 +150,8 @@ async function readPart(session,index,ffmpeg){
   job=undefined;
  }
  if(!job){
-  const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/seconds)):index;
-  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size,session.audioIndex);
+  const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/plan.seconds)):index;
+  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size,session.audioIndex,hdr);
  }
  clearTimeout(job.timer);
  job.timer=setTimeout(()=>stop(session),60000).unref();
@@ -161,9 +184,9 @@ export function phoneStreams(ffmpeg){
   sessions.delete(token);
  }
  return {
-  open(item,source,resume,subtitle,quality,uhd){
+  open(item,source,resume,subtitle,quality,uhd,supportedAudio){
    const overlay=overlayIndex(source,subtitle);
-   const plan=streamPlan(source,resume,quality,uhd);
+   const plan=streamPlan(source,resume,quality,uhd,supportedAudio);
    if(!plan)return null;
    if(sessions.size>=12){
     const idle=[...sessions.values()].find(s=>s.variants.every(v=>!v.job));
@@ -184,7 +207,7 @@ export function phoneStreams(ffmpeg){
    const variant=part[1]?variants.find(v=>v.size.id===part[1]):variants.find(v=>v.size.id==='1080')||variants.at(-1);
    if(!variant)return null;
    if(part[2]==='index.m3u8'){
-    const text=!part[1]&&variants.length>1?masterPlaylist(plan):playlist(plan);
+    const text=!part[1]&&(plan.hdr||variants.length>1)?masterPlaylist(plan):playlist(plan);
     return {type:'application/vnd.apple.mpegurl',body:Buffer.from(text)};
    }
    const index=part[2]==='init.mp4'?-1:Number.parseInt(part[2],10);
@@ -196,12 +219,20 @@ export function phoneStreams(ffmpeg){
     if(!sessions.has(token))return null;
    }
    if(index===-1&&variant.init)return {type:'video/mp4',body:variant.init};
+   let encoding;
+   if(plan.hdr){
+    const {file,size,overlay}=variant;
+    variant.encoding??=hdrVideo(ffmpeg,file,plan.hdr,{size,overlay,
+     stream:{rate:plan.rate,seconds:plan.seconds,mbps:size.mbps,level:(size.level/10).toFixed(1)}});
+    encoding=await variant.encoding;
+    if(!sessions.has(token))return null;
+   }
    // Switching quality must not leave idle encoders running at every size.
    for(const other of variants){
     if(other!==variant&&other.job&&!other.job.reading)stop(other);
    }
    if(!variant.job&&[...sessions.values()].flatMap(s=>s.variants).filter(v=>v.job).length>=3)throw Error('Busy.');
-   const body=await readPart(variant,index,ffmpeg);
+   const body=await readPart(variant,index,ffmpeg,encoding);
    return {type:'video/mp4',body};
   },
   close,

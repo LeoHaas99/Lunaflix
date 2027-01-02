@@ -17,14 +17,14 @@ import {gzip} from 'node:zlib';
 import {episodePreviews,mediaProbe,audioIndex,videoOptions,downloadSizes,preparationProgress,rememberPrepared,matchesPrepared,preparedCopy,
  overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
-import {hdrSource,hdrAudio,dolbyAudio,hdrOptions,verifyHdr} from './phone-hdr.mjs';
+import {hdrSource,hdrSize,hdrAudio,dolbyAudio,hdrOptions,verifyHdr} from './phone-hdr.mjs';
 import {sendOfflineSubtitles} from './phone-subtitles.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
 import {collectionLinkTypes} from './public/collection-links.js';
 import {languageCode,savedTrack} from './public/audio.js';
-import {mediaTypes} from './public/phone-formats.js';
+import {mediaTypes,hdrQuality} from './public/phone-formats.js';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -237,11 +237,12 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  async function prepare(item,retry,hevc,subtitle,quality,viewer,audio,supportedAudio){
   const source=await playbackSource(item,viewer,audio);
   const overlay=overlayIndex(source,subtitle);
-  const hdr=quality==='hdr10',mode=hdr&&hdrSource(source.streams);
-  if(hdr&&(!mode||overlay!=null))return {state:'failed'};
+  const hdr=hdrQuality(quality),mode=hdr&&hdrSource(source.streams);
+  if(hdr&&!mode)return {state:'failed'};
+  const size=hdr&&hdrSize(source.streams,quality);
   const sound=hdr?hdrAudio(source,supportedAudio):null;
   const normal=hdr?null:videoOptions(source.streams,hevc,overlay,quality,source.audioIndex);
-  const copyHEVC=hdr?mode!=='dv5':normal.copyHEVC;
+  const copyHEVC=hdr?mode!=='dv5'&&!size.scaled&&overlay==null:normal.copyHEVC;
   const key=preparationKey(source,copyHEVC,subtitle,quality)+(sound?.fallback?'|aac-first':'');
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
@@ -253,7 +254,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      return;
     }
     await rm(preparedFile,{force:true});
-    const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound):{
+    const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound,size,overlay):{
      args:['-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+source.audioIndex+'?',...normal.args,'-movflags','+faststart']
     };
     const encoder=spawn(ffmpeg,[
@@ -278,7 +279,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      const [code]=await once(encoder,'close');
      if(code!==0)throw Error('Video preparation failed.');
     }finally{clearTimeout(stalled);}
-    if(hdr)await verifyHdr(ffmpeg,preparedFile,source,mode);
+    if(hdr)await verifyHdr(ffmpeg,preparedFile,size,mode);
     await rememberPrepared(preparedFile,key).catch(()=>{});
     current.state='ready';
    }catch{
@@ -401,7 +402,10 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const ready=copy&&Object.keys(estimates).find(q=>copy.matches(preparationKey(source,false,null,q)));
     if(ready)estimates[ready]=copy.size;
     const hdr=hdrSource(source.streams);
-    if(hdr&&hdr!=='dv5')estimates.hdr10=source.size;
+    if(hdr&&hdr!=='dv5'){
+     estimates.hdr10=source.size;
+     if(!hdrSize(source.streams,'hdr10-1080').scaled)estimates['hdr10-1080']=source.size;
+    }
     return json(res,200,{estimates,ready,hdr,dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
    }
    const related=/^\/api\/recommendations\/([a-f0-9]{24})$/.exec(route);
@@ -457,7 +461,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
     if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,audioLanguages:source.audioLanguages,
-     audioTracks:source.audioTracks,audioIndex:source.audioIndex,
+     audioTracks:source.audioTracks,audioIndex:source.audioIndex,hdr:hdrSource(source.streams),
      tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
     if(subtitles[2]==='offline'){
      if(res.destroyed)return;
@@ -484,15 +488,15 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    if(ffmpeg&&startStream&&req.method==='POST'){
     const item=items().find(file=>file.id===startStream[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const {resume,subtitle,quality,uhd,direct}=await readJSON(req);
-    phoneQuality(quality);
+    const {resume,subtitle,quality,uhd,direct,supportedAudio}=await readJSON(req);
+    if(!hdrQuality(quality))phoneQuality(quality);
     const source=await playbackSource(item,req.headers['x-lunaflix-profile']);
     preview.capture(item);
-    if(direct===true&&subtitle==null&&!source.audioIndex){
+    if(direct===true&&!hdrQuality(quality)&&subtitle==null&&!source.audioIndex){
      const video=source.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
      if(!video||fits(video,renditions(video,quality).at(-1)))return json(res,200,{direct:true});
     }
-    return json(res,200,{stream:streams.open(item,source,resume,subtitle,quality,uhd!==false)});
+    return json(res,200,{stream:streams.open(item,source,resume,subtitle,quality,uhd!==false,supportedAudio)});
    }
    const part=/^\/stream\/([a-f0-9]{32})\/((?:\d{3,4}\/)?(?:index\.m3u8|init\.mp4|\d{1,6}\.m4s)|stop)$/.exec(route);
    if(part&&part[2]==='stop'&&req.method==='POST'){
@@ -512,7 +516,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
     const {retry,hevc,subtitle,quality,audio,supportedAudio}=await readJSON(req);
-    const target=quality==='hdr10'?quality:phoneQuality(quality);
+    const target=hdrQuality(quality)?quality:phoneQuality(quality);
     const {state,copyHEVC,percent,seconds,minutes,audioLanguage}=await prepare(item,retry===true,hevc===true,subtitle,target,req.headers['x-lunaflix-profile'],audio,supportedAudio);
     preview.capture(item);
     return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes,audioLanguage});

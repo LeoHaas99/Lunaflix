@@ -47,7 +47,9 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
 .player-heading { flex: 1; min-width: 0; margin: 0 .55rem; }
 .player-heading > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #playing-title { font: 650 1.06rem/1.35 system-ui,sans-serif; margin: 0; outline: none; }
-.player-heading div { font-size: .78rem; color: #e0e0e0; line-height: 1.6; }
+.player-heading div { display: flex; font-size: .78rem; color: #e0e0e0; line-height: 1.6; }
+#episode-info { overflow: hidden; text-overflow: ellipsis; }
+#stream-info { flex: none; }
 #episode-info:not(:empty) + #stream-info:not(:empty)::before { content: ' · '; }
 .transport {
  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
@@ -139,6 +141,9 @@ video::cue { font-size: clamp(14px,3.8vw,26px); }
   position:absolute; top:3.6rem; left:.65rem; right:.65rem; text-align:center;
  }
  #playing-title { font-size:1.08rem; }
+ .player-heading div { display:block; }
+ #stream-info:not(:empty) { display:block; }
+ #episode-info:not(:empty) + #stream-info:not(:empty)::before { content:none; }
  #black-screen { margin-left:auto; }
  #subtitle-status { top:24%; }
 }

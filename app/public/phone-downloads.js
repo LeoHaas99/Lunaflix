@@ -4,12 +4,13 @@ import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
 import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue,loadInitialHistory} from './phone-storage.js';
 import {offlineLibrary,offlineGroups,bytes,savedFileInfo} from './phone-offline.js';
 import {languageName} from './phone-settings.js';
-import {fullQuality,mediaTypes,qualityName} from './phone-formats.js';
+import {exportableQuality,hdrQuality,mediaTypes,qualityName,validDownloadQuality} from './phone-formats.js';
 
 const $=id=>document.getElementById(id);
 // A streaming preference for Original must never opt someone into a multi-GB download.
 export function downloadQuality(preferred,streaming){
- if(['480','720','1080','original','hdr10'].includes(preferred))return preferred;
+ if(validDownloadQuality(preferred))return preferred;
+ if(hdrQuality(streaming))return 'hdr10-1080';
  return ['480','720','1080'].includes(streaming)?streaming:streaming==='original'?'1080':'720';
 }
 const seasonKey=file=>String(file.season??'');
@@ -46,7 +47,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const choices=sheet.querySelectorAll('[data-scope]'),radios=quality.querySelectorAll('input');
  const list=$('download-choices'),picked=new Set(),space=$('download-space');
  const audio=$('download-audio');
- const hdrOption=quality.querySelector('[value="hdr10"]');
+ const hdrOptions=[...radios].filter(input=>hdrQuality(input.value));
  const supportedCodecs=supportedAudio();
  let files,scope,request,sizes,free,chosenAudio,wanted,hdr,dolby,ready,missing;
  $('close-options').onclick=()=>sheet.close();
@@ -62,9 +63,11 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    note='Exact copy with all audio and subtitle tracks.';
    if(hdr==='dv5')note+=' Dolby Vision Profile 5 requires a compatible player. Choose HDR10 for other HDR displays.';
    else note+=' Playback depends on your device and browser. Use Save to Files for a native player.';
-  }else if(choice==='hdr10'&&!hdr)note='Checking the video format…';
-  else if(choice==='hdr10'){
-   note=hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 at full resolution. This can take time.':
+  }else if(hdrQuality(choice)&&!hdr)note='Checking the video format…';
+  else if(hdrQuality(choice)){
+   const hd=choice==='hdr10-1080';
+   note=hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 '+(hd?'up to 1080p':'at full resolution')+'. This can take time.':
+    hd?'Keeps HDR10 and scales larger videos down to 1080p.':
     'Keeps the HDR10 picture at full resolution without re-encoding.';
    if(dolby)note+=' Keeps '+dolby.name+(supportedCodecs.includes(dolby.codec)?
     ' and adds AAC stereo as a fallback.':'. This browser will try AAC stereo first.');
@@ -87,11 +90,13 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   const display=({sizes:next,ready:prepared}={})=>{
    sizes=next;
    ready=prepared;
-   const checking=wanted==='hdr10'&&!next;
-   hdrOption.parentElement.hidden=!hdr&&!checking;
-   hdrOption.disabled=checking;
-   if(wanted==='hdr10'){
-    const selected=hdr||checking?'hdr10':'1080';
+   const checking=hdrQuality(wanted)&&!next;
+   for(const input of hdrOptions){
+    input.parentElement.hidden=!hdr&&!(checking&&input.value===wanted);
+    input.disabled=!hdr;
+   }
+   if(hdrQuality(wanted)){
+    const selected=hdr||checking?wanted:'1080';
     quality.querySelector('[value="'+selected+'"]').checked=true;
     confirm.disabled=!next;
    }
@@ -100,7 +105,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
     const size=original?sourceBytes(missing):sizes?.[input.value];
     const prefix=original||input.value===ready?'':'≈ ';
     input.parentElement.querySelector('span').textContent=size?prefix+bytes(size):
-     !sizes&&!original?'…':input===hdrOption?'Variable':'—';
+     !sizes&&!original?'…':hdrQuality(input.value)?'Variable':'—';
    }
    sizeNote();
   };
@@ -608,7 +613,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   bind(titleButton,files);
   const file=files[0];
   const exportButton=$('export-saved');
-  exportButton.hidden=!file.offline||file.kind!=='movie'||!fullQuality(file.quality);
+  exportButton.hidden=!file.offline||file.kind!=='movie'||!exportableQuality(file.quality);
   exportButton.onclick=()=>saveToFiles(file);
   if(!file.offline)return;
   $('saved-file-info').textContent=file.kind==='movie'?savedFileInfo(file):
@@ -655,7 +660,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    button.setAttribute('aria-label','Delete '+label(file));
    button.onclick=()=>remove([file]);
    row.append(node('small',savedFileInfo(file),'episode-download-info'));
-   if(fullQuality(file.quality))row.append(control('Save to Files',()=>saveToFiles(file),'export-episode secondary'));
+   if(exportableQuality(file.quality))row.append(control('Save to Files',()=>saveToFiles(file),'export-episode secondary'));
    return;
   }
   bind(button,[file]);

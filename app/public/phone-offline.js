@@ -1,6 +1,6 @@
 import {glyph} from './avatar-presets.js';
 import {savedProgress} from './phone-storage.js';
-import {fullQuality,qualityName} from './phone-formats.js';
+import {exportableQuality,qualityName} from './phone-formats.js';
 import {isWatched,playbackTarget} from './phone-library.js';
 import {searchKey} from './search.js';
 import {movieRuntime} from './phone-movies.js';
@@ -15,7 +15,7 @@ const byEpisode=(a,b)=>(a.season??0)-(b.season??0)||(a.episode??0)-(b.episode??0
 
 export function savedFileInfo(file){
  const tracks=file.subtitles?.count;
- return join([fullQuality(file.quality)?qualityName(file.quality):file.quality&&'Up to '+file.quality+'p',bytes(file.size),
+ return join([exportableQuality(file.quality)?qualityName(file.quality):file.quality&&'Up to '+file.quality+'p',bytes(file.size),
   file.audioLanguage&&file.audioLanguage.toUpperCase()+' audio',
   tracks?count(tracks,'subtitle'):tracks===0&&'No subtitles']);
 }
