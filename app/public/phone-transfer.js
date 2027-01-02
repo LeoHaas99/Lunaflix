@@ -1,4 +1,4 @@
-import {downloadFolder,offlineMetadata,partialDownload,resumeDownload,readJSON,writeJSON,withDownloadLock} from './phone-storage.js';
+import {estimatedSpace,preferDirectSave,downloadFolder,offlineMetadata,partialDownload,resumeDownload,readJSON,writeJSON,withDownloadLock} from './phone-storage.js';
 import {subtitleRequest,fetchSubtitles} from './phone-subtitles.js';
 import {dolbyCodecs,hdrQuality,rtxQuality} from './phone-formats.js';
 import {partURL,firstPart,saveParts,partExtras,signalPC} from './phone-parts.js';
@@ -195,10 +195,7 @@ async function transfer(job,signal,report,manager){
   const head=await fetch(url,{method:'HEAD',signal});
   const size=Number(head.headers.get('Content-Length'));
   if(head.ok&&size>0&&(!partial||partial.etag===head.headers.get('ETag'))){
-   // Background Fetch retains its parts while the worker writes the final
-   // file. Stream large originals directly into storage when space is tight.
-   const space=await navigator.storage.estimate?.();
-   if(!space||space.quota-space.usage>=2*size-(partial?.offset||0)){
+   if(!preferDirectSave(size,await estimatedSpace(),partial?.offset)){
     const record=await schedule(manager,root,job,url,partial,size);
     if(record)return follow(manager,root,job,record,url,signal,report);
    }

@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import {installedMobile,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
+import {installedMobile,estimatedSpace,preferDirectSave,saveDownload,readDownload,savedTitles,deleteDownload,savedPosition,savePosition,
  pendingDownloads,saveQueue,resumeDownload,partialDownload,writeJSON,readJSON,markDownload,
  fetchExtras,saveExtras,savedExtras,removeArtwork,applyDownloadHistory,loadInitialHistory} from '../app/public/phone-storage.js';
 import {offlineGroups,selectDownloads,offlineHistory,savedFileInfo} from '../app/public/phone-offline.js';
@@ -362,15 +362,43 @@ test('saved episodes and local positions survive replay and completion until man
  assert.deepEqual(await savedTitles(),[]);
 });
 
-test('quota, cancellation, partial responses and wrong sizes never publish incomplete videos',async t=>{
+test('fixed Chromium quotas are hidden and large prepared videos use a single copy',async()=>{
+ const usage=123456789,gib=1024**3;
+ for(const rounded of [10,8]){
+  const free=await estimatedSpace({estimate:async()=>({quota:usage+rounded*gib,usage})});
+  assert.equal(free,undefined);
+  assert.equal(preferDirectSave(11009350156,free),true);
+  assert.equal(preferDirectSave(gib,free),false);
+ }
+ assert.equal(await estimatedSpace({estimate:async()=>({quota:120,usage:23})}),97);
+ assert.equal(await estimatedSpace({estimate:async()=>({quota:120,usage:123})}),0);
+ assert.equal(await estimatedSpace({estimate:async()=>({quota:120})}),undefined);
+ assert.equal(await estimatedSpace({estimate:async()=>{throw Error('Unavailable');}}),undefined);
+ assert.equal(await estimatedSpace({}),undefined);
+ assert.equal(preferDirectSave(60,100),true);
+ assert.equal(preferDirectSave(60,100,20),false);
+});
+
+test('an underestimated quota never blocks a successful write',async t=>{
  const {space}=storage(t);
+ space.quota=5;
+ const saved=await saveDownload(file,video(),new AbortController().signal);
+ assert.equal(saved.size,6);
+ assert.equal((await savedTitles())[0].size,6);
+});
+
+test('quota, cancellation, partial responses and wrong sizes never publish incomplete videos',async t=>{
+ storage(t);
  const run=(response,job=new AbortController())=>saveDownload(file,response,job.signal,()=>job.abort());
  await assert.rejects(run(video()),{name:'AbortError'});
  await assert.rejects(run(video(6,206)),/complete video/);
  await assert.rejects(saveDownload(file,video(7),new AbortController().signal),/interrupted/);
  await assert.rejects(saveDownload(file,video(4),new AbortController().signal),/size changed/);
- space.quota=5;
- await assert.rejects(run(video()),/Not enough room/);
+ t.mock.method(Folder.prototype,'set',function(name,data){
+  if(name==='video.mp4'&&data.length)throw new DOMException('Disk full','QuotaExceededError');
+  return Map.prototype.set.call(this,name,data);
+ });
+ await assert.rejects(run(video()),{name:'QuotaExceededError'});
  assert.deepEqual(await savedTitles(),[]);
 });
 

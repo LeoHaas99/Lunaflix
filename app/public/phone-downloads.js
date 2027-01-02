@@ -1,12 +1,14 @@
 import {glyph} from './avatar-presets.js';
 import {runDownload,supportedAudio} from './phone-transfer.js';
 import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
-import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue,loadInitialHistory} from './phone-storage.js';
+import {installedMobile,estimatedSpace,preferDirectSave,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue,loadInitialHistory} from './phone-storage.js';
 import {offlineLibrary,offlineGroups,bytes,savedFileInfo} from './phone-offline.js';
 import {languageName} from './phone-settings.js';
 import {exportableQuality,hdrQuality,mediaTypes,qualityName,rtxQuality,rtxTarget,validDownloadQuality} from './phone-formats.js';
 
 const $=id=>document.getElementById(id);
+const spaceLabel=free=>free==null?'Check your device settings for free space.':
+ 'Browser estimate · '+(free>0?bytes(free):'0 MB')+' available.';
 // A streaming preference for Original must never opt someone into a multi-GB download.
 export function downloadQuality(preferred,streaming){
  if(validDownloadQuality(preferred))return preferred;
@@ -51,7 +53,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const directSave=$('download-direct'),directCheck=directSave.querySelector('input');
  const hdrOptions=[...radios].filter(input=>hdrQuality(input.value));
  const supportedCodecs=supportedAudio();
- let files,scope,request,sizes,free,chosenAudio,wanted,formats,ready,missing;
+ let files,scope,request,sizes,free,chosenAudio,wanted,formats,ready,missing,manualDirect;
  const available=choice=>rtxQuality(choice)?rtxTarget(choice,formats):formats?.hdr;
  $('close-options').onclick=()=>sheet.close();
  sheet.onclose=()=>request?.abort();
@@ -81,14 +83,17 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    if(missing.length>1)note+=target?' Each episode needs compatible SDR.':' Each episode needs compatible HDR.';
   }else if(hdr==='dv5')note='For correct Dolby Vision Profile 5 colors on an HDR display, choose HDR10.';
   $('download-note').textContent=missing.length?note:'';
+  const automatic=!!(size&&missing.length===1&&(original||choice===ready)&&preferDirectSave(size,free));
+  directCheck.disabled=automatic;
+  directCheck.checked=automatic||manualDirect;
   const warning=free!=null&&size>free;
   space.classList.toggle('warning',warning);
-  const temporary=free!=null&&size&&!warning&&2*size>free&&!directSave.hidden&&!directCheck.checked;
-  space.textContent=free==null?'':(free>0?bytes(free):'0 MB')+' available to Lunaflix'+
-   (warning?' · This may not fit. Try a smaller download.':temporary?' · Save directly to avoid a temporary copy.':'');
+  const temporary=size&&preferDirectSave(size,free)&&!directSave.hidden&&!directCheck.checked;
+  space.textContent=free===null?'Checking storage…':spaceLabel(free)+
+   (warning?' This download may need more space.':temporary?' Save directly to avoid a temporary copy.':'');
   confirm.lastChild.textContent='Download'+(size?' · '+bytes(size):'');
  }
- directCheck.onchange=sizeNote;
+ directCheck.onchange=()=>{manualDirect=directCheck.checked;sizeNote();};
  quality.onchange=()=>{
   wanted=quality.querySelector(':checked').value;
   confirm.disabled=false;
@@ -194,7 +199,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  return {refresh,open(all,target){
   files=all;
   directSave.hidden=!window.ServiceWorkerRegistration||!('backgroundFetch' in ServiceWorkerRegistration.prototype);
-  directCheck.checked=false;
+  manualDirect=false;
   chosenAudio=undefined;
   audio.replaceChildren();
   $('download-sound').hidden=true;
@@ -219,9 +224,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   wanted=canConvert()?downloadQuality(preferred,settings.quality):'original';
   for(const input of radios)input.checked=input.value===wanted;
   free=null;
-  navigator.storage.estimate?.().then(({quota,usage})=>{
-   if(sheet.open&&Number.isFinite(quota-usage)){free=Math.max(0,quota-usage);sizeNote();}
-  }).catch(()=>{});
+  estimatedSpace().then(value=>{if(sheet.open){free=value;sizeNote();}});
   sheet.showModal();
   refresh();
   sheet.scrollTop=0;
@@ -310,6 +313,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   $('download-reconnect').hidden=$('offline-head').hidden;
   dialog.classList.toggle('offline',!$('offline-head').hidden);
  }
+ const refreshStorage=()=>estimatedSpace().then(free=>{$('downloads-free').textContent=spaceLabel(free);});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dialog.open)void refreshStorage();});
  function show(){
   connection();
   checkHistory();
@@ -559,6 +564,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   },'secondary'));
  }
  function render(){
+  void refreshStorage();
   const all=[...saved.values()];
   $('saved-note').hidden=!all.some(file=>!file.incomplete);
   const total=all.reduce((sum,file)=>sum+(file.size||0)+(file.subtitles?.size||0),0);

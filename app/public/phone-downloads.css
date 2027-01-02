@@ -9,6 +9,7 @@
 }
 .downloads-head>div { flex:1; }
 .downloads-head small { font-size:.78rem; }
+#downloads-free { display:block; margin:0 0 .7rem; font-size:.85rem; color:var(--muted); }
 .downloads-head .secondary { padding:0; min-width:44px; }
 #downloads-title { font-size:1.35rem; outline:none; }
 #download-reconnect { font-size:.82rem; gap:.28rem; }

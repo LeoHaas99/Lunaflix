@@ -99,6 +99,23 @@ export async function downloadFolder(){
  return root.getDirectoryHandle('lunaflix-downloads',{create:true});
 }
 
+const gib=1024**3;
+// Chromium can report usage plus a fixed 10 GiB (or rounded disk size on
+// smaller devices). This reveals neither free space nor the enforced quota.
+export async function estimatedSpace(storage=navigator.storage){
+ try{
+  const {quota,usage}=await storage.estimate();
+  if(!Number.isFinite(quota)||!Number.isFinite(usage))return;
+  const free=Math.max(0,quota-usage);
+  if(free>0&&free<=10*gib&&free%gib===0)return;
+  return free;
+ }catch{} // Some browsers allow saving files without reporting a quota.
+}
+
+// Background Fetch keeps a second copy until the final file is written.
+// With no reliable estimate, prefer a single copy for large files.
+export const preferDirectSave=(size,free,offset=0)=>2*size-offset>(free??10*gib);
+
 const readFile=async(folder,name)=>(await folder.getFileHandle(name)).getFile();
 export const readJSON=async(folder,name)=>JSON.parse(await (await readFile(folder,name)).text());
 
@@ -313,11 +330,8 @@ export async function saveDownload(file,response,signal,progress,partial){
   throw Error('Could not resume a complete video safely.');
  if(![200,206].includes(response.status)||!Number.isSafeInteger(size)||length<=0||!format||!response.body)
   throw Error('Could not get a complete video from the PC. Try again at home.');
- const space=await navigator.storage.estimate?.();
- if(space&&space.quota-space.usage<length){
-  const gb=n=>(Math.max(0,n)/1e9).toFixed(2)+' GB';
-  throw Error('Not enough room. '+gb(length)+' needed, '+gb(space.quota-space.usage)+' available. Free space or choose a smaller download.');
- }
+ // Only a write can establish whether the video fits. An estimate may be
+ // smaller than this response even when there is plenty of space.
  const root=await downloadFolder();
  // Never truncate a previously completed download, even on a stale retry.
  const exists=await root.getDirectoryHandle(file.id).then(()=>true,error=>{
