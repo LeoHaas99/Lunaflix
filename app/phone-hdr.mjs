@@ -147,9 +147,9 @@ export async function hdrVideo(ffmpeg,file,mode,{size,stream,overlay}={}){
  return {input:[],video};
 }
 
-export async function hdrOptions(ffmpeg,file,mode,audio,size,overlay){
+export async function hdrOptions(ffmpeg,file,mode,audio,size,overlay,flags='+faststart+write_colr'){
  const {input,video}=await hdrVideo(ffmpeg,file,mode,{size,overlay});
- return {input,args:['-map',overlay==null?'0:V:0':'[captioned]',...video,'-tag:v','hvc1',...audio.args,'-movflags','+faststart+write_colr']};
+ return {input,args:['-map',overlay==null?'0:V:0':'[captioned]',...video,'-tag:v','hvc1',...audio.args,'-movflags',flags]};
 }
 
 export async function verifyHdr(ffmpeg,file,video,mode){

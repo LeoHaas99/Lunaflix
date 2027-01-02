@@ -145,8 +145,10 @@
 #download-queue button,.download-row button { padding:.2rem .35rem; font-size:.82rem; }
 #download-queue .secondary,.download-row .secondary { padding-inline:.08rem; color:var(--highlight); }
 #download-status:not(:empty) { margin:.6rem 0 .95rem; font-size:.85rem; color:var(--muted); }
-#download-awake,#player-alert label { display:flex; align-items:center; gap:.6rem; min-height:48px; font-size:.9rem; }
-#download-awake input,#player-alert input { appearance:auto; -webkit-appearance:checkbox; accent-color:var(--highlight); padding:0; }
+#download-awake,#download-direct,#player-alert label { display:flex; align-items:center; gap:.6rem; min-height:48px; font-size:.9rem; }
+#download-awake input,#download-direct input,#player-alert input { appearance:auto; -webkit-appearance:checkbox; accent-color:var(--highlight); padding:0; }
+#download-direct { margin-top:.85rem; cursor:pointer; }
+#download-direct small { display:block; margin-top:.2rem; }
 @media (max-width:23.6rem) {
  #download-list { grid-template-columns:repeat(3,minmax(0,1fr)); }
  [data-posters=large] #download-list { grid-template-columns:repeat(2,minmax(0,1fr)); }

@@ -1,3 +1,5 @@
+import {qualityName} from './phone-formats.js';
+
 export function connectImportJobs({post, toast, load, esc, showInbox}) {
   const dialog = document.querySelector('#importJobsDialog');
   const list = document.querySelector('#importJobList');
@@ -5,6 +7,49 @@ export function connectImportJobs({post, toast, load, esc, showInbox}) {
   const error = document.querySelector('#importJobsError');
   const active = job => job.status === 'running' || job.status === 'queued';
   let jobs = new Map(), seenFirstSnapshot = false, timer, sequence = 0, lastRender = '';
+  const mobile=document.querySelector('#phoneJobsDialog'), mobileList=document.querySelector('#phoneJobList');
+  const message=document.querySelector('#phoneJobsMessage'), badge=document.querySelector('#phoneJobCount');
+  const bytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':Math.ceil(n/1e6)+' MB';
+  let current=[];
+  function renderMobile(downloads){
+    current=downloads;
+    badge.hidden=!current.length;
+    badge.textContent=current.length;
+    if(!mobile.open)return;
+    message.textContent=current.length?'Cancel stops this download and leaves your library file untouched.':'No downloads are running. Queued episodes appear when the phone requests them.';
+    for(const row of [...mobileList.children])if(!current.some(job=>job.id===row.dataset.job))row.remove();
+    for(const job of current){
+      let row=[...mobileList.children].find(el=>el.dataset.job===job.id);
+      if(!row){
+        row=document.createElement('article');
+        row.className='import-job';
+        row.dataset.job=job.id;
+        row.innerHTML='<div class="import-job-heading"><strong></strong><span></span></div><small></small>'+
+          '<progress max="100"></progress><div class="import-job-info"><span></span><button class="secondary">Cancel</button></div>';
+        row.querySelector('strong').textContent=job.title;
+        row.querySelector('progress').setAttribute('aria-label','Download progress for '+job.title);
+        const cancel=row.querySelector('button');
+        cancel.setAttribute('aria-label','Cancel download of '+job.title);
+        cancel.onclick=async()=>{
+          cancel.disabled=true;
+          try{await post('phone-downloads/cancel',{id:job.id});}
+          catch(err){toast(err.message);cancel.disabled=false;}
+          void refresh();
+        };
+        mobileList.append(row);
+      }
+      const label={waiting:'Waiting for PC',preparing:'Preparing',sending:'Transferring',failed:'Preparation failed'}[job.state];
+      const quality=job.quality==='rtx'?'RTX HDR · Up to 4K':qualityName(job.quality);
+      row.querySelector('.import-job-heading span').textContent=quality;
+      row.querySelector('small').textContent=[label,job.percent==null?'':job.percent+'%',job.minutes?'About '+job.minutes+' min of processing left':''].filter(Boolean).join(' · ');
+      const bar=row.querySelector('progress');
+      if(job.percent==null)bar.removeAttribute('value');else bar.value=job.percent;
+      row.querySelector('.import-job-info span').textContent=job.bytes?bytes(job.bytes)+(job.total?' of '+bytes(job.total):'')+' sent':'';
+    }
+  }
+  document.querySelector('#phoneAccessJobs').onclick=document.querySelector('#showPhoneJobs').onclick=()=>{
+    mobile.showModal();renderMobile(current);void refresh();
+  };
 
   function row(job) {
     const label = {running: job.phase, queued: 'Queued', completed: 'Completed', failed: 'Failed'}[job.status];
@@ -45,6 +90,7 @@ export function connectImportJobs({post, toast, load, esc, showInbox}) {
       const data = await response.json();
       if (request !== sequence) return;
       showInbox(data.inbox);
+      renderMobile(data.mobile||[]);
       error.textContent = '';
       const finished = data.jobs.filter(job => !active(job) && (active(jobs.get(job.id) || {}) || (seenFirstSnapshot && !jobs.has(job.id))));
       jobs = new Map(data.jobs.map(job => [job.id, job]));
@@ -57,9 +103,9 @@ export function connectImportJobs({post, toast, load, esc, showInbox}) {
         await load();
       }
     } catch {
-      if (request === sequence) error.textContent = 'Could not refresh activity. Reconnecting…';
+      if (request === sequence) message.textContent=error.textContent = 'Could not refresh activity. Reconnecting…';
     } finally {
-      if (request === sequence) timer = setTimeout(refresh, [...jobs.values()].some(active) || dialog.open || document.querySelector('#sourceDialog').open ? 1000 : 6000);
+      if (request === sequence) timer = setTimeout(refresh, [...jobs.values()].some(active) || dialog.open || mobile.open || document.querySelector('#sourceDialog').open ? 1000 : 6000);
     }
   }
 

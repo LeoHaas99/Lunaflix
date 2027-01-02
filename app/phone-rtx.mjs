@@ -81,7 +81,15 @@ export function startRtx(ffmpeg,exe,file,{size,rate,overlay,start=0,stream,quali
  // On cancellation or an encoder failure, release the GPU and both readers.
  // A successful mux alone is insufficient to publish a complete download.
  const children=[decode,enhance,mux];
- const kill=()=>{for(const child of children)if(child.exitCode===null&&!child.killed)child.kill();};
+ const kill=()=>{
+  // A blocked pipe can outlive its process and keep the close promise
+  // pending. Release all three pipes as well as the GPU on cancellation.
+  for(const child of children){
+   child.stdin?.destroy();
+   child.stdout.destroy();
+   if(child.exitCode===null&&!child.killed)child.kill();
+  }
+ };
  const done=Promise.all(children.map(child=>new Promise(resolve=>{
   child.on('error',kill);
   child.stdin?.on('error',kill);

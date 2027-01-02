@@ -24,8 +24,8 @@ export function pendingDownloads(){
 }
 
 export function saveQueue(jobs){
- const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality,viewer,audio})=>
-  ({id:file?.id??id,quality,viewer,audio:/^[a-z]{2,3}$/.test(audio)?audio:undefined}));
+ const entries=Array.from(jobs).filter(job=>!job.cancelled).map(({file,id,quality,viewer,audio,download,foreground})=>
+  ({id:file?.id??id,quality,viewer,audio:/^[a-z]{2,3}$/.test(audio)?audio:undefined,download,foreground:foreground||undefined}));
  try{
   if(entries.length)localStorage.setItem(queueKey,JSON.stringify(entries));
   else localStorage.removeItem(queueKey);
@@ -125,7 +125,11 @@ export async function partialDownload(root,id){
  if(!idPattern.test(id))throw Error('Invalid download.');
  try{
   const folder=await root.getDirectoryHandle(id);
-  const {size,etag,format}=await readJSON(folder,'partial.json');
+  const {size,etag,format,part}=await readJSON(folder,'partial.json');
+  if(Number.isInteger(part)&&part>=0&&part<=240&&format==='mp4'&&/^"[a-f0-9]{32}"$/.test(etag)){
+   const video=await readFile(folder,'video.mp4');
+   return {etag,format,part,offset:video.size};
+  }
   if(!Number.isSafeInteger(size)||size<1||!/^"[^"]+"$/.test(etag)||!Object.hasOwn(mediaTypes,format))return;
   const video=await readFile(folder,'video.'+format);
   if(video.size>size)return;
@@ -310,7 +314,10 @@ export async function saveDownload(file,response,signal,progress,partial){
  if(![200,206].includes(response.status)||!Number.isSafeInteger(size)||length<=0||!format||!response.body)
   throw Error('Could not get a complete video from the PC. Try again at home.');
  const space=await navigator.storage.estimate?.();
- if(space&&space.quota-space.usage<length)throw Error('Not enough room. Free some phone storage and retry.');
+ if(space&&space.quota-space.usage<length){
+  const gb=n=>(Math.max(0,n)/1e9).toFixed(2)+' GB';
+  throw Error('Not enough room. '+gb(length)+' needed, '+gb(space.quota-space.usage)+' available. Free space or choose a smaller download.');
+ }
  const root=await downloadFolder();
  // Never truncate a previously completed download, even on a stale retry.
  const exists=await root.getDirectoryHandle(file.id).then(()=>true,error=>{

@@ -1,6 +1,7 @@
 // The browser can wake just this module after a download, with no window open.
 import './phone-worker.js';
 import {downloadFormat} from './phone-formats.js';
+import {saveParts,partExtras,signalPC} from './phone-parts.js';
 import {historyTag,flushHistory,saveInitialHistory,fetchPoints} from './phone-sync.js';
 import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,fetchExtras,saveExtras,savedTitles} from './phone-storage.js';
 import {refreshTag,backgroundViewer,saveRefresh,scheduleRefresh,updateSubscription} from './phone-refresh.js';
@@ -66,6 +67,14 @@ self.addEventListener('notificationclick',event=>{
 
 async function collect(registration,root,job){
  const {file,offset,parts}=job;
+ if(job.layout){
+  const records=await registration.matchAll();
+  const byIndex=new Map(records.map(record=>[new URL(record.request.url).searchParams.get('piece'),record]));
+  await saveParts(root,file,job.layout,index=>byIndex.get(String(index))?.responseReady);
+  const subtitles=records.find(record=>new URL(record.request.url).pathname===subtitleRequest(file.id));
+  await partExtras(root,{...file,poster:job.poster,backdrop:job.backdrop},job.viewer,subtitles?.responseReady);
+  return;
+ }
  const partial=await partialDownload(root,file.id);
  if(offset!==(partial?.offset||0)||job.etag!==partial?.etag)throw Error('Download changed.');
  const folder=await root.getDirectoryHandle(file.id,{create:true});
@@ -123,12 +132,14 @@ async function finish(registration,cancelled){
   const job=await readJSON(root,name).catch(()=>null);
   if(job?.token!==registration.id||job.file.id!==id)return;
   if(cancelled){
+   await signalPC(job.download,'cancel');
    await writeJSON(root,name,{...job,state:'cancelled'});
    return;
   }
   try{
    await collect(registration,root,job);
    await root.removeEntry(name);
+   await signalPC(job.download,'finish');
   }catch(error){
    const full=error.name==='QuotaExceededError'||registration.failureReason==='quota-exceeded';
    await writeJSON(root,name,{...job,state:full?'full':'retry'});

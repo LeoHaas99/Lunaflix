@@ -14,6 +14,8 @@ import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../a
 import {downloadSelection,downloadQuality,estimateDownload} from '../app/public/phone-downloads.js';
 import {mediaTypes} from '../app/public/phone-formats.js';
 import {runDownload} from '../app/public/phone-transfer.js';
+import {saveParts} from '../app/public/phone-parts.js';
+import {downloadParts,phoneTransfers} from '../app/phone-transfers.mjs';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
 
 test('only a finalized, unchanged PC copy matches the same source and quality after restart',async t=>{
@@ -145,6 +147,12 @@ class Folder extends Map{
      truncate:async offset=>{data=data.subarray(0,offset);},
      seek:async offset=>assert.equal(offset,data.length),
      write:async part=>{
+      if(part.type==='write'){
+       const chunk=Buffer.from(await part.data.arrayBuffer());
+       const result=Buffer.alloc(Math.max(data.length,part.position+chunk.length));
+       data.copy(result);chunk.copy(result,part.position);data=result;
+       return;
+      }
       const chunk=typeof part==='string'?Buffer.from(part):Buffer.from(await part.arrayBuffer());
       data=Buffer.concat([data,chunk]);
      },
@@ -190,8 +198,78 @@ test('reloads retain download order and quality without saving cancelled jobs or
  assert.equal(saveQueue([{file,quality:'1080',viewer:'main',audio:'de'},{file:other,quality:'480'},
   {file:{id:'c'.repeat(24)},quality:'720',cancelled:true}]),true);
  assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080',viewer:'main',audio:'de'},{id:other.id,quality:'480'}]);
+ const direct={id:file.id,quality:'rtx-1080',download:'d'.repeat(32),foreground:true};
+ saveQueue([direct]);
+ assert.deepEqual(pendingDownloads(),[direct]);
  saveQueue([]);
  assert.deepEqual(pendingDownloads(),[]);
+});
+
+test('progressive MP4 transfers overlap encoding, resume and patch the verified header last',async t=>{
+ const {root}=storage(t);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads',{create:true});
+ const plan=downloadParts(48),mp4=Buffer.alloc(1600000,0x31);
+ plan.progress('total_size=1200000');
+ plan.progress('out_time_us=7000000',7);
+ assert.ok(plan.range(0).end>65536);
+ assert.equal(plan.range(1),null);
+ assert.equal(plan.range(2),null);
+ const part=i=>{
+  const range=plan.range(i);
+  if(!range)throw new TypeError('Interrupted');
+  const {start,end,total}=range;
+  return new Response(mp4.subarray(start,end),{headers:{
+   ETag:plan.layout.etag,'X-Video-Offset':start,'Content-Length':end-start,...(total?{'X-Video-Size':total}:{})
+  }});
+ };
+ const movie={...file,quality:'rtx-1080'};
+ await assert.rejects(saveParts(folder,movie,plan.layout,part),/Interrupted/);
+ assert.equal((await partialDownload(folder,file.id)).part,1);
+ assert.equal((await savedTitles())[0].incomplete,true);
+ mp4.fill(0x47,0,65536);
+ plan.complete(mp4.length);
+ const calls=[];
+ const saved=await saveParts(folder,movie,plan.layout,i=>{calls.push(i);return part(i);});
+ assert.deepEqual(calls,[1,2]);
+ assert.equal(saved.size,mp4.length);
+ assert.deepEqual(Buffer.from(await (await readDownload(folder,file.id)).video.arrayBuffer()),mp4);
+ assert.equal(await partialDownload(folder,file.id),undefined);
+});
+
+test('a stale or missing first MP4 block cannot publish a download, including a tiny file',async t=>{
+ const {root}=storage(t);
+ const folder=await root.getDirectoryHandle('lunaflix-downloads',{create:true});
+ const plan=downloadParts(2);
+ plan.complete(256);
+ const read=(i,tag)=>{
+  const {start,end,total}=plan.range(i);
+  return new Response(Buffer.alloc(end-start),{headers:{'X-Video-Offset':start,
+   'X-Video-Size':total,'Content-Length':end-start,ETag:tag||plan.layout.etag}});
+ };
+ await assert.rejects(saveParts(folder,file,plan.layout,i=>read(i,i===2?'"stale"':null)),/Incomplete/);
+ assert.equal((await savedTitles())[0].incomplete,true);
+ assert.equal((await saveParts(folder,file,plan.layout,i=>read(i))).size,256);
+});
+
+test('PC and mobile cancellations close readers, release only the last owner and reject stale retries',()=>{
+ const downloads=phoneTransfers();
+ const first='c'.repeat(32),second='d'.repeat(32);
+ let killed=0,closed=0;
+ const prep={state:'pending',percent:38,cancel(){killed++;}};
+ const job=downloads.start(first,file,'rtx-1080');
+ job.preparation=downloads.start(second,file,'rtx-1080').preparation=prep;
+ job.responses.add({destroy(){closed++;}});
+ assert.equal(downloads.list()[0].percent,38);
+ assert.equal(downloads.list()[0].title,'Show · S2 E4');
+ assert.equal(downloads.cancel(first),true);
+ assert.equal(closed,1);
+ assert.equal(killed,0);
+ assert.equal(downloads.start(first,file,'rtx-1080'),undefined);
+ assert.equal(downloads.state(first).state,'cancelled');
+ assert.equal(downloads.cancel(second),true);
+ assert.equal(killed,1);
+ assert.deepEqual(downloads.list(),[]);
+ downloads.close();
 });
 
 test('full resolution downloads are opt-in and both HDR10 and RTX sizes survive restart',t=>{

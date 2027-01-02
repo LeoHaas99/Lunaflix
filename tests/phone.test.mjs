@@ -472,6 +472,23 @@ test('authenticated original downloads serve the indexed container and source by
   assert.equal(tail.status,206);
   assert.deepEqual(Buffer.concat([Buffer.from(await first.arrayBuffer()),Buffer.from(await tail.arrayBuffer())]),bytes);
  }
+ const download='d'.repeat(32),transfer=url+'&download='+download;
+ const status=base+'/api/downloads/'+download;
+ assert.equal((await fetch(status)).status,401);
+ const response=await fetch(transfer,{headers});
+ assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+ const [job]=server.downloads.list();
+ assert.equal(job.id,download);
+ assert.equal(job.title,'Movie');
+ assert.equal(job.bytes,bytes.length);
+ assert.equal(job.total,bytes.length);
+ assert.equal(job.quality,'original');
+ assert.equal((await fetch(status,{headers,method:'POST',body:'{"action":"cancel"}'})).status,403);
+ assert.equal(server.downloads.cancel(download),true);
+ assert.equal((await fetch(transfer,{headers})).status,410);
+ assert.equal((await (await fetch(status,{headers})).json()).state,'cancelled');
+ assert.deepEqual(server.downloads.list(),[]);
+ assert.equal((await fetch(url,{headers})).status,200);
  item.path=path.join(data,'not-a-video.json');
  await writeFile(item.path,'{}');
  assert.equal((await fetch(url,{headers})).status,404);

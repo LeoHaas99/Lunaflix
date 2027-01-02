@@ -48,6 +48,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const choices=sheet.querySelectorAll('[data-scope]'),radios=quality.querySelectorAll('input');
  const list=$('download-choices'),picked=new Set(),space=$('download-space');
  const audio=$('download-audio');
+ const directSave=$('download-direct'),directCheck=directSave.querySelector('input');
  const hdrOptions=[...radios].filter(input=>hdrQuality(input.value));
  const supportedCodecs=supportedAudio();
  let files,scope,request,sizes,free,chosenAudio,wanted,formats,ready,missing;
@@ -61,7 +62,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   const size=choice==='original'?sourceBytes(missing):sizes?.[choice];
   const original=choice==='original';
   $('download-sound').hidden=original||audio.options.length<2||!missing.length;
-  let note=ready?ready+'p is ready on the PC. Other converted sizes are estimates.':'Smaller videos keep their resolution.';
+  let note=ready?qualityName(ready)+' is ready on the PC. Other converted sizes are estimates.':'Smaller videos keep their resolution.';
   if(original){
    note='Exact copy with all audio and subtitle tracks.';
    if(hdr==='dv5')note+=' Dolby Vision Profile 5 requires a compatible player. Choose HDR10 for other HDR displays.';
@@ -74,6 +75,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
     hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 '+(hd?'up to 1080p':'at full resolution')+'. This can take time.':
     hd?'Keeps HDR10 and scales larger videos down to 1080p.':
     'Keeps the HDR10 picture at full resolution without re-encoding.';
+   if(choice===ready)note='Ready on the PC. '+note;
    if(dolby)note+=' Keeps '+dolby.name+(supportedCodecs.includes(dolby.codec)?
     ' and adds AAC stereo as a fallback.':'. This browser will try AAC stereo first.');
    if(missing.length>1)note+=target?' Each episode needs compatible SDR.':' Each episode needs compatible HDR.';
@@ -81,10 +83,12 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   $('download-note').textContent=missing.length?note:'';
   const warning=free!=null&&size>free;
   space.classList.toggle('warning',warning);
+  const temporary=free!=null&&size&&!warning&&2*size>free&&!directSave.hidden&&!directCheck.checked;
   space.textContent=free==null?'':(free>0?bytes(free):'0 MB')+' available to Lunaflix'+
-   (warning?' · This may not fit. Try a smaller download.':'');
+   (warning?' · This may not fit. Try a smaller download.':temporary?' · Save directly to avoid a temporary copy.':'');
   confirm.lastChild.textContent='Download'+(size?' · '+bytes(size):'');
  }
+ directCheck.onchange=sizeNote;
  quality.onchange=()=>{
   wanted=quality.querySelector(':checked').value;
   confirm.disabled=false;
@@ -175,7 +179,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    const choice=convert?quality.querySelector(':checked').value:'original';
    if(convert)try{localStorage.setItem('lunaflix-download-quality.'+$('profile').value,choice);}catch{}
    sheet.close();
-   enqueue(missing,choice,choice==='original'?undefined:chosenAudio);
+   enqueue(missing,choice,choice==='original'?undefined:chosenAudio,directCheck.checked);
   };
  }
  function listEpisodes(id){
@@ -189,6 +193,8 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  audio.onchange=()=>{chosenAudio=audio.value;refresh();};
  return {refresh,open(all,target){
   files=all;
+  directSave.hidden=!window.ServiceWorkerRegistration||!('backgroundFetch' in ServiceWorkerRegistration.prototype);
+  directCheck.checked=false;
   chosenAudio=undefined;
   audio.replaceChildren();
   $('download-sound').hidden=true;
@@ -333,6 +339,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const job=[...jobs.values()].find(entry=>!entry.error);
   if(!job)return;
   active=job;
+  if(!/^[a-f0-9]{32}$/.test(job.download)){
+   job.download=crypto.randomUUID().replaceAll('-','');
+   saveQueue(jobs.values());
+  }
   job.status=job.quality==='original'?'Downloading':'Preparing';
   job.percent=job.size=job.minutes=null;
   job.background=false;
@@ -351,7 +361,8 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    }else{
     jobs.delete(job.file.id);
     saveQueue(jobs.values());
-    if(file&&!jobs.size)notify('Ready to watch offline');
+    if(job.pcCancelled)notify('Download cancelled on the PC.');
+    else if(file&&!jobs.size)notify('Ready to watch offline');
    }
    // Pause the batch on network or storage errors instead of repeatedly
    // starting new transcodes for every episode.
@@ -384,10 +395,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   if(active?.status==='Reconnecting…')return 'Waiting for home Wi-Fi. Saved progress will be kept.';
   return 'Keep Lunaflix open on home Wi-Fi. Interrupted downloads resume here.';
  }
- function enqueue(files,quality,audio){
+ function enqueue(files,quality,audio,foreground){
   if(!files.length||!available)return show();
   navigator.storage.persist?.().catch(()=>{});
-  for(const file of files)jobs.set(file.id,{file,quality,audio,viewer:$('profile').value,status:'Queued'});
+  for(const file of files)jobs.set(file.id,{file,quality,audio,foreground,viewer:$('profile').value,status:'Queued'});
   const persisted=saveQueue(jobs.values());
   if(active||paused)update();else pump();
   notify(persisted?(files.length===1?'Added to Downloads':files.length+' episodes queued'):'Keep Lunaflix open. This phone couldn’t save the queue.');
@@ -532,7 +543,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     progress(status,job);
    }
    row.append(info);
-   if(job.error)row.append(control('Retry',()=>{job.error='';setPaused(false);pump();update();}));
+   if(job.error)row.append(control('Retry',()=>{
+    if(/storage|not enough room/i.test(job.error))job.foreground=true;
+    job.error='';saveQueue(jobs.values());setPaused(false);pump();update();
+   }));
    else if(job!==active&&active&&job!==next)
     row.append(control('Next',()=>prioritize(job),'secondary'));
    row.append(control('Cancel',()=>{cancel(job);if(job.error)pump();},'secondary'));
@@ -604,11 +618,11 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   if(!available)return;
   catalogue=new Map(items.map(file=>[file.id,file]));
   void fillMissingDetails();
-  for(const {id,quality,viewer,audio} of pending.splice(0)){
+  for(const {id,quality,viewer,audio,download,foreground} of pending.splice(0)){
    const file=catalogue.get(id);
    if(!file||(saved.has(id)&&!saved.get(id).incomplete))continue;
    saved.delete(id);
-   jobs.set(id,{file,quality,viewer,audio,status:'Queued'});
+   jobs.set(id,{file,quality,viewer,audio,download,foreground,status:'Queued'});
   }
   saveQueue(jobs.values());
   if(jobs.size&&!paused)pump();else update();

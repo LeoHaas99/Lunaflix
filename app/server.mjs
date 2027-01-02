@@ -388,7 +388,9 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='GET' && url.pathname==='/api/session') return json(res,200,{token});
   if(req.method==='GET' && url.pathname==='/api/backups')return json(res,200,backups.status());
-  if(req.method==='GET' && url.pathname==='/api/import/jobs')return json(res,200,{jobs:importJobs.list(),inbox:inbox.status()});
+  if(req.method==='GET' && url.pathname==='/api/import/jobs')return json(res,200,{
+   jobs:importJobs.list(),inbox:inbox.status(),mobile:phoneService?.current?.downloads.list()??[]
+  });
   if(req.method==='PUT' && url.pathname==='/api/import/file') {
    if(req.headers.origin!==origin || req.headers['x-reelroom-token']!==token)return json(res,403,{error:'Invalid session'});
    if(importJobs.busy || downloads.busy)return json(res,409,{error:'A transfer is running. Try again shortly.'});
@@ -437,6 +439,10 @@ const server=http.createServer(async(req,res)=>{
    }
    if(roomKey&&(dual.state!=='on'||roomKey!==dual.key||['/api/open-external','/api/black-screen'].includes(url.pathname)))
     return json(res,409,{error:'This action is unavailable in Moonlight.'});
+   if(url.pathname==='/api/phone-downloads/cancel'){
+    if(!phoneService?.current?.downloads.cancel(arg?.id))return json(res,409,{error:'This download is no longer running.'});
+    return json(res,200,{ok:true});
+   }
    if(url.pathname==='/api/favorites'){
     try{return json(res,200,{favorites:saveFavorite(viewer(),arg)});}
     catch(e){return json(res,e instanceof RangeError?404:400,{error:e.message});}
@@ -837,6 +843,7 @@ const server=http.createServer(async(req,res)=>{
 
   for(const name of ['library-tools.js','library-tools.css','discovery.js','actor-shelf.js','insights.js','statistics.js','statistics.css','diary.js','title-info.js','library-pages.js'])assets['/'+name]=name;
   assets['/director-links.js']='director-links.js';
+  assets['/phone-formats.js']='phone-formats.js';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';
   assets['/inbox-review.js']='inbox-review.js';

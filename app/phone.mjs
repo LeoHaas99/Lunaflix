@@ -14,9 +14,10 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import {episodePreviews,mediaProbe,audioIndex,videoOptions,downloadSizes,preparationProgress,rememberPrepared,matchesPrepared,preparedCopy,
+import {episodePreviews,mediaProbe,audioIndex,videoOptions,downloadSizes,preparationProgress,rememberPrepared,preparedCopy,
  overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
+import {phoneTransfers,downloadParts,sendDownloadPart} from './phone-transfers.mjs';
 import {hdrSource,hdrSize,hdrAudio,dolbyAudio,hdrOptions,verifyHdr} from './phone-hdr.mjs';
 import {installedRtx,rtxSize,rtxRate,startRtx} from './phone-rtx.mjs';
 import {sendOfflineSubtitles} from './phone-subtitles.mjs';
@@ -71,6 +72,7 @@ const assets = {
  '/phone-worker.js':['phone-worker.js','text/javascript; charset=utf-8'],
  '/phone-background.js':['phone-background.js','text/javascript; charset=utf-8'],
  '/phone-transfer.js':['phone-transfer.js','text/javascript; charset=utf-8'],
+ '/phone-parts.js':['phone-parts.js','text/javascript; charset=utf-8'],
  '/phone-downloads.js':['phone-downloads.js','text/javascript; charset=utf-8'],
  '/phone-offline.js':['phone-offline.js','text/javascript; charset=utf-8'],
  '/phone-downloads.css':['phone-downloads.css','text/css; charset=utf-8'],
@@ -153,11 +155,12 @@ function mediaHeaders(req,res,type,size,etag){
  return {start,end};
 }
 
-async function streamVideo(req,res,file,type,part){
+async function streamVideo(req,res,file,type,part,job){
  const handle=await open(file,'r').catch(()=>null);
  if(!handle)return json(res,404,{error:'This video is unavailable. Check the media drive.'});
  try{
   const {size,mtimeMs,ctimeMs,ino}=await handle.stat();
+  if(job)job.total=size;
   const etag='"'+digest(JSON.stringify([file,ino,size,mtimeMs,ctimeMs])).toString('hex')+'"';
   res.setHeader('ETag',etag);
   if(req.headers['if-match']&&req.headers['if-match']!==etag)return res.writeHead(412).end();
@@ -176,7 +179,9 @@ async function streamVideo(req,res,file,type,part){
   if(!range)return;
   const {start,end}=range;
   if(req.method==='HEAD'||size===0)return res.end();
-  await pipeline(handle.createReadStream({start:start+offset,end:end+offset,autoClose:false}),res);
+  const reader=handle.createReadStream({start:start+offset,end:end+offset,autoClose:false});
+  if(job)reader.on('data',chunk=>{job.bytes+=chunk.length;});
+  await pipeline(reader,res);
  }finally{await handle.close();}
 }
 
@@ -216,6 +221,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const probe=mediaProbe(ffmpeg);
  const streams=phoneStreams(ffmpeg,rtx);
+ const transfers=phoneTransfers();
  const rtxTarget=(source,quality)=>rtx&&ffmpeg?rtxSize(source.streams,quality):undefined;
  const rtxTargets=source=>({rtx:rtxTarget(source,'rtx'),rtx1080:rtxTarget(source,'rtx-1080')});
  let preparation, preparedReaders=0, subtitleReaders=0;
@@ -237,8 +243,9 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  // Existing prepared copies used the first audio track. Reuse them only if it still wins.
  const preparationKey=(source,copyHEVC,subtitle,quality)=>source.key+'|'+copyHEVC+'|'+(subtitle??'')+'|'+quality+
   (source.audioIndex?'|audio='+source.audioIndex:'');
- async function prepare(item,retry,hevc,subtitle,quality,viewer,audio,supportedAudio){
+ async function prepare(item,retry,hevc,subtitle,quality,viewer,audio,supportedAudio,job,early){
   const source=await playbackSource(item,viewer,audio);
+  if(job&&!transfers.active(job))return {state:'cancelled'};
   const overlay=overlayIndex(source,subtitle);
   const hdr=hdrQuality(quality),enhance=rtxQuality(quality);
   const mode=enhance?'rtx':hdr&&hdrSource(source.streams);
@@ -247,25 +254,42 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
   const sound=hdr?hdrAudio(source,supportedAudio):null;
   const normal=hdr?null:videoOptions(source.streams,hevc,overlay,quality,source.audioIndex);
   const copyHEVC=hdr?!enhance&&mode!=='dv5'&&!size.scaled&&overlay==null:normal.copyHEVC;
-  const key=preparationKey(source,copyHEVC,subtitle,quality)+(sound?.fallback?'|aac-first':'');
-  if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
-  if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
+  const baseKey=preparationKey(source,copyHEVC,subtitle,quality)+(sound?.fallback?'|aac-first':'');
+  const key=baseKey+(early?'|parts':'');
+  if(preparation?.key===key&&!preparation.cancelled&&!(retry&&preparation.state==='failed')){
+   if(job)job.preparation=preparation;
+   else preparation.playback=true;
+   return preparation;
+  }
+  if(preparation?.state==='pending'||preparedReaders||transfers.using(preparation)&&preparation.state==='ready')
+   return {state:'busy',percent:preparation?.percent,minutes:preparation?.minutes};
   const current=preparation={key,id:item.id,state:'pending',copyHEVC,subtitle:subtitle??null,quality,audioLanguage:source.audioLanguage};
+  if(job)job.preparation=current;
+  else current.playback=true;
+  if(early)current.parts=downloadParts(source.duration);
+  let encoder;
+  current.cancel=()=>{current.cancelled=true;encoder?.kill();};
+  const cached=preparedCopy(preparedFile);
   current.finished=(async()=>{
    try{
-    if(await matchesPrepared(preparedFile,key)){
+    const copy=await cached;
+    if(copy&&(copy.matches(key)||early&&copy.matches(baseKey))){
+     if(early)current.parts.complete(copy.size);
      current.state='ready';
      return;
     }
+    if(current.cancelled)return;
     await rm(preparedFile,{force:true});
-    let encoder;
+    if(current.cancelled)throw Error('Cancelled.');
+    const flags=early?'+write_colr':'+faststart+write_colr';
     if(enhance){
      encoder=startRtx(ffmpeg,rtx,item.path,{size,rate:rtxRate(source.streams),overlay,quality},
-      [...sound.args,'-movflags','+faststart+write_colr',preparedFile]);
+      [...sound.args,'-movflags',flags,preparedFile]);
     }else{
-     const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound,size,overlay):{
-      args:['-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+source.audioIndex+'?',...normal.args,'-movflags','+faststart']
+     const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound,size,overlay,flags):{
+      args:['-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+source.audioIndex+'?',...normal.args,'-movflags',early?flags:'+faststart']
      };
+     if(current.cancelled)throw Error('Cancelled.');
      encoder=spawn(ffmpeg,[
       '-nostdin','-nostats','-progress','pipe:1','-y','-protocol_whitelist','file',...input,'-i',item.path,...args,preparedFile,
      ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
@@ -277,6 +301,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     try{
      createInterface({input:encoder.stdout}).on('line',line=>{
       const progress=preparationProgress(line,source.duration);
+      current.parts?.progress(line,progress?.seconds);
       if(!progress||progress.seconds<=(current.seconds??-1))return;
       stalled.refresh();
       Object.assign(current,progress);
@@ -287,22 +312,29 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
       }
      });
      const code=enhance?await encoder.done:(await once(encoder,'close'))[0];
-     if(code!==0)throw Error('Video preparation failed.');
+     if(code!==0||current.cancelled)throw Error('Video preparation failed.');
     }finally{clearTimeout(stalled);}
     if(hdr)await verifyHdr(ffmpeg,preparedFile,size,mode);
+    if(current.cancelled)throw Error('Cancelled.');
+    if(early)current.parts.complete((await stat(preparedFile)).size);
     await rememberPrepared(preparedFile,key).catch(()=>{});
     current.state='ready';
    }catch{
     await rm(preparedFile,{force:true}).catch(()=>{});
     current.state='failed';
    }
+   finally{encoder=undefined;if(current.cancelled)current.state='failed';}
   })();
+  // A ready file has a known size. Let the phone check free space before
+  // it schedules a second, temporary copy with Background Fetch.
+  if(early)await cached;
   return current;
  }
 
  const cookieName=tls?'__Host-lunaflix_phone':'lunaflix_phone';
  const server=tls?https.createServer({pfx:tls.pfx,minVersion:'TLSv1.2'}):http.createServer();
  server.directAccess=direct;
+ server.downloads={list:transfers.list,cancel:transfers.cancel};
  let push;
  if(tls&&data){
   try{push=phonePush(data);}
@@ -409,14 +441,21 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const source=await playbackSource(item,req.headers['x-lunaflix-profile'],url.searchParams.get('audio'));
     const estimates=downloadSizes(source);
     const copy=await preparedCopy(preparedFile);
-    const ready=copy&&Object.keys(estimates).find(q=>copy.matches(preparationKey(source,false,null,q)));
-    if(ready)estimates[ready]=copy.size;
     const hdr=hdrSource(source.streams);
     if(hdr&&hdr!=='dv5'){
      estimates.hdr10=source.size;
      if(!hdrSize(source.streams,'hdr10-1080').scaled)estimates['hdr10-1080']=source.size;
     }
-    return json(res,200,{estimates,ready,hdr,...rtxTargets(source),dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
+    const targets=rtxTargets(source);
+    const options=[...Object.keys(estimates),...(hdr?['hdr10','hdr10-1080']:[]),
+     ...(targets.rtx?['rtx']:[]),...(targets.rtx1080?['rtx-1080']:[])];
+    const ready=copy&&options.find(q=>{
+     const videoCopy=hdrQuality(q)&&!rtxQuality(q)&&hdr!=='dv5'&&!hdrSize(source.streams,q).scaled;
+     const key=preparationKey(source,videoCopy,null,q);
+     return ['','|parts','|aac-first','|aac-first|parts'].some(extra=>copy.matches(key+extra));
+    });
+    if(ready)estimates[ready]=copy.size;
+    return json(res,200,{estimates,ready,hdr,...targets,dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
    }
    const related=/^\/api\/recommendations\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&related&&readRecommendations){
@@ -521,18 +560,40 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     if(!range)return;
     return res.end(req.method==='HEAD'?undefined:body.subarray(range.start,range.end+1));
    }
+   const control=/^\/api\/downloads\/([a-f0-9]{32})$/.exec(route);
+   if(control&&req.method==='GET')return json(res,200,transfers.state(control[1]));
+   if(control&&req.method==='POST'){
+    const {action}=await readJSON(req);
+    if(action==='cancel')transfers.cancel(control[1]);
+    else if(action==='finish')transfers.finish(control[1]);
+    else return json(res,400,{error:'Invalid download action.'});
+    return json(res,200,{ok:true});
+   }
    const match=/^\/video\/([a-f0-9]{24})$/.exec(route);
    if(match&&req.method==='POST'&&ffmpeg){
     const item=items().find(file=>file.id===match[1]);
     if(!item)return json(res,404,{error:'Title unavailable.'});
-    const {retry,hevc,subtitle,quality,audio,supportedAudio}=await readJSON(req);
+    const {retry,hevc,subtitle,quality,audio,supportedAudio,download,progressive}=await readJSON(req);
     const target=hdrQuality(quality)?quality:phoneQuality(quality);
-    const {state,copyHEVC,percent,seconds,minutes,audioLanguage}=await prepare(item,retry===true,hevc===true,subtitle,target,req.headers['x-lunaflix-profile'],audio,supportedAudio);
+    const job=download&&transfers.start(download,item,target);
+    if(download&&!job)return json(res,410,{state:'cancelled'});
+    const early=!!job&&progressive===true&&subtitle==null;
+    const {state,copyHEVC,percent,seconds,minutes,audioLanguage,parts}=await prepare(item,retry===true,hevc===true,subtitle,target,req.headers['x-lunaflix-profile'],audio,supportedAudio,job,early);
     preview.capture(item);
-    return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes,audioLanguage});
+    return json(res,200,{state,copyHEVC,percent:state==='ready'?100:percent,seconds,minutes,audioLanguage,layout:parts?.layout});
    }
    if(match&&(req.method==='GET'||req.method==='HEAD')){
     const item=items().find(file=>file.id===match[1]);
+    const download=url.searchParams.get('download');
+    const original=url.searchParams.get('original')==='1';
+    let job;
+    if(download&&item){
+     job=original?transfers.start(download,item,'original'):transfers.get(download);
+     if(!job)return json(res,transfers.state(download).state==='cancelled'?410:409,{error:'Download unavailable.'});
+     if(job.item!==item.id||job.quality!==(original?'original':url.searchParams.get('quality')))
+      return json(res,409,{error:'Download changed.'});
+     transfers.track(job,res);
+    }
     let part;
     if(url.searchParams.has('part')){
      const value=url.searchParams.get('part');
@@ -541,6 +602,14 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      if(part[0]>=part[1]||part[1]>256||!Number.isSafeInteger(part[2]))return res.writeHead(400).end();
     }
     if(url.searchParams.has('prepared')){
+     if(job&&job.preparation!==preparation)return json(res,409,{error:'Download changed.'});
+     if(url.searchParams.has('piece')){
+      const piece=url.searchParams.get('piece');
+      if(!job?.preparation?.parts||!/^\d{1,3}$/.test(piece)||part)return res.writeHead(400).end();
+      preparedReaders++;
+      try{return await sendDownloadPart(req,res,preparedFile,job,Number(piece),mediaHeaders);}
+      finally{preparedReaders--;}
+     }
      // Only wait for a conversion already started by an authenticated POST.
      // Locking the screen can suspend the phone's normal preparation poll.
      if(part&&item&&preparation?.id===item.id&&preparation.state==='pending'&&
@@ -553,7 +622,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
         preparation.quality!==(url.searchParams.get('quality')??'auto'))
       return json(res,404,{error:'The phone copy is unavailable.'});
      preparedReaders++;
-     try{return await streamVideo(req,res,preparedFile,'video/mp4',part);}
+     try{return await streamVideo(req,res,preparedFile,'video/mp4',part,job);}
      finally{preparedReaders--;}
     }
     const extension=item&&path.extname(item.path).toLowerCase();
@@ -562,7 +631,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      Object.hasOwn(mediaTypes,container)&&mediaTypes[container]:videoTypes[extension];
     if(!type)return json(res,404,{error:'This video format is unavailable.'});
     if(ffmpeg)preview.capture(item);
-    return await streamVideo(req,res,item.path,type,part);
+    return await streamVideo(req,res,item.path,type,part,job);
    }
    if(push&&req.method==='POST'&&route==='/api/history/push-key')
     return json(res,200,{key:push.applicationKey()});
@@ -646,7 +715,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    res.destroy();
   }
  });
- server.on('close',()=>streams.shutdown());
+ server.on('close',()=>{streams.shutdown();transfers.close();if(preparation?.state==='pending')preparation.cancel();});
  return server;
 }
 

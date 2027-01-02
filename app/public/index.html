@@ -166,6 +166,7 @@
  <div class="panel-heading"><button class="close" aria-label="Close library tools">×</button><h2 id="toolsHeading">Library tools</h2></div>
  <span id="filmReviewHint" hidden></span>
  <div class="tool-list"><div class="tool-label">Files</div><button id="addMedia" aria-describedby="filmReviewHint">Import from Downloads <span id="filmReviewCount" aria-hidden="true" hidden></span></button><button id="showImportJobs" aria-haspopup="dialog" aria-controls="importJobsDialog">Running imports <span id="importJobCount" hidden></span></button><button id="rescan">Rescan library</button>
+ <button id="showPhoneJobs" aria-haspopup="dialog" aria-controls="phoneJobsDialog"><svg class="icon cinema-only" aria-hidden="true"><use href="/icons.svg#phone"></use></svg>Phone &amp; tablet downloads <span id="phoneJobCount" hidden></span></button>
  <div class="tool-label">My library</div>
  <button id="openStats">Viewing statistics</button><button id="openHealth">Library health</button>
  <div class="tool-label">Organize</div><button id="organizeDirectors">File loose movies by director</button><button id="manageCollections">Manage collections</button>
@@ -191,6 +192,11 @@
 <dialog id="nextPrompt" class="cinema-panel" aria-labelledby="nextLabel">
  <div class="eyebrow">UP NEXT</div><h2 id="nextLabel"></h2>
  <div class="actions"><button class="primary" id="nextPlay">Play now</button><button class="secondary close-next" type="button">Cancel</button></div>
+</dialog>
+<dialog id="phoneJobsDialog" class="cinema-panel" aria-labelledby="phoneJobsHeading">
+ <div class="panel-heading"><svg class="icon cinema-only" aria-hidden="true"><use href="/icons.svg#phone"></use></svg><h2 id="phoneJobsHeading">Phone &amp; tablet downloads</h2><button type="button" class="close" aria-label="Close downloads">×</button></div>
+ <div id="phoneJobList"></div>
+ <p class="muted" id="phoneJobsMessage" role="status"></p>
 </dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><button class="close" aria-label="Close settings">×</button><div class="eyebrow">MAKE YOURSELF AT HOME</div>
  <img class="cinema-only settings-art" alt="" hidden>
@@ -275,6 +281,7 @@
   <h2>Phone access</h2>
   <p class="muted">Open the HTTPS address on your phone, then choose Phone settings → Install Lunaflix Mobile.</p>
   <button id="phoneAccess" type="button" class="secondary">Show phone access details</button>
+  <button id="phoneAccessJobs" type="button" class="secondary" aria-haspopup="dialog" aria-controls="phoneJobsDialog">Phone &amp; tablet downloads</button>
   <p id="phoneAccessStatus" class="muted" role="status"></p>
  </section>
  <div class="display-settings" aria-label="Display layout">
