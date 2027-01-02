@@ -38,6 +38,7 @@ const videoTypes = {'.mp4':'video/mp4', '.m4v':'video/mp4', '.webm':'video/webm'
 const artworkPath = /^\/artwork\/(?:movie|tv)-\d+-(?:poster|backdrop)\.(jpg|png)$/;
 const assets = {
  '/':['phone.html','text/html; charset=utf-8'],
+ '/android-install.css':['android-install.css','text/css; charset=utf-8'],
  '/phone.js':['phone.js','text/javascript; charset=utf-8'],
  '/phone-browse.js':['phone-browse.js','text/javascript; charset=utf-8'],
  '/home-categories.js':['home-categories.js','text/javascript; charset=utf-8'],
@@ -398,8 +399,14 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    const route=url.pathname;
    // Other sites must not be able to embed the library or drive the player.
    const site=req.headers['sec-fetch-site'];
-   if(direct&&route!=='/'&&((site&&site!=='same-origin'&&site!=='none')||
-      (req.headers.origin&&req.headers.origin!==origin)))return json(res,403,{error:'Open Lunaflix directly.'});
+   const outside=(site&&site!=='same-origin'&&site!=='none')||(req.headers.origin&&req.headers.origin!==origin);
+   // Existing Android builds hand /api/android/apk to the default browser.
+   // For an external navigation, serve only a landing page. Its download
+   // link starts a new, same-origin request after an explicit tap.
+   const mode=req.headers['sec-fetch-mode'],dest=req.headers['sec-fetch-dest'];
+   const navigation=mode==='navigate'?(!dest||dest==='document'):!mode&&!dest&&/\btext\/html\b/i.test(req.headers.accept||'');
+   const installPage=tls&&req.method==='GET'&&(route==='/android'||(route==='/api/android/apk'&&outside&&navigation));
+   if(direct&&route!=='/'&&outside&&!installPage)return json(res,403,{error:'Open Lunaflix directly.'});
    if(req.method==='GET'&&Object.hasOwn(assets,route)){
     const [name,type]=assets[route];
     if(type.startsWith('image/'))res.setHeader('Cache-Control','private, max-age=86400');
@@ -440,11 +447,16 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
    }
    if(!direct&&!req.headers.cookie?.split(';').some(value=>value.trim()===`${cookieName}=${session}`))
     return json(res,401,{error:'Enter the phone access code.'});
-   if(req.method==='GET'&&tls&&(route==='/api/android'||route==='/api/android/apk')){
+   if(req.method==='GET'&&tls&&(installPage||route==='/api/android'||route==='/api/android/apk')){
     const folder=path.join(data,'android');
     const info=JSON.parse(await readFile(path.join(folder,'release.json'),'utf8').catch(()=>'null'));
     if(!info||!Number.isSafeInteger(info.code))return json(res,404,{error:'Android build unavailable.'});
     if(route==='/api/android')return json(res,200,{code:info.code,version:info.version});
+    if(installPage){
+     const html=await readFile(path.join(publicDir,'android-install.html'),'utf8');
+     const version=/^\d+(?:\.\d+){1,3}$/.test(info.version)?info.version:'';
+     return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html.replace('{{version}}',version));
+    }
     const file=await open(path.join(folder,'Lunaflix.apk'),'r');
     try{
      res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive',

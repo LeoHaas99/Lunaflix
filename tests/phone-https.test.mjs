@@ -127,12 +127,39 @@ test('Direct home HTTPS allows a fresh browser but still enforces network and or
  assert.equal((await request('/phone-push.json')).status,404);
  assert.equal((await request('/api/history/push')).status,404);
  assert.equal((await subscribe(headers,[])).status,200);
+ await mkdir(path.join(tmp,'android'));
+ await writeFile(path.join(tmp,'android','release.json'),JSON.stringify({version:'1.1.0',code:2}));
+ await writeFile(path.join(tmp,'android','Lunaflix.apk'),'test apk');
+ const apk='/api/android/apk';
+ const external={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+ for(const [route,from] of [['/android',external],[apk,external],[apk,{Origin:'null',Accept:'text/html,*/*'}]]){
+  const landing=await request(route,from);
+  assert.equal(landing.status,200);
+  assert.match(landing.headers['content-type'],/^text\/html/);
+  assert.equal(landing.headers['content-disposition'],undefined);
+  assert.match(landing.body,/Android 1\.1\.0/);
+  assert.match(landing.body,/href="\/api\/android\/apk" download="Lunaflix\.apk"/);
+ }
+ assert.equal((await request('/android-install.css')).status,200);
+ for(const site of ['same-origin','none']){
+  const file=await request(apk,{'Sec-Fetch-Site':site});
+  assert.equal(file.status,200);
+  assert.equal(file.headers['content-type'],'application/vnd.android.package-archive');
+  assert.match(file.headers['content-disposition'],/attachment; filename="Lunaflix.apk"/);
+  assert.equal(file.body,'test apk');
+ }
+ assert.equal((await request(apk,{...external,'Sec-Fetch-Dest':'iframe'})).status,403);
+ assert.equal((await request(apk,{...external,'Sec-Fetch-Mode':'cors',Accept:'text/html'})).status,403);
+ assert.equal((await request(apk,external,'POST')).status,403);
+ assert.equal((await request('/api/android',external)).status,403);
+ assert.equal((await request('/api/catalogue',external)).status,403);
  for(const headers of [{Host:'other.local:'+port},{Origin:'https://other.local'},{'Sec-Fetch-Site':'cross-site'},{'Sec-Fetch-Site':'same-site'}]){
+  assert.equal((await request(apk,headers)).status,403);
   assert.equal((await request('/api/catalogue',headers)).status,403);
   assert.equal((await request('/video/'+id,headers)).status,403);
  }
  tls.onNetwork=()=>false;
- for(const route of ['/','/api/catalogue','/video/'+id]){
+ for(const route of ['/','/api/catalogue','/video/'+id,'/android',apk]){
   assert.equal((await request(route,{'X-Forwarded-For':host})).status,403);
  }
 });
@@ -174,6 +201,7 @@ test('HTTPS protects phone login and only the public certificate is available ov
   });
  }
  assert.equal((await request('/api/catalogue',{Host:host+':'+port})).statusCode,401);
+ for(const route of ['/android','/api/android/apk'])assert.equal((await request(route)).statusCode,401);
  assert.equal((await request('/api/catalogue',{Host:'other.local:'+port})).statusCode,403);
  assert.equal((await request('/api/login',{Origin:'http://'+authority},true)).statusCode,403);
  const login=await request('/api/login',{Origin:'https://'+authority},true);

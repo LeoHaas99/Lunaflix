@@ -16,7 +16,7 @@ Lunaflix uses the desktop server’s mobile interface, bundled with the signed a
 
 **Original** preserves the file and requires device support for its codecs. For compatible sources the PC can prepare SDR, HDR10 or RTX HDR copies. HDR output and Dolby audio depend on the source, device, decoder and audio output. USB and Wi-Fi both include available text subtitles. Use **Downloads → Storage & sync → Sync subtitles** on home Wi-Fi to refresh them without downloading the video again. Image subtitles such as PGS are not converted to text.
 
-Android 1.1 checks the home PC once on a cold start with Wi-Fi. An available update appears with **Update** and **Later** buttons. You can also use **Phone settings → Check Android updates**. The system browser downloads the signed APK and Android asks you to confirm installation. Keep the existing app installed to retain your downloads.
+Android 1.1 checks the home PC once on a cold start with Wi-Fi. An available update appears with **Update** and **Later** buttons. You can also use **Phone settings → Check Android updates**. If the browser shows the Lunaflix install page, tap **Download for Android**. You can open this page directly by adding `/android` to your PC’s HTTPS address. Open **Lunaflix.apk** from your browser’s downloads and choose **Update**. Keep the existing app installed to retain your downloads.
 
 ## Build and install on Windows
 
