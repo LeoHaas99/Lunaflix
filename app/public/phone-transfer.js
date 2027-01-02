@@ -1,6 +1,6 @@
 import {downloadFolder,offlineMetadata,partialDownload,resumeDownload,readJSON,writeJSON,withDownloadLock} from './phone-storage.js';
 import {subtitleRequest} from './phone-subtitles.js';
-import {dolbyCodecs,hdrQuality} from './phone-formats.js';
+import {dolbyCodecs,hdrQuality,rtxQuality} from './phone-formats.js';
 
 export function supportedAudio(){
  const audio=document.createElement('audio');
@@ -35,7 +35,7 @@ async function prepare(job,signal,retry){
  if(response.status>=500)throw new TypeError('PC unavailable.');
  if(!response.ok)throw Error('Could not prepare this title. Reconnect to your library and retry.');
  const result=await response.json();
- if(result.state==='failed'&&job.quality==='rtx')throw Error('Couldn’t prepare RTX video. Check for an SDR source, a working RTX encoder and free PC space.');
+ if(result.state==='failed'&&rtxQuality(job.quality))throw Error('Couldn’t prepare RTX video. Check for an SDR source, a working RTX encoder and free PC space.');
  if(result.state==='failed'&&hdrQuality(job.quality))throw Error('Couldn’t prepare HDR10. Check the source, FFmpeg Full and free PC space.');
  if(!['ready','busy','pending'].includes(result.state))throw Error('The PC couldn’t prepare this title.');
  return result;

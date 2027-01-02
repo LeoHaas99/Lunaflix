@@ -25,7 +25,7 @@ import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
 import {collectionLinkTypes} from './public/collection-links.js';
 import {languageCode,savedTrack} from './public/audio.js';
-import {mediaTypes,hdrQuality} from './public/phone-formats.js';
+import {mediaTypes,hdrQuality,rtxQuality} from './public/phone-formats.js';
 
 const privateIP = address => isIPv4(address) &&
  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
@@ -216,7 +216,8 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const probe=mediaProbe(ffmpeg);
  const streams=phoneStreams(ffmpeg,rtx);
- const rtxTarget=source=>rtx&&ffmpeg?rtxSize(source.streams):undefined;
+ const rtxTarget=(source,quality)=>rtx&&ffmpeg?rtxSize(source.streams,quality):undefined;
+ const rtxTargets=source=>({rtx:rtxTarget(source,'rtx'),rtx1080:rtxTarget(source,'rtx-1080')});
  let preparation, preparedReaders=0, subtitleReaders=0;
 
  async function playbackSource(item,viewer,requested){
@@ -239,9 +240,9 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  async function prepare(item,retry,hevc,subtitle,quality,viewer,audio,supportedAudio){
   const source=await playbackSource(item,viewer,audio);
   const overlay=overlayIndex(source,subtitle);
-  const hdr=hdrQuality(quality),enhance=quality==='rtx';
+  const hdr=hdrQuality(quality),enhance=rtxQuality(quality);
   const mode=enhance?'rtx':hdr&&hdrSource(source.streams);
-  const size=enhance?rtxTarget(source):mode&&hdrSize(source.streams,quality);
+  const size=enhance?rtxTarget(source,quality):mode&&hdrSize(source.streams,quality);
   if(hdr&&!size)return {state:'failed'};
   const sound=hdr?hdrAudio(source,supportedAudio):null;
   const normal=hdr?null:videoOptions(source.streams,hevc,overlay,quality,source.audioIndex);
@@ -259,7 +260,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     await rm(preparedFile,{force:true});
     let encoder;
     if(enhance){
-     encoder=startRtx(ffmpeg,rtx,item.path,{size,rate:rtxRate(source.streams),overlay},
+     encoder=startRtx(ffmpeg,rtx,item.path,{size,rate:rtxRate(source.streams),overlay,quality},
       [...sound.args,'-movflags','+faststart+write_colr',preparedFile]);
     }else{
      const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound,size,overlay):{
@@ -415,7 +416,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      estimates.hdr10=source.size;
      if(!hdrSize(source.streams,'hdr10-1080').scaled)estimates['hdr10-1080']=source.size;
     }
-    return json(res,200,{estimates,ready,hdr,rtx:rtxTarget(source),dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
+    return json(res,200,{estimates,ready,hdr,...rtxTargets(source),dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
    }
    const related=/^\/api\/recommendations\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&related&&readRecommendations){
@@ -470,7 +471,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
     if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,audioLanguages:source.audioLanguages,
-     audioTracks:source.audioTracks,audioIndex:source.audioIndex,hdr:hdrSource(source.streams),rtx:rtxTarget(source),
+     audioTracks:source.audioTracks,audioIndex:source.audioIndex,hdr:hdrSource(source.streams),...rtxTargets(source),
      tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
     if(subtitles[2]==='offline'){
      if(res.destroyed)return;

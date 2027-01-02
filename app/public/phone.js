@@ -3,7 +3,7 @@ import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged,supportedStreamAudio} from './phone-stream.js';
 import {languageCode,selectAudio,trackNumber,savedTrack} from './audio.js';
 import {phoneSettings,preferredSubtitle,subtitlePreferences,audioOptions,languageName} from './phone-settings.js';
-import {exportableQuality,hdrQuality,qualityName,playbackQuality} from './phone-formats.js';
+import {exportableQuality,hdrQuality,qualityName,playbackQuality,rtxQuality} from './phone-formats.js';
 import {supportedAudio} from './phone-transfer.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
@@ -394,7 +394,7 @@ function playbackPosition(playback){
 function showResolution(){
  if(!active||!video.videoWidth||video.hidden)return;
  const mode=active.offline?(exportableQuality(active.file.quality)?qualityName(active.file.quality)+' download':'Downloaded'):
-  active.quality==='rtx'?'RTX · HDR10':hdrQuality(active.quality)?'HDR10':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
+  rtxQuality(active.quality)?'RTX · HDR10':hdrQuality(active.quality)?'HDR10':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
  $('stream-info').textContent=[mode,video.videoWidth+' × '+video.videoHeight,active.stream?.audioLabel].filter(Boolean).join(' · ');
 }
 video.addEventListener('resize',showResolution);
@@ -457,7 +457,7 @@ function streamFailed(playback){
  video.pause();
  closeStream(playback);
  $('preparing').hidden=true;
- $('player-status').textContent=playback.quality==='rtx'?'RTX streaming stopped. Check the PC’s RTX encoder and this browser’s HEVC support.':
+ $('player-status').textContent=rtxQuality(playback.quality)?'RTX streaming stopped. Check the PC’s RTX encoder and this browser’s HEVC support.':
   hdrQuality(playback.quality)?'HDR10 streaming stopped. This browser may not support 10-bit HEVC.':
   'Streaming stopped. You can prepare a full MP4 copy.';
  offerFullCopy(playback);
@@ -729,7 +729,7 @@ async function play(file,{
  video.preload=paused?'auto':'metadata';
  if(prepare&&stream&&canStream(video)){
   $('preparing').hidden=false;
-  $('player-status').textContent=quality==='rtx'?'Starting RTX Super Resolution and HDR…':managed?'Starting compatibility stream…':'Starting stream…';
+  $('player-status').textContent=rtxQuality(quality)?'Starting RTX Super Resolution and HDR…':managed?'Starting compatibility stream…':'Starting stream…';
   try{
    const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,
     supportedAudio:hdrQuality(quality)?stereo?[]:supportedStreamAudio(video):undefined,direct:direct&&fixed&&!overlay}});

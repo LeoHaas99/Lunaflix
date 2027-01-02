@@ -2,6 +2,7 @@ import {glyph} from './avatar-presets.js';
 import {watchUpdates} from './updates.js';
 import {presets,applyColors,playbackColors,initWordmark} from './theme.js';
 import {languageCode,numberedTrack,savedTrack,trackNumber} from './audio.js';
+import {rtxQuality} from './phone-formats.js';
 
 export function languageName(code){
  try{return new Intl.DisplayNames(['en'],{type:'language'}).of(code);}catch{return code.toUpperCase();}
@@ -158,7 +159,8 @@ export function phoneSettings(){
    :values.quality==='original'?'Plays the original file or converts at up to 4K. Needs fast Wi-Fi.'
    :values.quality==='hdr10'?'Streams HDR10 at source resolution over fast Wi-Fi. Keeps Atmos on compatible players. Other titles use Original.'
    :values.quality==='hdr10-1080'?'Streams HDR10 up to 1080p. Keeps Atmos on compatible players. Other titles use regular 1080p.'
-   :values.quality==='rtx'?'The PC enhances SDR video up to 4K and creates HDR10. Starting and seeking can take a few seconds. HDR titles use HDR10 when available.'
+   :values.quality==='rtx-1080'?'The PC enhances SDR video with RTX Super Resolution and HDR. Playback stays within 1080p, including HDR10 and compatible Dolby Vision titles.'
+   :values.quality==='rtx'?'The PC enhances SDR video with RTX Super Resolution and HDR up to 4K. Starting and seeking can take a few seconds. HDR titles use HDR10 when available.'
    :'Limits playback to '+values.quality+'p. Smaller videos keep their resolution.';
   root.dataset.theme=values.themes;
   const theme=themes[values.themes];
@@ -189,14 +191,13 @@ export function phoneSettings(){
    if(!watching){watchUpdates();watching=true;}
    $('quality-setting').hidden=!conversion;
    for(const select of [quality,playerQuality]){
-    const option=select.querySelector('[value="rtx"]');
-    option.disabled=option.hidden=!rtx;
+    for(const option of select.options)if(rtxQuality(option.value))option.disabled=option.hidden=!rtx;
    }
    viewer=person.name;
    key='lunaflix-phone-settings.'+person.id;
    values={...defaults};
    try{values={...defaults,...JSON.parse(localStorage.getItem(key))};}catch{}
-   if(values.quality==='rtx'&&!rtx)values.quality='auto';
+   if(!rtx&&rtxQuality(values.quality))values.quality=values.quality==='rtx-1080'?'1080':'auto';
    $('settings-note').textContent='Changes apply to '+viewer+' on this phone.';
    apply();
   },

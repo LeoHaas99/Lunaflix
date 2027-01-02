@@ -4,7 +4,7 @@ import {availableParallelism} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {videoFilter,overlayIndex,renditions,scaleVideo} from './phone-media.mjs';
 import {hdrSource,hdrSize,hdrVideo,hdrStreamAudio} from './phone-hdr.mjs';
-import {hdrQuality} from './public/phone-formats.js';
+import {hdrQuality,rtxQuality} from './public/phone-formats.js';
 import {rtxSize,startRtx} from './phone-rtx.mjs';
 
 // Allow for a UHD fragment plus a burst from the encoder buffer.
@@ -27,8 +27,8 @@ export function streamPlan(source,resume=0,quality='auto',uhd=true,supportedAudi
  const count=Math.max(1,Math.ceil((duration-.08)/seconds));
  const start=Number.isFinite(resume)&&resume>0&&resume<duration?resume:0;
  if(hdr){
-  const mode=quality==='rtx'?'rtx':hdrSource(streams);
-  const size=mode==='rtx'?rtxSize(streams):mode&&hdrSize(streams,quality);
+  const mode=rtxQuality(quality)?'rtx':hdrSource(streams);
+  const size=mode==='rtx'?rtxSize(streams,quality):mode&&hdrSize(streams,quality);
   if(!size)return null;
   const high=size.width>1920||size.height>1080;
   const variant={...size,id:high?'2160':'1080',level:high?51:41,mbps:high?32:12};
@@ -193,7 +193,7 @@ export function phoneStreams(ffmpeg,rtx){
  }
  return {
   open(item,source,resume,subtitle,quality,uhd,supportedAudio){
-   if(quality==='rtx'&&!rtx)return null;
+   if(rtxQuality(quality)&&!rtx)return null;
    const overlay=overlayIndex(source,subtitle);
    const plan=streamPlan(source,resume,quality,uhd,supportedAudio);
    if(!plan)return null;

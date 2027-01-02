@@ -12,7 +12,7 @@ export function installedRtx(){
 
 // Restrict the SDR-to-HDR model to conventional SDR video. Old HD encodes
 // often have no color tags. Never process an ambiguous BT.2020 or DV base.
-export function rtxSize(streams){
+export function rtxSize(streams,quality='rtx'){
  const v=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
  if(!v||!['yuv420p','yuvj420p','yuv420p10le'].includes(v.pix_fmt)||
     ![undefined,'unknown','bt709','smpte170m','bt470bg','iec61966-2-1'].includes(v.color_transfer)||
@@ -23,9 +23,11 @@ export function rtxSize(streams){
  const [num,den]=String(v.sample_aspect_ratio).split(':').map(Number);
  const displayWidth=width*(num>0&&den>0?num/den:1);
  // Level 4 also restores detail at the original size for UHD sources.
- const scale=Math.min(2,3840/displayWidth,2160/height);
+ const hd=quality==='rtx-1080';
+ const scale=Math.min(2,(hd?1920:3840)/displayWidth,(hd?1080:2160)/height);
  const w=2*Math.round(displayWidth*scale/2),h=2*Math.round(height*scale/2);
- if(w>=width&&h>=height)return {width:w,height:h};
+ if(w<64||h<64||(!hd&&(w<width||h<height)))return;
+ return {width:w,height:h};
 }
 
 export function rtxRate(streams){
@@ -34,9 +36,11 @@ export function rtxRate(streams){
  return num/den>=1&&num/den<=60&&Number.isSafeInteger(num)&&Number.isSafeInteger(den)?num+'/'+den:'30';
 }
 
-export function rtxArgs(size,stream){
+export function rtxArgs(size,stream,quality){
  const high=size.width>1920||size.height>1080;
- const mbps=stream?size.mbps:high?48:18;
+ // Bound the Full HD download like the stream, retaining the slower P5
+ // preset for offline quality. Audio is copied outside this video budget.
+ const mbps=stream?size.mbps:quality==='rtx-1080'?12:high?48:18;
  return ['--y4m','-i','-','--codec','hevc','--profile','main10','--output-depth','10',
   '--preset',stream?'P4':'P5','--bframes','0','--gop-len',stream?String(stream.rate*stream.seconds):'120',
   ...(stream?['--level',high?'5.1':'4.1']:[]),'--vbr','0','--vbr-quality',stream?'18':'16',
@@ -49,13 +53,15 @@ export function rtxArgs(size,stream){
 
 // Decode with accurate seeking and a known frame rate. Only picture data
 // goes through NGX. The final muxer reads selected audio from the original.
-export function startRtx(ffmpeg,exe,file,{size,rate,overlay,start=0,stream},output){
+export function startRtx(ffmpeg,exe,file,{size,rate,overlay,start=0,stream,quality},output){
  const source=['-nostdin','-v','error','-protocol_whitelist','file','-ss',String(start),'-i',file];
- const filter='fps='+rate+':start_time=0,scale=out_color_matrix=bt709:out_range=tv,setsar=1';
+ // Shrink larger inputs before NGX. Super Resolution handles enlargement
+ // and detail enhancement at the target size without a 4K intermediate.
+ const filter=`fps=${rate}:start_time=0,scale=w='min(iw,${size.width})':h='min(ih,${size.height})':flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1`;
  const decode=spawn(ffmpeg,[...source,'-map',overlay==null?'0:V:0':'[captioned]',...videoFilter(filter,overlay),
   '-pix_fmt','yuv420p','-an','-sn','-dn','-f','yuv4mpegpipe','pipe:1'],
   {windowsHide:true,stdio:['ignore','pipe','ignore']});
- const enhance=spawn(exe,rtxArgs(size,stream),{windowsHide:true,stdio:['pipe','pipe','ignore']});
+ const enhance=spawn(exe,rtxArgs(size,stream,quality),{windowsHide:true,stdio:['pipe','pipe','ignore']});
  // Supply timestamps before interleaving. Raw HEVC has none and can cause
  // the muxer to flush a video fragment before it receives matching audio.
  const mux=spawn(ffmpeg,[...source,...(stream?[]:['-y','-nostats','-progress','pipe:1']),

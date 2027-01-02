@@ -4,13 +4,13 @@ import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
 import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue,loadInitialHistory} from './phone-storage.js';
 import {offlineLibrary,offlineGroups,bytes,savedFileInfo} from './phone-offline.js';
 import {languageName} from './phone-settings.js';
-import {exportableQuality,hdrQuality,mediaTypes,qualityName,validDownloadQuality} from './phone-formats.js';
+import {exportableQuality,hdrQuality,mediaTypes,qualityName,rtxQuality,rtxTarget,validDownloadQuality} from './phone-formats.js';
 
 const $=id=>document.getElementById(id);
 // A streaming preference for Original must never opt someone into a multi-GB download.
 export function downloadQuality(preferred,streaming){
  if(validDownloadQuality(preferred))return preferred;
- if(streaming==='rtx')return '1080';
+ if(rtxQuality(streaming))return '1080';
  if(hdrQuality(streaming))return 'hdr10-1080';
  return ['480','720','1080'].includes(streaming)?streaming:streaming==='original'?'1080':'720';
 }
@@ -50,12 +50,13 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const audio=$('download-audio');
  const hdrOptions=[...radios].filter(input=>hdrQuality(input.value));
  const supportedCodecs=supportedAudio();
- let files,scope,request,sizes,free,chosenAudio,wanted,hdr,rtx,dolby,ready,missing;
- const available=choice=>choice==='rtx'?rtx:hdr;
+ let files,scope,request,sizes,free,chosenAudio,wanted,formats,ready,missing;
+ const available=choice=>rtxQuality(choice)?rtxTarget(choice,formats):formats?.hdr;
  $('close-options').onclick=()=>sheet.close();
  sheet.onclose=()=>request?.abort();
  view.onclick=show;
  function sizeNote(){
+  const {hdr,dolby}=formats||{};
   const choice=quality.querySelector(':checked')?.value;
   const size=choice==='original'?sourceBytes(missing):sizes?.[choice];
   const original=choice==='original';
@@ -68,13 +69,14 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   }else if(hdrQuality(choice)&&!available(choice))note='Checking the video format…';
   else if(hdrQuality(choice)){
    const hd=choice==='hdr10-1080';
-   note=choice==='rtx'?'RTX Super Resolution enhances the SDR picture and RTX HDR creates '+rtx.width+' × '+rtx.height+' HDR10. Files can be large.':
+   const target=rtxQuality(choice)&&rtxTarget(choice,formats);
+   note=target?'RTX Super Resolution enhances the SDR picture and RTX HDR creates '+target.width+' × '+target.height+' HDR10. Files can be large.':
     hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 '+(hd?'up to 1080p':'at full resolution')+'. This can take time.':
     hd?'Keeps HDR10 and scales larger videos down to 1080p.':
     'Keeps the HDR10 picture at full resolution without re-encoding.';
    if(dolby)note+=' Keeps '+dolby.name+(supportedCodecs.includes(dolby.codec)?
     ' and adds AAC stereo as a fallback.':'. This browser will try AAC stereo first.');
-   if(missing.length>1)note+=choice==='rtx'?' Each episode needs compatible SDR.':' Each episode needs compatible HDR.';
+   if(missing.length>1)note+=target?' Each episode needs compatible SDR.':' Each episode needs compatible HDR.';
   }else if(hdr==='dv5')note='For correct Dolby Vision Profile 5 colors on an HDR display, choose HDR10.';
   $('download-note').textContent=missing.length?note:'';
   const warning=free!=null&&size>free;
@@ -99,7 +101,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
     input.disabled=!available(input.value);
    }
    if(hdrQuality(wanted)){
-    const selected=available(wanted)||checking?wanted:hdr?'hdr10-1080':'1080';
+    const selected=available(wanted)||checking?wanted:formats?.hdr?'hdr10-1080':'1080';
     quality.querySelector('[value="'+selected+'"]').checked=true;
     confirm.disabled=!next;
    }
@@ -118,9 +120,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    if(!response.ok)throw Error();
    const result=await response.json();
    if(!controller.signal.aborted){
-    hdr=result.hdr;
-    rtx=result.rtx;
-    dolby=result.dolby;
+    formats=result;
     const languages=result.audioLanguages||[];
     if(!languages.includes(chosenAudio))chosenAudio=undefined;
     audio.replaceChildren(...languages.map(code=>new Option(languageName(code),code)));
@@ -166,7 +166,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   quality.hidden=!convert||!count;
   const containers=[...new Set(missing.map(file=>file.container))];
   $('download-container').textContent=containers.length===1?containers[0]?.toUpperCase():'';
-  hdr=rtx=dolby=ready=sizes=undefined;
+  formats=ready=sizes=undefined;
   audio.replaceChildren();
   if(!quality.hidden)void estimate();
   else sizeNote();

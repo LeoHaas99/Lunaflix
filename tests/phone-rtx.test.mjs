@@ -17,8 +17,10 @@ test('RTX limits enhancements to SDR, including older SDR encodes without color 
   {color_space:'bt2020nc'},{side_data_list:[{side_data_type:'DOVI configuration record',dv_profile:5}]},
   {side_data_list:[{side_data_type:'Mastering display metadata'}]},{width:0},{width:7680},{pix_fmt:'unknown'}]){
   const streams=[{...hd,...bad}];
-  assert.equal(rtxSize(streams),undefined);
-  assert.equal(streamPlan({...source,streams},0,'rtx'),null);
+  for(const quality of ['rtx','rtx-1080']){
+   assert.equal(rtxSize(streams,quality),undefined);
+   assert.equal(streamPlan({...source,streams},0,quality),null);
+  }
  }
  assert.equal(rtxSize([]),undefined);
 });
@@ -30,6 +32,34 @@ test('RTX doubles cropped video up to UHD, accounts for pixel aspect and keeps f
  assert.deepEqual(rtxSize([{...hd,width:720,height:576,sample_aspect_ratio:'16:15'}]),{width:1536,height:1152});
  assert.equal(rtxRate([hd]),'24000/1001');
  assert.equal(rtxRate([{...hd,avg_frame_rate:'0/0'}]),'30');
+});
+
+test('1080p RTX fits SDR within Full HD for both preparation and playback',()=>{
+ for(const [video,width,height] of [
+  [hd,1920,1080],[{...hd,height:804},1920,804],
+  [{...hd,width:3840,height:2160},1920,1080],[{...hd,width:3840,height:1600},1920,800],
+  [{...hd,width:1280,height:720},1920,1080],[{...hd,width:720,height:576,sample_aspect_ratio:'16:15'},1440,1080],
+  [{...hd,width:640,height:360},1280,720]
+ ]){
+  const streams=[video,dolby];
+  const size=rtxSize(streams,'rtx-1080');
+  assert.deepEqual(size,{width,height});
+  const plan=streamPlan({...source,streams},12.5,'rtx-1080',true,['eac3']);
+  assert.equal(plan.hdr,'rtx');
+  assert.equal(plan.start,12.5);
+  assert.equal(plan.copyAudio,true);
+  assert.deepEqual(plan.variants,[{width,height,id:'1080',level:41,mbps:12}]);
+  assert.match(masterPlaylist(plan),/hvc1\.2\.4\.L123\.B0,ec-3".*VIDEO-RANGE=PQ/);
+  assert.ok(masterPlaylist(plan).includes('RESOLUTION='+width+'x'+height));
+  for(const args of [rtxArgs(size,undefined,'rtx-1080'),rtxArgs(plan.variants[0],plan)]){
+   assert.equal(args[args.indexOf('--max-bitrate')+1],'12000');
+   assert.equal(args[args.indexOf('--output-res')+1],width+'x'+height);
+   assert.ok(args.includes('algo=ngx-vsr,vsr-quality=4'));
+   assert.ok(args.includes('--vpp-ngx-truehdr'));
+   assert.ok(args.includes('smpte2084'));
+  }
+ }
+ assert.equal(streamPlan(source,0,'rtx-1080',false,[]).audioLabel,'AAC stereo');
 });
 
 test('live RTX encodes 10-bit PQ with both NGX effects and aligned two-second keyframes',()=>{
@@ -59,6 +89,7 @@ test('live RTX encodes 10-bit PQ with both NGX effects and aligned two-second ke
 test('RTX is optional, keeps paths private and preserves the usual quality choices for other titles',()=>{
  const file={id:'a'.repeat(24),path:'show.mkv'};
  assert.equal(phoneStreams('ffmpeg').open(file,source,0,null,'rtx'),null);
+ assert.equal(phoneStreams('ffmpeg').open(file,source,0,null,'rtx-1080'),null);
  const streams=phoneStreams('ffmpeg','private-encoder-path');
  const plan=streams.open(file,source,0,null,'rtx');
  assert.ok(plan.token);
@@ -73,4 +104,17 @@ test('RTX is optional, keeps paths private and preserves the usual quality choic
  assert.equal(downloadQuality('rtx','720'),'rtx');
  assert.equal(qualityName('rtx'),'RTX HDR');
  assert.equal(exportableQuality('rtx'),true);
+});
+
+test('1080p RTX stays capped across mixed SDR, Dolby Vision, HDR and unsupported episodes',()=>{
+ const choices={rtx:rtxSize([hd]),rtx1080:rtxSize([hd],'rtx-1080')};
+ assert.equal(playbackQuality('rtx-1080',choices),'rtx-1080');
+ assert.equal(playbackQuality('rtx-1080',{hdr:'dv5'}),'hdr10-1080');
+ assert.equal(playbackQuality('rtx-1080',{hdr:'hdr10'}),'hdr10-1080');
+ assert.equal(playbackQuality('rtx-1080',{}),'1080');
+ assert.equal(playbackQuality('rtx-1080',{rtx:choices.rtx}),'1080');
+ assert.equal(downloadQuality(null,'rtx-1080'),'1080');
+ assert.equal(downloadQuality('rtx-1080','720'),'rtx-1080');
+ assert.equal(qualityName('rtx-1080'),'1080p RTX HDR');
+ assert.equal(exportableQuality('rtx-1080'),true);
 });
