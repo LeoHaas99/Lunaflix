@@ -93,7 +93,8 @@ internal class Cinema(
             val t=tracks!!.getJSONObject(i)
             val key=t.getString("id")
             if(!titleId.matches(key)||t.optBoolean("overlay"))continue
-            val path=if(offline) Uri.fromFile(library.file(id,"$key.vtt"))
+            val generation=t.optString("generation").takeIf { jobId.matches(it) }?.plus(".").orEmpty()
+            val path=if(offline) Uri.fromFile(library.file(id,"$generation$key.vtt"))
                 else Uri.parse(library.server+"/subtitles/$id/$key.vtt")
             texts+=MediaItem.SubtitleConfiguration.Builder(path).setMimeType(MimeTypes.TEXT_VTT)
                 .setLabel(t.optString("label")).setLanguage(t.optString("language"))
@@ -165,7 +166,12 @@ internal class Cinema(
         val items=linkedMapOf<String,()->Unit>()
         if(!offline && args.optBoolean("conversion")){
             items["Streaming quality"]={
-                val choices=labels.filter { !it.key.startsWith("rtx")||args.optBoolean("rtx") }
+                val choices=labels.filterKeys { when(it) {
+                    "rtx" -> args.optBoolean("rtx")
+                    "rtx-1080" -> args.optBoolean("rtx1080")
+                    "hdr10","hdr10-1080" -> args.optBoolean("hdr")
+                    else -> true
+                } }
                 AlertDialog.Builder(activity).setTitle("Streaming quality").setItems(choices.values.toTypedArray()){_,i->
                     emit("quality",choices.keys.elementAt(i))
                 }.show()

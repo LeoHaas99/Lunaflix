@@ -77,6 +77,34 @@ export async function sendOfflineSubtitles(res,tracks,ffmpeg){
  res.once('close',stop);
  const etag=await revision(tracks);
  if(res.req.headers['if-none-match']===etag)return res.writeHead(304,{ETag:etag}).end();
+ try{
+  return await withSubtitleParts(tracks,ffmpeg,signal,async({index,parts,prefix,header,length,missing})=>{
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':4+header.length+length,
+    'X-Subtitle-Count':index.length,...(missing?{'X-Subtitle-Incomplete':'1'}:{ETag:etag})});
+   await pipeline(async function*(){
+    yield prefix;
+    yield header;
+    for(const part of parts){
+     if(part.bytes)yield part.bytes;
+     else yield* createReadStream(part.file,{signal});
+    }
+   },res);
+  });
+ }finally{res.off('close',stop);}
+}
+
+// Use the same timeline, decoder and framing on the cable and on Wi-Fi.
+export async function usbSubtitles(tracks,ffmpeg,signal){
+ const text=tracks.filter(t=>!t.overlay);
+ if(!text.length)return;
+ return withSubtitleParts(text.slice(0,32),ffmpeg,signal,({index,prefix,header,parts,length,missing})=>{
+  if(!index.length||length>32*1024*1024)return {incomplete:missing||length>0};
+  return {data:Buffer.concat([prefix,header,...parts.map(p=>p.bytes)]),count:index.length,
+   incomplete:missing||text.length>32};
+ });
+}
+
+async function withSubtitleParts(tracks,ffmpeg,signal,emit){
  const folder=await mkdtemp(path.join(tmpdir(),'lunaflix-subtitles-'));
  const convert=args=>run(ffmpeg,['-nostdin','-v','error','-protocol_whitelist','file',...args],
   {cwd:folder,windowsHide:true,timeout:600000,signal});
@@ -105,18 +133,8 @@ export async function sendOfflineSubtitles(res,tracks,ffmpeg){
   signal.throwIfAborted();
   const header=Buffer.from(JSON.stringify(index)),prefix=Buffer.alloc(4);
   prefix.writeUInt32BE(header.length);
-  res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':4+header.length+length,
-   'X-Subtitle-Count':index.length,...(missing?{'X-Subtitle-Incomplete':'1'}:{ETag:etag})});
-  await pipeline(async function*(){
-   yield prefix;
-   yield header;
-   for(const part of parts){
-    if(part.bytes)yield part.bytes;
-    else yield* createReadStream(part.file,{signal});
-   }
-  },res);
+  return await emit({index,parts,prefix,header,length,missing});
  }finally{
-  res.off('close',stop);
   await rm(folder,{recursive:true,force:true,maxRetries:3});
  }
 }

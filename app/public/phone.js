@@ -29,6 +29,16 @@ const season = $('season');
 const settings = phoneSettings();
 const subtitlePrefs=subtitlePreferences();
 const native=window.lunaApp;
+// Chrome shrinks its visual viewport for the IME. The Android app gets
+// actual keyboard visibility from WindowInsets, including gesture navigation.
+if(!native&&window.visualViewport){
+ const viewport=window.visualViewport;
+ const keyboard=()=>document.documentElement.classList.toggle('ime-open',
+  viewport.scale===1&&innerHeight-viewport.height>110&&document.activeElement?.matches('input,textarea'));
+ viewport.addEventListener('resize',keyboard);
+ document.addEventListener('focusin',keyboard);
+ document.addEventListener('focusout',()=>requestAnimationFrame(keyboard));
+}
 if(!native&&'serviceWorker' in navigator&&window.isSecureContext){
  const background=window.ServiceWorkerRegistration&&['backgroundFetch','sync','periodicSync','pushManager'].some(name=>name in ServiceWorkerRegistration.prototype);
  navigator.serviceWorker.register(background?'/phone-background.js':'/phone-worker.js',
@@ -58,7 +68,7 @@ const sync=downloads&&phoneSync({profile,downloads,playingId:()=>active?.file.id
  else downloads.refresh();
 },onSynced(){
  if(!$('library').hidden)void loadHistory();
- else if($('downloads').open&&!$('login')&&!detail.open)void start();
+ else if(!$('downloads').hidden&&!$('login')&&!detail.open)void start();
 },onChanges(ids){
  downloads.refreshHistory();
  if(!active&&openedFiles?.[0].offline&&openedFiles.some(f=>ids.has(f.id))){
@@ -589,6 +599,15 @@ subtitles.onchange=()=>{
  applySubtitle(active,subtitle);
 };
 
+function filterPlayerQualities(playback){
+ const choices=playback.choices||{};
+ const menu=$('play-quality');
+ for(const option of menu.options){
+  const q=option.value;
+  if(hdrQuality(q))option.disabled=option.hidden=!(q==='rtx'?choices.rtx:q==='rtx-1080'?choices.rtx1080:choices.hdr);
+ }
+ if(playback.quality)menu.value=playback.quality;
+}
 async function loadSubtitles(playback){
  const base='/subtitles/'+playback.file.id;
  const status=$('subtitle-status');
@@ -597,6 +616,7 @@ async function loadSubtitles(playback){
   playback.choices??=playback.offline?await localSubtitles(playback.file.id):await api(base,{viewer:playback.viewer});
   if(active!==playback)return;
   const {tracks,hasImages,audioLanguage,audioIndex}=playback.choices;
+  if(!playback.offline)filterPlayerQualities(playback);
   const options=!playback.offline&&conversion?audioOptions(playback.choices):[];
   if(options.length>1){
    const audio=$('play-audio');
@@ -671,7 +691,8 @@ async function playAndroid(playback,stereo){
   }
   const audios=playback.offline||quality==='original'?[]:audioOptions(choices);
   native.play({id:file.id,title:file.title,episode:file.kind==='series'?label(file):'',next:!!next,offline:playback.offline,
-   token,resume:playback.resume,quality,tracks:choices.tracks||[],subtitle:subtitle?.id,audios,rtx,conversion,
+   token,resume:playback.resume,quality,tracks:choices.tracks||[],subtitle:subtitle?.id,audios,conversion,
+   hdr:!!choices.hdr,rtx:!!choices.rtx,rtx1080:!!choices.rtx1080,
    captions:document.documentElement.dataset.captions},async event=>{
    if(active!==playback)return;
    const {action,position,duration,ended,value}=event;
@@ -764,6 +785,7 @@ async function play(file,{
   if(active!==playback||!detail.open)return;
  }
  playback.quality=quality;
+ filterPlayerQualities(playback);
  $('quality-label').textContent=qualityName(quality);
  if(conversion&&!video.audioTracks&&history.states?.[file.groupId]?.audioLanguage)prepare=true;
  const fixed=quality!=='original'&&quality!=='auto';
@@ -1107,7 +1129,7 @@ async function start(){
   $('library').hidden = profile.hidden = $('open-settings').hidden = false;
   downloads?.connection();
   switchViewer();
-  if(!saved&&people.length>1&&!$('downloads').open)openViewers();
+  if(!saved&&people.length>1&&$('downloads').hidden)openViewers();
  }catch(error){
   handleError(error);
   if(downloads&&error.status!==401)downloads.show();

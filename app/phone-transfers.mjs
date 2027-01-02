@@ -71,7 +71,7 @@ export function phoneTransfers(){
    if(job)release(job,false);
   },
   list:()=>[...jobs.values()].map(job=>({id:job.id,title:job.title,quality:job.quality,...status(job),
-   ...(job.usb?{usb:job.usb,waitingUsb:!!job.waitingUsb}:{})})),
+   ...(job.usb?{usb:job.usb,waitingUsb:!!job.waitingUsb,readingText:!!job.readingText}:{})})),
   close(){clearInterval(cleanup);for(const job of jobs.values())release(job,true);}
  };
 }

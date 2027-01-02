@@ -69,7 +69,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   if(original){
    note='Exact copy with all audio and subtitle tracks.';
    if(hdr==='dv5')note+=' Dolby Vision Profile 5 requires a compatible player. Choose HDR10 for other HDR displays.';
-   else note+=' Playback depends on your device and browser. Use Save to Files for a native player.';
+   else note+=native?' Playback depends on device support.':' Playback depends on your browser. Use Save to Files for a native player.';
   }else if(hdrQuality(choice)&&!available(choice))note='Checking the video format…';
   else if(hdrQuality(choice)){
    const hd=choice==='hdr10-1080';
@@ -80,7 +80,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
     'Keeps the HDR10 picture at full resolution without re-encoding.';
    if(choice===ready)note='Ready on the PC. '+note;
    if(dolby)note+=' Keeps '+dolby.name+(supportedCodecs.includes(dolby.codec)?
-    ' and adds AAC stereo as a fallback.':'. This browser will try AAC stereo first.');
+    ' and adds AAC stereo as a fallback.':'. AAC stereo plays first on this device.');
    if(missing.length>1)note+=target?' Each episode needs compatible SDR.':' Each episode needs compatible HDR.';
   }else if(hdr==='dv5')note='For correct Dolby Vision Profile 5 colors on an HDR display, choose HDR10.';
   $('download-note').textContent=missing.length?note:'';
@@ -234,7 +234,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
 
 export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSubtitles,checkHistory,restoreHistory}){
  if(!installedMobile(window))return null;
- const dialog=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
+ const page=$('downloads'),titleButton=$('download-title'),queue=$('download-queue');
  const saved=new Map(),jobs=new Map(),actions=new WeakMap();
  const scan=$('scan-downloads'),report=$('storage-report');
  async function inspect(){
@@ -289,6 +289,15 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    if(saved.get(file.id)!==file)continue;
    syncStatus.textContent='Syncing subtitles'+(files.length>1?' · '+(i+1)+' of '+files.length:'…');
    try{
+    if(native){
+     const result=await native.subtitles(file.id);
+     if(saved.get(file.id)===file){
+      Object.assign(file,result);
+      if(file.subtitles.incomplete)failed++;
+      if(!page.hidden)render();
+     }
+     continue;
+    }
     const response=await fetchSubtitles(file.id,file.subtitles?.etag);
     if(response.status===304)continue;
     if(!response.ok)throw Error('Subtitles unavailable.');
@@ -302,14 +311,15 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
      if(file.subtitles.incomplete)failed++;
      if(file.subtitles.count)onSubtitles(file.id);
     });
-    if(dialog.open)render();
+    if(!page.hidden)render();
    }catch{
     failed++;
     if(!navigator.onLine)break;
    }
   }
   sync.disabled=false;
-  syncStatus.textContent=failed?'Some subtitles couldn’t be saved. Retry on home Wi-Fi.':'Subtitles up to date.';
+  syncStatus.textContent=failed?'Some subtitles couldn’t be saved. Retry on home Wi-Fi.':native?
+   files.some(f=>f.subtitles?.count)?'Text subtitles up to date.':'No text subtitles found on the PC.':'Subtitles up to date.';
  };
  const awake=$('download-awake'),keepAwake=awake.querySelector('input');
  let screenLock;
@@ -343,28 +353,54 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   try{localStorage.setItem(pauseKey,String(value));}catch{}
  }
  $('download-reconnect').onclick=()=>location.reload();
- dialog.oncancel=event=>{if(dialog.classList.contains('offline'))event.preventDefault();};
  $('open-downloads').hidden=false;
  $('offline-library').hidden=false;
- $('close-downloads').onclick=()=>dialog.close();
+ let previousTop=0,downloadsTop=0;
  $('open-downloads').onclick=$('offline-library').onclick=show;
 
  function connection(){
   $('offline-head').hidden=!$('library').hidden||!!$('login');
   $('download-reconnect').hidden=$('offline-head').hidden;
-  dialog.classList.toggle('offline',!$('offline-head').hidden);
+  page.classList.toggle('offline',!$('offline-head').hidden);
  }
- const refreshStorage=()=>estimatedSpace().then(free=>{$('downloads-free').textContent=spaceLabel(free);});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dialog.open)void refreshStorage();});
+ const refreshStorage=()=>estimatedSpace().then(free=>{
+  $('downloads-free').textContent=free==null?'':(free?bytes(free):'0 MB')+(native?' free':' estimated free');
+  const total=native?.capacity?.(),line=page.querySelector('.disk-line');
+  if(!total||free==null)return;
+  const taken=Math.min(total-free,Number($('downloads-size').dataset.bytes)||0);
+  line.hidden=false;
+  line.firstElementChild.style.width=(100*(total-free-taken)/total)+'%';
+  line.lastElementChild.style.width=(100*taken/total)+'%';
+ });
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!page.hidden)void refreshStorage();});
  function show(){
   connection();
   checkHistory();
-  if(dialog.open)return;
   $('download-options').close();
   if($('detail').open)$('detail').close();
-  shelf.reset();
+  if(!page.hidden){window.scrollTo(0,0);return;}
+  previousTop=window.scrollY;
+  for(const button of $('navigation').children){
+   button.toggleAttribute('data-previous',button.hasAttribute('aria-current'));
+   button.removeAttribute('aria-current');
+  }
+  $('open-downloads').setAttribute('aria-current','page');
+  document.body.classList.add('at-downloads');
+  page.hidden=false;
   render();
-  dialog.showModal();dialog.scrollTop=0;
+  window.scrollTo(0,downloadsTop);
+ }
+ function leave(){
+  if(page.hidden)return;
+  downloadsTop=window.scrollY;
+  page.hidden=true;
+  document.body.classList.remove('at-downloads');
+  $('open-downloads').removeAttribute('aria-current');
+  const last=$('navigation').querySelector('[data-previous]');
+  last?.setAttribute('aria-current','page');
+  last?.removeAttribute('data-previous');
+  window.scrollTo(0,previousTop);
+  return last?.dataset.view;
  }
  function control(text,action,cls){
   const button=node('button',text,cls);
@@ -398,7 +434,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     await hydrate(file);
     saved.set(file.id,file);
     checkHistory();
-    if(!native&&(!file.subtitles||file.subtitles.incomplete))syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
+    if(!file.subtitles||file.subtitles.incomplete)syncStatus.textContent='Some subtitles couldn’t be saved. Retry on home Wi-Fi.';
    }
    active=null;
    if(error){
@@ -424,13 +460,14 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     job.status=data.status+(data.percent==null?'':' · '+data.percent+'%');
     job.size=data.size;
     job.minutes=data.minutes;
-    if(data.background&&!job.background&&!dialog.open)notify('Downloading in the background. You can lock your phone.');
+    if(data.background&&!job.background&&page.hidden)notify('Downloading in the background. You can lock your phone.');
     job.background=data.background;
     syncAwake();
     const status=$('current-download');
     if(status)progress(status,job);
-    if(dialog.open)$('download-status').textContent=queueMessage();
+    if(!page.hidden)$('download-status').textContent=queueMessage();
     describe(titleButton);
+    describe($('feature-download'));
    }).then(saved=>finish({saved}),error=>finish({error:error.message}));
   }catch{finish({error:'Downloads are unavailable. Reopen the app at home.'});}
  }
@@ -454,7 +491,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const files=actions.get(button);
   if(!files||files[0].offline)return;
   const compact=button!==titleButton;
-  const ready=files.filter(f=>saved.has(f.id)).length;
+  const ready=files.filter(f=>saved.has(f.id)&&!saved.get(f.id).incomplete).length;
   const pending=files.map(f=>jobs.get(f.id)).filter(Boolean);
   const done=ready===files.length,waiting=ready+pending.length===files.length;
   const current=pending.includes(active)?active:pending[0];
@@ -469,7 +506,9 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   button.classList.toggle('saved',done);
   if(compact)button.setAttribute('aria-label',description+' · '+label(files[0]));
   else button.append(description);
-  button.onclick=waiting?show:()=>picker.open(actions.get(titleButton),compact?files[0]:null);
+  const hero=button.id==='feature-download';
+  if(hero)button.setAttribute('aria-label',description+' · '+files[0].title);
+  button.onclick=waiting?show:()=>picker.open(hero?files:actions.get(titleButton),compact?files[0]:null);
  }
  function bind(button,files){
   actions.set(button,files);
@@ -477,6 +516,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  }
  function refreshButtons(){
   describe(titleButton);
+  describe($('feature-download'));
   for(const button of document.querySelectorAll('.download-episode'))describe(button);
  }
  function update(){
@@ -488,7 +528,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   syncAwake();
   refreshButtons();
   picker.refresh();
-  if(dialog.open)render();
+  if(!page.hidden)render();
  }
  async function remove(files){
   const groups=new Set(files.map(f=>f.groupId||f.id));
@@ -539,7 +579,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
      await saveExtras(parts);
      Object.assign(file,await savedExtras(file));
     });
-    if(dialog.open)render();
+    if(!page.hidden)render();
    }catch{} // A lost connection or a deleted file can wait until next launch.
   }
  }
@@ -613,9 +653,10 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const all=[...saved.values()];
   $('saved-note').hidden=!all.some(file=>!file.incomplete);
   const total=all.reduce((sum,file)=>file.incomplete?sum:sum+(file.size||0)+(file.subtitles?.size||0),0);
-  sync.hidden=!!native||!all.some(file=>!file.incomplete&&catalogue?.has(file.id));
+  sync.hidden=!all.some(file=>!file.incomplete&&!file.localOnly&&catalogue?.has(file.id));
   if(!all.length)syncStatus.textContent='';
-  $('downloads-size').textContent=total?bytes(total)+' saved':loading?'Loading…':'On this phone';
+  $('downloads-size').dataset.bytes=total;
+  $('downloads-size').textContent=total?bytes(total)+' saved':loading?'Loading…':'No downloads';
   $('download-status').textContent=fault||(pending.length?'Reconnect at home to continue pending downloads.':
    jobs.size?queueMessage():'');
   renderQueue();
@@ -644,7 +685,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    await restoreHistory();
    loading=false;
    checkHistory();
-   if(dialog.open)render();
+   if(!page.hidden)render();
    // The browser may have completed an item after the window closed. Clear
    // it from the queue even on an offline launch, before it can be deleted.
    const unfinished=pending.filter(({id})=>!saved.has(id)||saved.get(id).incomplete);
@@ -719,12 +760,13 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    action('import',local.length?'Download more':'Download',()=>picker.open(candidates,series?target:null));
   else action('import','View downloads',show);
  }
- return {show,restore,connection,refresh:update,title,quickAction,saveToFiles,
+ return {show,leave,restore,connection,refresh:update,title,quickAction,saveToFiles,
+  feature(files,file){bind($('feature-download'),file.kind==='movie'?[file]:[file,...files.filter(f=>f!==file)]);},
   get loaded(){return !loading;},
   localOnly:id=>saved.get(id)?.localOnly,
   copies:()=>[...saved.values()].filter(file=>!file.incomplete&&!file.localOnly),
   contains:file=>saved.get(file.id)===file,
-  refreshHistory(){if(dialog.open)render();},
+  refreshHistory(){if(!page.hidden)render();},
   episode(row,file){
   const button=node('button',null,'download-episode');
   row.querySelector('.mark-episode').after(button);

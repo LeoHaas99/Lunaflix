@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
 import {phoneUsb,parseDevices,sendUsb,usbTitles} from '../app/phone-usb.mjs';
 import {phoneTransfers} from '../app/phone-transfers.mjs';
+import {usbSubtitles} from '../app/phone-subtitles.mjs';
+import {qualityChoices,transferGroups,transferSearch} from '../app/public/usb-picker.js';
 
 async function fixture(t){
  const root=await mkdtemp(path.join(tmpdir(),'lunaflix-usb-'));
@@ -60,9 +62,55 @@ test('USB sends the chosen prepared file and Original alone skips conversion',as
  assert.ok(sent.every(({meta})=>!Object.hasOwn(meta,'path')));
 });
 
-test('USB loopback requires consent, delivers matching bytes and removes its reverse port',async t=>{
+test('USB browser groups long shows and finds a specific episode or edition',()=>{
+ const series=Array.from({length:500},(_,n)=>({groupId:'show',id:String(n),title:'Luna',kind:'series',
+  season:1+Math.floor(n/10),episode:1+n%10,episodeTitle:n===17?'Return':'',size:42}));
+ const movie={groupId:'film',id:'cut',title:'First light',kind:'movie',edition:'Cinema',size:99};
+ const groups=transferGroups({items:[...series.reverse(),movie,{...movie,id:'alt',edition:'Extended'}],
+  playback:{positions:{17:{inProgress:true,rank:0}}}});
+ assert.equal(groups.length,2);
+ assert.equal(transferSearch(groups,'','series')[0].group.files[0].id,'0');
+ assert.equal(transferSearch(groups,'luna s02e08')[0].match.id,'17');
+ assert.equal(transferSearch(groups,'return')[0].match.id,'17');
+ assert.equal(transferSearch(groups,'','','resume')[0].group.resume.id,'17');
+ assert.equal(transferSearch(groups,'Light Extended','movie')[0].match.id,'alt');
+ assert.deepEqual(transferSearch(groups,'S03E11'),[]);
+});
+
+test('USB quality follows source capabilities and identifies the prepared file',()=>{
+ const estimates={1080:55,720:44,480:22};
+ const hdr=qualityChoices({estimates,hdr:{}},100);
+ assert.deepEqual(hdr.map(q=>q.value),['original','hdr10','hdr10-1080','1080','720','480']);
+ assert.equal(hdr[0].size,100);
+ const sdr=qualityChoices({estimates,rtx:{},rtx1080:{},ready:'rtx-1080'},100);
+ assert.deepEqual(sdr.map(q=>q.value),['original','rtx','rtx-1080','1080','720','480']);
+ assert.equal(sdr.find(q=>q.ready).value,'rtx-1080');
+});
+
+test('USB includes text sidecars as indexed WebVTT and skips bitmap-only tracks',async t=>{
+ const {source}=await fixture(t);
+ const file=source+'.en.srt';
+ await writeFile(file,'1\n00:00:01,000 --> 00:00:03,000\nOne small step.\n');
+ const text={id:'a'.repeat(24),label:'English',language:'en',file,format:'srt'};
+ const signal=AbortSignal.timeout(4000);
+ const bitmap={overlay:true,id:'b'.repeat(24)};
+ assert.equal(await usbSubtitles([bitmap],null,signal),undefined);
+ const {data,count,incomplete}=await usbSubtitles([text,bitmap],null,signal);
+ assert.equal(count,1);
+ assert.equal(incomplete,false);
+ const offset=4+data.readUInt32BE(0);
+ const [entry]=JSON.parse(data.toString('utf8',4,offset));
+ assert.equal(entry.size,data.length-offset);
+ assert.equal(entry.id,text.id);
+ assert.equal(entry.language,'en');
+ assert.match(data.toString('utf8',offset),/^WEBVTT[\s\S]*One small step/);
+});
+
+test('USB loopback requires consent, supports both caption and legacy clients and removes its reverse port',async t=>{
  const {prepared}=await fixture(t);
- for(const accept of [true,false]){
+ const captions=Buffer.from('text');
+ for(const accept of [2,3,0]){
+  const expected=accept===3?'mobiletext':accept?'mobile':'';
   const job={bytes:0},calls=[],parts=[];
   let port,confirmed=false;
   const command=async args=>{
@@ -84,17 +132,18 @@ test('USB loopback requires consent, delivers matching bytes and removes its rev
      assert.equal(job.bytes,0);
      if(!accept)return socket.end();
      confirmed=true;
-     socket.write(Buffer.of(2));
+     socket.write(Buffer.of(accept));
     }else{
      parts.push(chunk);
-     if(Buffer.concat(parts).length===6)socket.write(Buffer.of(1));
+     if(Buffer.concat(parts).length===expected.length)socket.write(Buffer.of(1));
     }
    });
    return 'Starting';
   };
-  const result=sendUsb({command,job,file:prepared,meta:{size:6},signal:AbortSignal.timeout(4000),waiting:()=>{}});
-  if(accept)await result;else await assert.rejects(result,/declined/);
-  assert.equal(Buffer.concat(parts).toString(),accept?'mobile':'');
+  const result=sendUsb({command,job,file:prepared,meta:{size:6,captionBytes:captions.length},captions,
+   signal:AbortSignal.timeout(4000),waiting:()=>{}});
+  if(accept)assert.equal(await result,accept===3);else await assert.rejects(result,/declined/);
+  assert.equal(Buffer.concat(parts).toString(),expected);
   assert.deepEqual(calls.at(-1),['reverse','--remove','tcp:39001']);
  }
 });

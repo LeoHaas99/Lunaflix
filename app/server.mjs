@@ -856,6 +856,8 @@ const server=http.createServer(async(req,res)=>{
   for(const name of ['library-tools.js','library-tools.css','discovery.js','actor-shelf.js','insights.js','statistics.js','statistics.css','diary.js','title-info.js','library-pages.js'])assets['/'+name]=name;
   assets['/director-links.js']='director-links.js';
   assets['/phone-formats.js']='phone-formats.js';
+  assets['/usb-picker.js']='usb-picker.js';
+  assets['/usb-picker.css']='usb-picker.css';
   assets['/director-names.js']='director-names.js';
   assets['/inbox-cleanup.js']='inbox-cleanup.js';
   assets['/inbox-review.js']='inbox-review.js';

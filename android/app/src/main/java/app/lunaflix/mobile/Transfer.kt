@@ -221,7 +221,7 @@ internal class Transfer(
         if (wire != null) {
             check(!output.exists()) { "Remove the unfinished copy in Downloads first." }
             val size=file.getLong("size")
-            checkSpace(size)
+            checkSpace(size + wire.captionBytes)
             try { wire.copy(output, progress) }
             catch(e:Exception){ output.delete();throw e }
             return file.getString("format") to size
@@ -250,35 +250,24 @@ internal class Transfer(
         }
     }
 
-    private fun captions() {
-        val tracks = pc.json("/subtitles/$id").optJSONArray("tracks") ?: return
-        val stored = JSONArray()
-        for (i in 0 until minOf(tracks.length(),32)) {
-            val t = tracks.getJSONObject(i)
-            val track = t.getString("id")
-            if (!titleId.matches(track) || t.optBoolean("overlay")) continue
-            ensureActive()
-            val dest = library.file(id, "$track.vtt")
-            val c = pc.open("/subtitles/$id/$track.vtt")
-            current = c
-            try {
-                checkResponse(c)
-                c.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
-                stored.put(t)
-            } finally { c.disconnect(); current = null }
-        }
-        file.put("tracks",stored).put("subtitles",JSONObject().put("count",stored.length()))
-    }
-
     fun run(): JSONObject? {
+        var receivedUsb = false
         try {
             library.get(id)?.let { return it }
             val (format, size) = receive()
+            receivedUsb = wire != null
             ensureActive()
             require(size > 0 && output.length() == size)
             if(wire==null) {
                 progress("Saving subtitles",null,size)
-                runCatching { captions() }
+                runCatching { library.fetchCaptions(file,pc) }.onFailure {
+                    file.put("subtitles",JSONObject().put("incomplete",true))
+                }
+            } else if (wire.captionBytes>0) {
+                progress("Saving subtitles",null,size)
+                library.readCaptions(file,wire.socket.getInputStream(),wire.captionBytes,wire.incomplete)
+            } else if (wire.incomplete) {
+                file.put("subtitles",JSONObject().put("incomplete",true))
             }
             ensureActive()
             file.put("size",size).put("format",format).put("playable",true).put("downloadedAt",System.currentTimeMillis())
@@ -290,10 +279,12 @@ internal class Transfer(
             runCatching { wire?.socket?.getOutputStream()?.write(1) }
             return file
         } catch (e: Exception) {
-            if (cancelled || e is CancellationException) {
-                if (library.get(id) == null) library.remove(id)
-                return null
-            }
+            // A broken subtitle stream can arrive after the last video byte.
+            // Only discard a USB copy if this job created it. Leave existing
+            // resumable Wi-Fi downloads untouched when USB is refused.
+            val stopped = cancelled || e is CancellationException
+            if ((receivedUsb || (wire == null && stopped)) && library.get(id) == null) library.remove(id)
+            if (stopped) return null
             throw e
         } finally {
             if (wire!=null) wire.socket.close()

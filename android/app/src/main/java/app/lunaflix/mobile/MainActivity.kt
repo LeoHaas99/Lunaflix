@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.MediaCodecList
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.*
 import android.text.InputType
@@ -27,11 +29,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        val startupCheck = java.util.concurrent.atomic.AtomicBoolean()
+    }
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var container: FrameLayout
     private lateinit var web: WebView
     private lateinit var library: Library
     private var player: Cinema? = null
+    @Volatile private var syncing:String?=null
     private val settings by lazy { getSharedPreferences("home", MODE_PRIVATE) }
     private val defaultHost by lazy { runCatching {
         assets.open("home.txt").bufferedReader().use { origin(it.readText()) }
@@ -73,8 +79,14 @@ class MainActivity : ComponentActivity() {
         setContentView(container)
         web = WebView(this)
         container.addView(web,FrameLayout.LayoutParams(-1,-1))
+        var keyboard=false
         ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            val visible=insets.isVisible(WindowInsetsCompat.Type.ime())
+            if(visible!=keyboard){
+                keyboard=visible
+                js("document.documentElement?.classList.toggle('ime-open', $visible)")
+            }
             web.layoutParams = (web.layoutParams as FrameLayout.LayoutParams).apply {
                 setMargins(bars.left,bars.top,bars.right,bars.bottom)
             }
@@ -126,7 +138,7 @@ class MainActivity : ComponentActivity() {
                     isDestroyed || local!==library -> "Open the app and retry."
                     local.get(id)!=null -> "Already in Downloads. Remove that copy to change quality."
                     local.file(id,"partial").exists() -> "An unfinished copy already exists. Check Downloads."
-                    size>local.free-32L*1024*1024 -> "Not enough free device storage."
+                    size>local.free-32L*1024*1024-incoming.captionBytes -> "Not enough free device storage."
                     TransferService.active!=null -> "Finish the current transfer first."
                     else -> null
                 }
@@ -141,7 +153,8 @@ class MainActivity : ComponentActivity() {
                     else -> value+"p"
                 }
                 val episode=if(file.optString("kind")=="series") " · S${file.optInt("season")} E${file.optInt("episode")}" else ""
-                val text=file.getString("title")+episode+"\n"+quality+" · "+"%.2f GB".format(size/1e9)
+                val tracks=if(incoming.captionCount>0) "\nSubtitle tracks · "+incoming.captionCount else ""
+                val text=file.getString("title")+episode+"\n"+quality+" · "+"%.2f GB".format(size/1e9)+tracks
                 val dialog=AlertDialog.Builder(this).setTitle("Receive from PC over USB?")
                     .setMessage(text).setNegativeButton("Decline",null)
                     .setPositiveButton("Save to Downloads"){_,_->
@@ -157,7 +170,7 @@ class MainActivity : ComponentActivity() {
                                 .putExtra("request",request.toString()).putExtra("token",token)
                                 .putExtra("base",library.server).putExtra("usb",true))
                             accepted=true
-                            watchUsb(token)
+                            watchUsb(token,file.getString("title"))
                         }catch(e:Exception){
                             UsbIncoming.pending.compareAndSet(incoming,null)
                             message("USB transfer could not start.")
@@ -168,12 +181,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun watchUsb(token:String) {
+    private fun watchUsb(token:String,title:String) {
         if(isDestroyed)return
         val state=TransferService.states[token] ?: return
-        val event=JSONObject(state)
+        val event=JSONObject(state).put("title",title)
         web.evaluateJavascript("window.lunaApp?.usb?.('$token',$event)") { ready ->
-            if(event.has("status")||ready!="true") web.postDelayed({watchUsb(token)},500)
+            if(event.has("status")||ready!="true") web.postDelayed({watchUsb(token,title)},500)
             else TransferService.states.remove(token)
         }
     }
@@ -246,6 +259,13 @@ class MainActivity : ComponentActivity() {
 
     private inner class Bridge {
         @JavascriptInterface fun free() = library.free.toDouble()
+        @JavascriptInterface fun capacity() = library.folder.totalSpace.toDouble()
+        @JavascriptInterface fun checkOnLaunch():Boolean {
+            if(!startupCheck.compareAndSet(false,true))return false
+            val manager=getSystemService(ConnectivityManager::class.java)
+            val network=manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+            return network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        }
         @JavascriptInterface fun saved() = library.list().toString()
         @JavascriptInterface fun pick() = runOnUiThread { picker.launch(arrayOf("video/*","application/x-matroska")) }
         @JavascriptInterface fun configure() = runOnUiThread { configureHost() }
@@ -259,8 +279,19 @@ class MainActivity : ComponentActivity() {
             export.launch(info.getString("title").replace('/','-') + "." + info.getString("format"))
         }
         @JavascriptInterface fun remove(id: String): Boolean {
-            if (!titleId.matches(id) || id==TransferService.active?.id || id==player?.id) return false
+            if (!titleId.matches(id) || id==TransferService.active?.id || id==player?.id || id==syncing) return false
             return runCatching { library.remove(id);true }.getOrDefault(false)
+        }
+        @JavascriptInterface fun subtitles(id:String):Boolean {
+            if(!titleId.matches(id)||syncing!=null||id==TransferService.active?.id||id==player?.id)return false
+            val local=library
+            syncing=id
+            io.execute {
+                val result=runCatching { local.refreshCaptions(id) }.getOrNull()
+                syncing=null
+                runOnUiThread { js("window.lunaApp?.synced?.('$id',$result)") }
+            }
+            return true
         }
         @JavascriptInterface fun capabilities(): String {
             val hdr = windowManager.defaultDisplay.hdrCapabilities.supportedHdrTypes

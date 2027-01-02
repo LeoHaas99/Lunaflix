@@ -1,0 +1,125 @@
+/* The transfer picker has a scrollable library and a separate selection pane. */
+dialog#phoneJobsDialog.cinema-panel {
+ --edge:color-mix(in srgb,var(--text) 12%,transparent);
+ --quiet:color-mix(in srgb,var(--text) 65%,var(--panel));
+ --gold:#efc785;
+ --ink:#211806;
+ --key:var(--text);
+ --surface:var(--panel);
+ box-sizing:border-box; width:min(1180px,95vw); max-width:95vw; height:min(880px,93dvh);
+ max-height:93dvh; inset:0; margin:auto; padding:0; border:1px solid var(--edge); border-radius:20px;
+ background:var(--panel); color:var(--text); overflow:hidden; box-shadow:0 30px 120px #000a;
+ font:14px/1.4 "Segoe UI Variable Text","Segoe UI",sans-serif;
+}
+dialog#phoneJobsDialog[open] { display:flex; flex-direction:column; }
+dialog#phoneJobsDialog::backdrop { background:#02040bd6; backdrop-filter:blur(12px); }
+#phoneJobsDialog.picking :is(#phoneJobList,#phoneJobsMessage),#phoneJobsDialog [hidden] { display:none!important; }
+#phoneJobsDialog #phoneJobList { padding:0 26px; overflow:auto; }
+#phoneJobsDialog #phoneJobsMessage { padding:8px 26px; }
+#phoneJobsDialog:not(.picking) { height:auto; min-height:min(360px,80dvh); max-width:min(95vw,750px); }
+#phoneJobsDialog>.panel-heading {
+ display:flex; align-items:center; gap:12px; min-height:66px; padding:0 24px; margin:0;
+ background:transparent; border:none; position:static; flex:none;
+}
+#phoneJobsDialog>.panel-heading>.icon {width:22px;height:22px;color:var(--gold);}
+#phoneJobsDialog #phoneJobsHeading { font-size:20px; font-weight:650; margin:0; letter-spacing:-.03em; }
+#phoneJobsDialog>.panel-heading .close { margin:0 0 0 auto; position:relative; inset:auto; }
+#phoneJobsDialog .usb-tabs { display:flex; flex:none; padding:0 26px; gap:25px; border-bottom:1px solid var(--edge); }
+#phoneJobsDialog .usb-tabs button { padding:0 2px 13px; border-bottom:2px solid transparent; font-weight:600; font-size:14px; color:var(--quiet); }
+#phoneJobsDialog .usb-tabs button[aria-pressed=true] { color:var(--key);border-color:var(--gold); }
+.usb-tabs span:not(:empty) { margin-left:6px; padding:2px 7px; background:var(--gold); color:var(--ink); font-size:12px; border-radius:2em; }
+#phoneJobsDialog .usb-picker { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(330px,32%,415px); }
+#phoneJobsDialog .usb-picker :is(input,select,button,option) { font-family:inherit; font-size:inherit; }
+#phoneJobsDialog .usb-picker :is(button,input,select):focus-visible { outline:2px solid var(--gold);outline-offset:2px; }
+#phoneJobsDialog .usb-picker small { font-size:12px; font-weight:450; color:var(--quiet); }
+dialog#phoneJobsDialog .usb-picker select { padding:7px 11px; text-overflow:ellipsis; min-height:35px; border:1px solid var(--edge); background-color:transparent; color:inherit; box-shadow:none; border-radius:8px; }
+#phoneJobsDialog .usb-catalog { display:flex; flex-direction:column; min-height:0; min-width:0; padding:22px 25px 0; }
+#phoneJobsDialog .usb-search { position:relative; }
+#phoneJobsDialog .usb-search .icon { position:absolute; left:14px; width:19px; height:19px; top:14px; color:var(--quiet); }
+#phoneJobsDialog .usb-picker .usb-catalog .usb-search input[type=search] {
+ padding:0 14px 0 44px; width:100%; height:47px; border-radius:12px; color:inherit;
+ background:color-mix(in srgb,var(--key) 6%,transparent); box-shadow:inset 0 0 0 1px var(--edge);
+}
+.usb-filters,.usb-device { display:flex; align-items:center; gap:6px; }
+#phoneJobsDialog .usb-filters { padding:16px 0 19px; font-size:13px; }
+#phoneJobsDialog .usb-filters button,.usb-numbers button { border:1px solid var(--edge); border-radius:24px; padding:7px 15px; font-weight:600; }
+#phoneJobsDialog .usb-filters button:hover,.usb-numbers button:hover { background:var(--edge); }
+#phoneJobsDialog .usb-filters [aria-pressed=true],#phoneJobsDialog .usb-numbers [aria-pressed=true] { background:var(--key);color:var(--surface); }
+dialog#phoneJobsDialog .usb-picker .usb-filters select { margin-left:auto; width:auto; max-width:40%; border:none; font-size:13px; }
+#phoneJobsDialog .usb-filters button {flex:none;white-space:nowrap}
+#phoneJobsDialog .usb-scroll { overflow:auto; overscroll-behavior:contain; padding:4px 18px 20px 4px; margin:0 -18px 0 -4px; flex:1; }
+#phoneJobsDialog :is(.usb-scroll,.usb-body,.usb-numbers) { scrollbar-width:thin; scrollbar-color:var(--edge) transparent; }
+.usb-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(126px,1fr)); gap:19px 14px; }
+#phoneJobsDialog .usb-title { min-width:0; text-align:left; padding:0; align-self:start; }
+.usb-poster { display:grid;position:relative;place-items:center;aspect-ratio:2/3;overflow:hidden; border-radius:10px; background:linear-gradient(145deg,#435072,#131827); box-shadow:0 3px 10px #0002; }
+.usb-poster span { padding:10%; text-align:center; font-weight:600; color:white; font-size:15px; overflow-wrap:anywhere; }
+.usb-poster img,.usb-scene img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover;transition:transform .18s; }
+#phoneJobsDialog .usb-title:hover img { transform:scale(1.04); }
+.usb-title strong,.usb-title small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.usb-title strong { margin:9px 0 3px; font-size:14px; line-height:1.28; font-weight:600; }
+.usb-poster .icon { display:none; }
+.usb-title[aria-pressed=true] .usb-poster { outline:3px solid var(--gold); }
+.usb-title[aria-pressed=true] .icon { display:block; position:absolute; top:9px; right:9px; width:25px; height:25px; color:var(--ink); padding:5px; stroke-width:3; background:var(--gold); border-radius:100%; box-shadow:0 2px 6px #0005; }
+.usb-more { display:block; margin:24px auto; }
+.usb-empty { padding:10% 5%; text-align:center; }
+.usb-empty strong { font-size:20px; }
+#phoneJobsDialog .usb-side {
+ position:static; display:flex; flex-direction:column; width:auto; min-width:0; min-height:0;
+ background:color-mix(in srgb,var(--panel),var(--key) 3%); border:0; border-left:1px solid var(--edge); padding:0;
+}
+#phoneJobsDialog .usb-device { padding:16px 19px; border-bottom:1px solid var(--edge); gap:7px; }
+#phoneJobsDialog .usb-device>.icon { flex:none; width:21px; height:23px; color:var(--quiet); }
+dialog#phoneJobsDialog .usb-picker .usb-device select { flex:1; width:0; padding-left:4px; border:none; font-weight:650; font-size:15px; }
+#phoneJobsDialog .usb-device select:disabled { opacity:1; appearance:none; cursor:default; }
+#phoneJobsDialog .usb-device button { display:grid; place-items:center; width:34px; height:34px; background:var(--edge); border-radius:50%; }
+.usb-device button .icon { width:17px; height:17px; }
+.usb-body { overflow-y:auto; flex:1; min-height:0; overscroll-behavior:contain; }
+#phoneJobsDialog .usb-help { margin:13px 20px; font-size:13px; color:var(--quiet); }
+.usb-scene { isolation:isolate;position:relative; min-height:clamp(110px,19vh,164px);display:flex;align-items:end; background:#101627; padding:20px; color:white; }
+.usb-scene img { z-index:-2; }
+.usb-scene::before {content:"";position:absolute;inset:0;background:linear-gradient(0deg,#05070dfc,#05070d90 48%,#05070d08);z-index:-1;}
+#phoneJobsDialog .usb-scene strong { display:block; font-size:24px;line-height:1.16;letter-spacing:-.035em; text-wrap:balance; overflow-wrap:anywhere; text-shadow:0 1px 9px #0008; }
+#phoneJobsDialog .usb-scene p { font-size:12px;color:#eee; margin:6px 0 0; }
+.usb-specific { padding:15px 20px 14px; }
+#phoneJobsDialog .usb-specific select { width:100%; }
+#phoneJobsDialog .usb-sound { display:grid; grid-template-columns:auto 1fr;align-items:center;gap:14px; }
+.usb-version,.usb-episodes,.usb-sound { margin-bottom:12px; }
+.usb-numbers { position:relative; display:flex; overflow:auto; gap:6px; padding:9px 1px 6px; }
+#phoneJobsDialog .usb-numbers button { font-size:12px; border-radius:7px; padding:7px 11px; }
+#phoneJobsDialog .usb-episodes p,.usb-wait { margin:0;color:var(--quiet);font-size:13px; }
+#phoneJobsDialog .usb-quality { min-width:0; margin:0; padding:0; border:0; }
+#phoneJobsDialog .usb-quality legend { font-size:14px;font-weight:650;padding:0;margin:0 0 7px; }
+#phoneJobsDialog .usb-choice { display:flex; align-items:center; min-height:43px; font-size:14px; font-weight:600; padding:5px 9px;gap:10px; border-radius:9px; border:1px solid transparent; cursor:pointer; }
+#phoneJobsDialog .usb-choice:hover { background:var(--edge); }
+#phoneJobsDialog .usb-choice:has(:checked) { border-color:#e7b65c99; background:#d6a95316; }
+#phoneJobsDialog .usb-choice input {appearance:auto; margin:0; width:16px; height:16px; flex:none; accent-color:#e9bd70; }
+#phoneJobsDialog .usb-choice>span { flex:1; }
+#phoneJobsDialog .usb-choice span small { margin-left:7px; }
+#phoneJobsDialog .usb-choice em { display:inline-block; font:650 11px/1.7 "Segoe UI"; color:#66dfb4; margin-left:7px; }
+#phoneJobsDialog .usb-submit { padding:14px 20px 20px; border-top:1px solid var(--edge); }
+#phoneJobsDialog .usb-submit p { font-size:12px; color:var(--quiet); margin:0 0 10px; }
+dialog#phoneJobsDialog .usb-picker .usb-submit button { display:flex; gap:7px; align-items:center;justify-content:center; width:100%; min-height:46px; background:var(--gold); color:var(--ink); font-size:15px; font-weight:650; border-radius:11px; }
+#phoneJobsDialog .usb-submit button:hover:enabled { background:#ffd995; }
+#phoneJobsDialog .usb-submit .icon { width:18px; height:18px; }
+#details .actions .send-title { display:flex; align-items:center; gap:6px; }
+#details .actions .send-title .icon { width:1.1em; height:1.1em; }
+@media(max-width:1040px){
+ .usb-grid {grid-template-columns:repeat(auto-fill,minmax(105px,1fr));}
+ #phoneJobsDialog .usb-catalog {padding-inline:16px;}
+ #phoneJobsDialog .usb-filters button {padding:6px 10px;}
+}
+@media(max-height:760px) and (min-width:801px){
+ .usb-scene {min-height:84px;padding:14px 20px;}
+ #phoneJobsDialog .usb-scene strong {font-size:20px;}
+ #phoneJobsDialog .usb-choice {min-height:36px;padding-block:6px;}
+}
+@media(max-width:800px){
+ #phoneJobsDialog .usb-picker {display:flex;flex-direction:column;overflow:auto;}
+ #phoneJobsDialog .usb-catalog {flex:none;}
+ #phoneJobsDialog .usb-scroll {max-height:32vh;}
+ #phoneJobsDialog .usb-side {flex:none;border-left:none;}
+ #phoneJobsDialog .usb-body {overflow:visible;}
+ #phoneJobsDialog>.panel-heading {min-height:50px;padding:0 15px;}
+ #phoneJobsDialog #phoneJobsHeading {font-size:16px;}
+}
+@media(prefers-reduced-motion:reduce){.usb-poster img {transition:none;}}

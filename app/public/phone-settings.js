@@ -202,7 +202,7 @@ export function phoneSettings(){
  $('close-settings').onclick=$('done-settings').onclick=()=>settings.close();
  return {
   load(person,conversion,rtx){
-   if(!watching){watchUpdates();watching=true;}
+   if(!watching&&!window.lunaApp){watchUpdates();watching=true;}
    $('quality-setting').hidden=!conversion;
    for(const select of [quality,playerQuality]){
     for(const option of select.options)if(rtxQuality(option.value))option.disabled=option.hidden=!rtx;

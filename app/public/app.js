@@ -858,6 +858,11 @@ function detail(id,wholeShow=false,previous=null){
  const cinemaDetails=cinematic()&&!selection;
  if(cinemaDetails)decorateDetails(content,g,library,p,watched(g));
  if(!selection)tools.attach(content,g,p);
+ const send=document.createElement('button');
+ send.className='secondary send-title';
+ send.innerHTML='<svg class="icon" aria-hidden="true"><use href="/icons.svg#phone"></use></svg>Send via USB-C';
+ send.onclick=()=>importActivity.openUsb(p?.file?.id||firstFile.id);
+ content.querySelector('.detail-copy .actions')?.append(send);
  if(g.kind==='movie'){
   const searches=document.createElement('div');
   searches.id='movieSearches';searches.className='title-searches';
@@ -1169,7 +1174,7 @@ $('#matchResults').onclick=e=>{
  },choose);
 };
 let selectedImportFiles=[];
-const importActivity=connectImportJobs({post,toast,load,esc,showInbox});
+const importActivity=connectImportJobs({post,toast,load,esc,showInbox,library:()=>library});
 let importSubmitting=false,importGeneration=0,importQueue=[],lastApproval=null;
 const importDialog=$('#importDialog');
 let importFolderOptions=[];

@@ -21,7 +21,7 @@ import {phoneTransfers,downloadParts,sendDownloadPart} from './phone-transfers.m
 import {phoneUsb} from './phone-usb.mjs';
 import {hdrSource,hdrSize,hdrAudio,dolbyAudio,hdrOptions,verifyHdr} from './phone-hdr.mjs';
 import {installedRtx,rtxSize,rtxRate,startRtx} from './phone-rtx.mjs';
-import {sendOfflineSubtitles} from './phone-subtitles.mjs';
+import {sendOfflineSubtitles,usbSubtitles} from './phone-subtitles.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
 import {favoriteCatalog} from './public/favorites.js';
@@ -61,6 +61,7 @@ const assets = {
  '/phone-player.svg':['phone-player.svg','image/svg+xml'],
  '/icons.svg':['icons.svg','image/svg+xml'],
  '/phone.css':['phone.css','text/css; charset=utf-8'],
+ '/phone-layout.css':['phone-layout.css','text/css; charset=utf-8'],
  '/continue.js':['continue.js','text/javascript; charset=utf-8'],
  '/playback-time.js':['playback-time.js','text/javascript; charset=utf-8'],
  '/avatar-presets.js':['avatar-presets.js','text/javascript; charset=utf-8'],
@@ -367,6 +368,10 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  server.directAccess=direct;
  server.downloads={list:transfers.list,cancel:transfers.cancel};
  server.usb=phoneUsb({items:catalogue,transfers,prepare,preparedFile,
+  captions:async(item,signal)=>{
+   const {tracks}=await subtitleTracks(item.path,await probe(item.path),ffmpeg);
+   return usbSubtitles(tracks,ffmpeg,signal);
+  },
   capabilities:(id,viewer,audio)=>capabilities(id,viewer,audio,true)});
  let push;
  if(tls&&data){
@@ -549,7 +554,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
       // A background download can arrive while the PC is still preparing
       // the same title. Avoid a second competing read of the library drive.
       if(preparation?.id===item.id&&preparation.state==='pending')await preparation.finished;
-      if(!res.destroyed)await sendOfflineSubtitles(res,tracks,ffmpeg);
+      if(!res.destroyed)await sendOfflineSubtitles(res,url.searchParams.get('text')==='1'?tracks.filter(t=>!t.overlay):tracks,ffmpeg);
      }finally{clearInterval(keepAlive);subtitleReaders--;}
      return;
     }

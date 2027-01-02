@@ -144,7 +144,8 @@ export function offlineLibrary(openGroup,remove){
   const heading=node('div',inProgress?'Continue watching':nextUp?'Up next':'On this phone','saved-kicker');
   const meta=caption(group);
   const code=file.episode!=null?(file.season!=null?'S'+file.season+' ':'')+'E'+file.episode:'';
-  feature.append(heading,node('h3',title),node('p',join([!inProgress&&code,meta])));
+  const quality=node('span',qualityName(file.quality||'original'),'saved-format');
+  feature.append(heading,node('h3',title),node('p',join([!inProgress&&code,meta,bytes(group.size)])),quality);
   if(inProgress&&entry.duration)feature.append(progress(entry));
   feature.append(actions);
   if(groups.length>1){
@@ -173,8 +174,11 @@ export function offlineLibrary(openGroup,remove){
    badge.append(glyph('eye'));cover.append(badge);
   }
   if(entry.inProgress&&entry.duration)cover.append(progress(entry));
-  const meta=managing||order.value==='size'?bytes(group.size):caption(group);
-  details.append(cover,node('strong',title),node('small',meta));
+  const meta=caption(group);
+  const format=join([group.kind==='series'?count(files.length,'episode'):qualityName(entry.file.quality||'original'),bytes(group.size)]);
+  const copy=node('span',null,'saved-copy');
+  copy.append(node('strong',title),node('small',meta),node('small',format,'saved-format'));
+  details.append(cover,copy);
   if(managing){
    const checked=selected.has(group.id);
    details.setAttribute('aria-pressed',String(checked));
@@ -218,12 +222,13 @@ export function offlineLibrary(openGroup,remove){
   }
   $('saved-count').textContent=count(visible.length,'title');
   $('saved-order-name').textContent=order.selectedOptions[0].text;
-  feature.hidden=!hasTitles||!!tab||!search.hidden||managing;
+  feature.hidden=groups.length!==1||!!tab||!search.hidden||managing;
   if(!feature.hidden){
    const ongoing=groups.filter(g=>g.entry.inProgress||g.entry.nextUp).sort((a,b)=>b.last-a.last);
    hero(groups.find(g=>g.id===featured)||ongoing[0]||visible[0]);
   }
-  list.replaceChildren(...visible.map(card));
+  list.hidden=!feature.hidden;
+  list.replaceChildren(...(list.hidden?[]:visible.map(card)));
   empty.hidden=!!visible.length;
   if(!visible.length){
    empty.querySelector('h3').textContent=hasTitles?'No matching downloads':'No downloads yet';

@@ -1,3 +1,4 @@
+@import url('/usb-picker.css');
 /* Cursor shapes stay local to the library. Keep the native caret on text fields. */
 html,dialog,dialog::backdrop,.download-duplicate {cursor:var(--paw-arrow,default)}
 button,a[href],summary,select,[role=button],input:is([type=checkbox],[type=radio],[type=color],[type=file]),
@@ -112,14 +113,6 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 .import-director-links label { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .import-director-links input { width: auto; accent-color: var(--accent); }
 #importJobsDialog h3 { margin: 24px 0 8px; }
-.usb-send { border-top:1px solid var(--line); padding: 16px 0 0; }
-.usb-send summary { font-weight:650; cursor:pointer; }
-.usb-send form, .usb-send label:not([hidden]) { display:grid; gap:8px; min-width:0; }
-.usb-send form { margin-top:12px; gap:14px; }
-.usb-send label, .usb-send small { color:var(--muted); font-size:.9em; line-height:1.45; }
-.usb-send label>span { display:flex; gap:8px; }
-.usb-send select, .usb-send input { min-width:0; width:100%; color:var(--text); }
-#phoneJobsDialog .usb-send .primary { justify-self:stretch; }
 #importJobsError:empty { display: none; }
 #importJobList { margin: 16px 0 20px; }
 .import-job { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 7px; }

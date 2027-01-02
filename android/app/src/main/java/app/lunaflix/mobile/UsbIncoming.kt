@@ -10,7 +10,8 @@ import org.json.JSONObject
 
 // ADB reverses a single ephemeral loopback port to the desktop. The start
 // intent never supplies a path or URL. Acceptance is required on the device.
-internal class UsbIncoming private constructor(val socket:Socket,val meta:JSONObject) {
+internal class UsbIncoming private constructor(val socket:Socket,val meta:JSONObject,
+    val captionBytes:Long,val captionCount:Int,val incomplete:Boolean) {
     companion object {
         val pending=AtomicReference<UsbIncoming?>()
         private val ticket=Regex("([0-9]{1,5})-([0-9a-f]{48})")
@@ -36,7 +37,9 @@ internal class UsbIncoming private constructor(val socket:Socket,val meta:JSONOb
                 val meta=JSONObject()
                 for (key in listOf("id","groupId","title","quality","format","size","kind","year","season","episode","episodeTitle","duration","audioLanguage","edition"))
                     if(!data.isNull(key))meta.put(key,data.get(key))
-                return UsbIncoming(socket,meta)
+                val text=data.optLong("captionBytes",0)
+                require(text in 0..(33L*1024*1024))
+                return UsbIncoming(socket,meta,text,data.optInt("captionCount",0),data.optBoolean("incomplete"))
             }catch(e:Exception){socket.close();throw e}
         }
     }
@@ -48,7 +51,7 @@ internal class UsbIncoming private constructor(val socket:Socket,val meta:JSONOb
         socket.soTimeout=60000
         val input=socket.getInputStream()
         var last=0L
-        socket.getOutputStream().write(2)
+        socket.getOutputStream().write(if(captionBytes>0)3 else 2)
         FileOutputStream(file).use { out ->
             while(left>0){
                 val n=input.read(buf,0,minOf(left,buf.size.toLong()).toInt())

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/phone.css">
   <link rel="stylesheet" href="/phone-downloads.css">
   <link rel="stylesheet" href="/phone-player.css">
+  <link rel="stylesheet" href="/phone-layout.css">
   <script type="module" src="/phone.js"></script>
   <title>Lunaflix</title>
 </head>
@@ -138,22 +139,28 @@
         <button id="view-downloads" class="secondary" hidden>View downloads</button>
       </div>
     </dialog>
-    <dialog id="downloads" aria-labelledby="downloads-title">
+    <section id="downloads" aria-labelledby="downloads-title" hidden>
       <div class="downloads-head">
-        <img src="/icon-192.png" width="38" height="38" alt="Lunaflix">
-        <div><h2 id="downloads-title" tabindex="-1" autofocus>Downloads</h2>
-          <small><span id="offline-head" hidden>Offline · </span><span id="downloads-size"></span></small>
-        </div>
+        <div><h2 id="downloads-title" tabindex="-1">Downloads</h2></div>
+        <small id="offline-head" hidden>Offline</small>
         <button id="find-downloads" class="secondary" data-glyph="search" aria-label="Search downloads" aria-expanded="false" aria-controls="download-search" hidden></button>
         <button id="download-reconnect" class="secondary" data-glyph="refresh" hidden>Reconnect</button>
-        <button id="close-downloads" class="close secondary" aria-label="Close downloads">×</button>
       </div>
-      <small id="downloads-free"></small>
+      <details id="storage-panel">
+       <summary>
+        <span class="disk-summary"><strong id="downloads-size"></strong><small id="downloads-free"></small></span>
+        <span class="disk-line" hidden><span></span><i></i></span>
+        <span class="disk-link" data-glyph="chevron">Storage &amp; sync</span>
+       </summary>
       <div id="storage-actions">
         <button id="scan-downloads" class="secondary">Check storage</button>
         <button id="import-device" class="secondary" hidden>Open from USB or Files</button>
       </div>
       <small id="storage-report" role="status" hidden></small>
+      <div class="saved-footer">
+        <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
+        <small id="sync-status" role="status"></small>
+      </div>
       <div class="saved-history" hidden>
         <select id="saved-viewer" aria-label="Watching downloads as" hidden></select>
         <button id="sync-history" class="secondary" data-glyph="refresh" aria-label="Sync progress now">
@@ -168,6 +175,8 @@
           <small id="alert-info">Get a notification when your PC or TV saves progress for a downloaded title. Alerts use the internet. Your watch history stays on home Wi-Fi.</small>
           <small id="alert-status" role="status"></small>
         </div>
+      </details>
+       <small id="saved-note">Downloads are shared on this device. Watch progress syncs for the selected profile on home Wi-Fi. Clearing app data removes downloads and unsynced progress.</small>
       </details>
       <input id="download-search" type="search" placeholder="Search titles, episodes or directors" aria-label="Search downloads" enterkeyhint="search" hidden>
       <div id="download-queue"></div>
@@ -196,12 +205,7 @@
         <button id="remove-selection" disabled>Choose titles to delete</button>
       </div>
       <div id="saved-empty" class="empty" hidden><h3></h3><p></p><button id="saved-reset" hidden></button></div>
-      <div class="saved-footer">
-        <button id="sync-subtitles" class="secondary" data-glyph="refresh" hidden>Sync subtitles</button>
-        <small id="sync-status" role="status"></small>
-        <small id="saved-note">Downloads are shared on this phone. Progress syncs both ways for the selected profile on home Wi-Fi. Tap the sync time above to refresh now. Clearing app data removes downloads and unsynced progress.</small>
-      </div>
-    </dialog>
+    </section>
     <section id="library" aria-label="Library" hidden>
       <p id="update-notice" role="status" hidden></p>
       <div id="prompts"></div>
@@ -215,17 +219,25 @@
         <section id="feature" aria-labelledby="feature-title" hidden>
           <img id="feature-art" alt="" fetchpriority="high">
           <div class="feature-copy">
+            <div id="feature-kicker"></div>
             <h2 id="feature-title"></h2>
             <div id="feature-meta"></div>
             <div class="actions">
               <button id="feature-play" data-glyph="play" class="primary">Play</button>
               <button id="feature-info" data-glyph="info">More info</button>
+              <button id="feature-download" aria-label="Download" hidden></button>
             </div>
+            <div id="feature-pager" role="group" aria-label="Featured titles"></div>
           </div>
         </section>
         <div id="rails"></div>
       </section>
       <section id="browse" aria-label="Browse library" hidden>
+        <div id="browse-categories" role="group" aria-label="Browse categories" hidden>
+          <button value="all">All</button><button value="movie">Movies</button><button value="series">TV Shows</button>
+          <button value="recent">New</button><button value="director">Directors</button><button value="collection">Collections</button>
+          <button value="continue">Continue Watching</button>
+        </div>
         <div class="heading browse-heading">
           <button id="return" data-glyph="arrow" aria-label="Go back" hidden></button>
           <h2 id="page-title"></h2>
@@ -266,6 +278,7 @@
           <button id="reshuffle" data-glyph="shuffle" aria-label="Shuffle again" hidden><span>Shuffle</span></button>
           <label class="sort-control" data-glyph="sort"><span id="order-name"></span><select id="order" aria-label="Sort by"></select></label>
         </div>
+        <section id="browse-start" hidden></section>
         <div id="results"></div>
         <div id="grid"></div>
         <button id="more" class="secondary" hidden>Show more</button>

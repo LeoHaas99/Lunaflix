@@ -48,7 +48,7 @@ async function devices(){
 
 // Only a USB-authorized device can be selected. The temporary endpoint binds
 // exclusively to loopback, accepts a single random ticket and sends one file.
-export async function sendUsb({command,packageName=app,job,file,meta,signal,waiting}){
+export async function sendUsb({command,packageName=app,job,file,meta,captions,signal,waiting}){
  const nonce=randomBytes(24).toString('hex');
  const server=createServer();
  const sockets=new Set();
@@ -103,15 +103,19 @@ export async function sendUsb({command,packageName=app,job,file,meta,signal,wait
    socket.write(length);
    socket.write(header);
    const accepted=await confirm;
-   if(accepted[0]!==2)throw Error('The device declined the file. Check Downloads or available storage.');
+   // Older Android apps acknowledge with 2 and expect exactly the video.
+   const withText=accepted[0]===3&&captions?.length===meta.captionBytes&&!!captions;
+   if(accepted[0]!==2&&!withText)throw Error('The device declined the file. Check Downloads or available storage.');
    waiting(false);
    const ack=reply();
    ack.catch(()=>{});
    const input=createReadStream(file,{highWaterMark:256*1024});
    input.on('data',chunk=>{job.bytes+=chunk.length;});
    await pipeline(input,socket,{end:false,signal});
+   if(withText)socket.write(captions);
    const response=await ack;
    if(response[0]!==1||job.bytes!==meta.size)throw Error('The device did not confirm the saved movie. Check space and retry.');
+   return !!withText;
   }finally{ready.abort();}
  }finally{
   signal.removeEventListener('abort',stop);
@@ -120,7 +124,7 @@ export async function sendUsb({command,packageName=app,job,file,meta,signal,wait
  }
 }
 
-export function phoneUsb({items,transfers,prepare,preparedFile,capabilities,list=devices,send=sendUsb,command=execute}){
+export function phoneUsb({items,transfers,prepare,preparedFile,capabilities,captions,list=devices,send=sendUsb,command=execute}){
  let active,notice='';
  async function start({device,id,quality,audio},viewer){
   if(active)throw Error('A USB transfer is already running.');
@@ -154,14 +158,19 @@ export function phoneUsb({items,transfers,prepare,preparedFile,capabilities,list
    }
    const format=path.extname(file).slice(1).toLowerCase();
    if(!Object.hasOwn(mediaTypes,format))throw Error('Choose a converted quality for this format.');
+   job.readingText=true;
+   const text=await captions?.(item,signal).catch(()=>({incomplete:true}));
+   job.readingText=false;
    job.total=(await stat(file)).size;
    const {groupId,kind,title,year,episode,episodeTitle,season,edition,duration}=item;
    const meta={id,groupId,kind,title,year,season,episode,episodeTitle,edition,duration,quality,format,
-    audioLanguage:language,size:job.total};
+    audioLanguage:language,size:job.total,captionBytes:text?.data?.length,captionCount:text?.count,incomplete:text?.incomplete};
    signal.throwIfAborted();
-   await send({command:call,job,file,meta,signal,waiting:value=>{job.waitingUsb=value;}});
+   const copied=await send({command:call,job,file,meta,captions:text?.data,signal,waiting:value=>{job.waitingUsb=value;}});
+   if(text?.incomplete||text?.data&&!copied)return ' Use Sync subtitles in the updated Android app to refresh missing text tracks.';
+   if(copied&&text?.count)return ' Included '+text.count+' subtitle track'+(text.count===1?'':'s')+'.';
   }
-  void perform().then(()=>{notice='Saved '+job.title+' on '+target.name+'.';},error=>{
+  void perform().then((note='')=>{notice='Saved '+job.title+' on '+target.name+'.'+note;},error=>{
    notice=signal.aborted?'USB transfer cancelled.':error.code||error.stderr?'USB connection interrupted. Check the cable and device.':error.message;
   }).finally(()=>{clearInterval(keep);active=null;transfers.finish(job.id);});
   return {ok:true};
