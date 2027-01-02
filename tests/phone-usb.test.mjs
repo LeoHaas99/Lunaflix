@@ -5,7 +5,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
-import {phoneUsb,parseDevices,sendUsb} from '../app/phone-usb.mjs';
+import {phoneUsb,parseDevices,sendUsb,usbTitles} from '../app/phone-usb.mjs';
 import {phoneTransfers} from '../app/phone-transfers.mjs';
 
 async function fixture(t){
@@ -16,6 +16,14 @@ async function fixture(t){
  await writeFile(prepared,'mobile');
  return {source,prepared};
 }
+
+test('USB search accepts common episode codes and avoids repeated movie names',()=>{
+ const list=[{id:'one',title:'Night Sky',kind:'series',season:2,episode:8,episodeTitle:'Return',size:10},
+  {id:'two',title:'Island',kind:'movie',year:2021,size:20,edition:'(2021) Island · 720p · AAC Stereo',path:'private'}];
+ for(const search of ['sky s02e08','Night S2E8','s2 e8 return'])
+  assert.deepEqual(usbTitles(list,search).matches,[{id:'one',size:10,name:'Night Sky · S2 E8 · Return'}]);
+ assert.deepEqual(usbTitles(list,'island').matches,[{id:'two',size:20,name:'Island · 2021 · 720p · AAC Stereo'}]);
+});
 
 test('USB picker excludes unauthorized devices, emulators and network transports',()=>{
  const list=parseDevices('List of devices attached\nserial12 device product:test model:Pixel_7_Pro usb:1\nlocked unauthorized usb:2\n'+

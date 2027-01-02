@@ -14,6 +14,23 @@ const adb=path.join(import.meta.dirname,'runtime','platform-tools','adb.exe');
 const app='app.lunaflix.mobile';
 const execute=async args=>(await run(adb,args,{windowsHide:true,timeout:15000})).stdout.trim();
 
+export function usbTitles(items,search){
+ const words=String(search||'').toLowerCase().trim().slice(0,120)
+  .replace(/\bs0*(\d+)\s*e0*(\d+)\b/g,'s$1 e$2').split(/\s+/);
+ const matches=[];
+ let total=0;
+ for(const {id,title,year,kind,season,episode,episodeTitle,edition,size} of items){
+  const episodeCode=kind==='series'?'S'+season+' E'+episode:null;
+  const prefix='('+year+') '+title;
+  const detail=edition?.startsWith(prefix)?edition.slice(prefix.length).replace(/^[ ·]+/,''):edition;
+  const name=[title,year,episodeCode,episodeTitle,detail].filter(Boolean).join(' · ');
+  const lower=name.toLowerCase();
+  if(!words.every(word=>lower.includes(word)))continue;
+  if(++total<=150)matches.push({id,size,name});
+ }
+ return {matches,total};
+}
+
 export function parseDevices(output){
  return output.split(/\r?\n/).flatMap(line=>{
   const device=/^([A-Za-z0-9][\w.-]{1,95})\s+device\s+(.+)$/.exec(line);
@@ -149,5 +166,5 @@ export function phoneUsb({items,transfers,prepare,preparedFile,capabilities,list
   }).finally(()=>{clearInterval(keep);active=null;transfers.finish(job.id);});
   return {ok:true};
  }
- return {start,devices:list,capabilities,status:()=>({active:!!active,notice})};
+ return {start,devices:list,titles:search=>usbTitles(items(),search),capabilities,status:()=>({active:!!active,notice})};
 }

@@ -445,13 +445,7 @@ const server=http.createServer(async(req,res)=>{
     if(roomKey||!usb)return json(res,409,{error:'Enable Phone access and use Lunaflix on your PC.'});
     try{
      if(arg.action==='devices')return json(res,200,{devices:await usb.devices()});
-     if(arg.action==='titles'){
-      const q=String(arg.search||'').toLowerCase().trim().slice(0,120);
-      const results=itemsWithEditionLabels().map(({id,title,year,kind,season,episode,episodeTitle,edition,size})=>({
-       id,size,name:[title,year,kind==='series'?'S'+season+' E'+episode:null,episodeTitle,edition].filter(Boolean).join(' · ')
-      })).filter(item=>q.split(/\s+/).every(word=>item.name.toLowerCase().includes(word)));
-      return json(res,200,{matches:results.slice(0,150),total:results.length});
-     }
+     if(arg.action==='titles')return json(res,200,usb.titles(arg.search));
      if(arg.action==='options')return json(res,200,await usb.capabilities(arg.id,viewer().id,arg.audio));
      if(arg.action==='send')return json(res,200,await usb.start(arg,viewer().id));
      return json(res,400,{error:'Unknown transfer action.'});

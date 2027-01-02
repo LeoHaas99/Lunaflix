@@ -119,6 +119,7 @@ nav button:hover,.quiet:hover{background:color-mix(in srgb,var(--text) 7%,transp
 .usb-send label, .usb-send small { color:var(--muted); font-size:.9em; line-height:1.45; }
 .usb-send label>span { display:flex; gap:8px; }
 .usb-send select, .usb-send input { min-width:0; width:100%; color:var(--text); }
+#phoneJobsDialog .usb-send .primary { justify-self:stretch; }
 #importJobsError:empty { display: none; }
 #importJobList { margin: 16px 0 20px; }
 .import-job { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 7px; }

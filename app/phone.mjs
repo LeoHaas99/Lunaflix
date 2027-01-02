@@ -332,7 +332,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
   return current;
  }
 
- async function capabilities(id,viewer,audio){
+ async function capabilities(id,viewer,audio,usb=false){
   const item=items().find(f=>f.id===id);
   if(!item)throw Error('Choose a title.');
   if(!ffmpeg)return {estimates:{},original:item.size};
@@ -350,6 +350,12 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
   const ready=copy&&options.find(q=>{
    const videoCopy=hdrQuality(q)&&!rtxQuality(q)&&hdr!=='dv5'&&!hdrSize(source.streams,q).scaled;
    const key=preparationKey(source,videoCopy,null,q);
+   // The USB sender prepares a stereo-first copy when the device's audio
+   // capabilities are unknown. Only offer Ready for a copy it can reuse.
+   if(usb){
+    const target=key+(hdrQuality(q)&&hdrAudio(source,[]).fallback?'|aac-first':'');
+    return copy.matches(target)||copy.matches(target+'|parts');
+   }
    return ['','|parts','|aac-first','|aac-first|parts'].some(extra=>copy.matches(key+extra));
   });
   if(ready)estimates[ready]=copy.size;
@@ -360,7 +366,8 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  const server=tls?https.createServer({pfx:tls.pfx,minVersion:'TLSv1.2'}):http.createServer();
  server.directAccess=direct;
  server.downloads={list:transfers.list,cancel:transfers.cancel};
- server.usb=phoneUsb({items,transfers,prepare,preparedFile,capabilities});
+ server.usb=phoneUsb({items:catalogue,transfers,prepare,preparedFile,
+  capabilities:(id,viewer,audio)=>capabilities(id,viewer,audio,true)});
  let push;
  if(tls&&data){
   try{push=phonePush(data);}

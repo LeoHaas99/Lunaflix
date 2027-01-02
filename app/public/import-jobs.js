@@ -22,7 +22,7 @@ export function connectImportJobs({post, toast, load, esc, showInbox}) {
      <label>Mobile quality<select name="quality" required></select></label>
      <label hidden>Audio<select name="audio"></select></label>
      <small role="status"></small>
-     <button type="submit" disabled>Prepare and send</button>
+     <button type="submit" class="primary" disabled>Prepare and send</button>
     </form>`;
   mobile.append(usb);
   const form=usb.querySelector('form'),fields=form.elements;
@@ -70,11 +70,12 @@ export function connectImportJobs({post, toast, load, esc, showInbox}) {
       audio.replaceChildren(...(result.audioLanguages||[]).map(lang=>new Option(lang.toUpperCase(),lang)));
       audio.value=result.audioLanguage||'';
       quality.onchange=()=>{
-        const original=quality.value==='original';
+        const original=quality.value==='original',ready=quality.value===result.ready;
         audio.parentElement.hidden=original||audio.options.length<2;
-        send.textContent=original?'Send original':quality.value===result.ready?'Send prepared copy':'Prepare and send';
-        hint.textContent=original?'Copies the original file unchanged. Accept the transfer in the Android app.':
-         'Your PC prepares the selected quality. Unlock the device and tap Save to Downloads when prompted.';
+        send.textContent=original?'Send original':ready?'Send prepared copy':'Prepare and send';
+        const message=original?'Copies the original file unchanged.':ready?'This copy is ready on your PC.':
+         'Your PC will prepare this quality first.';
+        hint.textContent=message+' Unlock the device and tap Save to Downloads when prompted.';
         updateUsb();
       };
       quality.onchange();
@@ -95,7 +96,7 @@ export function connectImportJobs({post, toast, load, esc, showInbox}) {
   usb.ontoggle=()=>{
     if(!usb.open)return;
     void devices();
-    if(!title.value)void titles();
+    if(!title.value)void titles();else void formats(true);
   };
   search.oninput=()=>{clearTimeout(delay);lookup++;probe++;title.replaceChildren();quality.replaceChildren();updateUsb();delay=setTimeout(titles,230);};
   title.onchange=()=>formats();
