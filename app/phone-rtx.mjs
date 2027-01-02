@@ -33,7 +33,16 @@ export function rtxSize(streams,quality='rtx'){
 export function rtxRate(streams){
  const v=streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
  const [num,den]=String(v?.avg_frame_rate).split('/').map(Number);
- return num/den>=1&&num/den<=60&&Number.isSafeInteger(num)&&Number.isSafeInteger(den)?num+'/'+den:'30';
+ const fps=num/den;
+ if(!Number.isSafeInteger(num)||!Number.isSafeInteger(den)||den<=0||!(fps>=1&&fps<=60))return '30';
+ // Measured averages can have billion-scale numerators. Passing them
+ // through Y4M overflows the encoder's MPEG-TS timestamps. Keep common
+ // fractional film rates exact and bound other averages to 0.001 fps.
+ if(num<=60000&&den<=1001)return num+'/'+den;
+ for(const rate of [24000,30000,48000,60000]){
+  if(Math.abs(fps-rate/1001)<.0005)return rate+'/1001';
+ }
+ return Math.round(fps*1000)+'/1000';
 }
 
 export function rtxArgs(size,stream,quality){

@@ -31,6 +31,8 @@ test('RTX doubles cropped video up to UHD, accounts for pixel aspect and keeps f
  assert.deepEqual(rtxSize([{...hd,width:1280,height:720}]),{width:2560,height:1440});
  assert.deepEqual(rtxSize([{...hd,width:720,height:576,sample_aspect_ratio:'16:15'}]),{width:1536,height:1152});
  assert.equal(rtxRate([hd]),'24000/1001');
+ assert.equal(rtxRate([{...hd,avg_frame_rate:'1858001147/77494131'}]),'24000/1001');
+ assert.equal(rtxRate([{...hd,avg_frame_rate:'250000001/10000000'}]),'25000/1000');
  assert.equal(rtxRate([{...hd,avg_frame_rate:'0/0'}]),'30');
 });
 
