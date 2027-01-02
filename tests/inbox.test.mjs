@@ -321,6 +321,61 @@ test('cleanup removes selected copies, keeps originals, and skips unchanged down
  assert.deepEqual((await inbox.reviewCleanup()).ignored,[]);
 });
 
+test('cleanup can remove an identical inbox copy after only its change time moves',async t=>{
+ const {worker,from,write}=await fixture(t);
+ await write('Film/Clip.mp4');
+ const inbox=worker();
+ await inbox.check();
+ const [record]=Object.values(inbox.records);
+ // Simulate an older recorded change time without relying on filesystem clock precision.
+ record.st.ctimeMs-=1000;
+ const {files,warnings}=await inbox.reviewCleanup();
+ assert.deepEqual(warnings,[]);
+ assert.deepEqual(files.map(f=>[f.name,f.state]),[['Film/Clip.mp4','copy']]);
+ assert.equal(await fs.readFile(record.path,'utf8'),'example');
+ assert.equal((await inbox.cleanup('remove',[files[0].key])).removed,1);
+ assert.equal(await fs.readFile(from('Film/Clip.mp4'),'utf8'),'example');
+ await assert.rejects(fs.stat(record.path),{code:'ENOENT'});
+ await inbox.check();
+ assert.equal(inbox.status().ready,0);
+});
+
+test('Check Downloads reuses a verified copy after a metadata change without leaving an orphan',async t=>{
+ const {worker,write,at}=await fixture(t);
+ await write('Clip.mp4');
+ const inbox=worker();
+ await inbox.check();
+ const [record]=Object.values(inbox.records);
+ record.st.ctimeMs-=1000;
+ await inbox.check({refresh:true});
+ assert.deepEqual(await fs.readdir(at('Lunaflix Inbox')),[path.basename(record.path)]);
+ const restored=worker();
+ await restored.check();
+ const [saved]=Object.values(restored.records);
+ assert.equal(saved.st.ctimeMs,(await fs.lstat(record.path)).ctimeMs);
+ assert.equal((await restored.reviewCleanup()).files[0].state,'copy');
+});
+
+test('a timestamp mismatch cannot bypass cleanup checks on the contents, original or link count',async t=>{
+ const {worker,write,from,at}=await fixture(t);
+ for(const name of ['Different','Missing','Linked','Changed'])await write(name+'.mp4');
+ const inbox=worker();
+ await inbox.check();
+ const records=new Map(Object.values(inbox.records).map(r=>[r.file.name,r]));
+ const different=records.get('Different.mp4');
+ await fs.writeFile(different.path,'another');
+ // A same-size edit with the old modification time must still fail the content check.
+ different.st.mtimeMs=(await fs.lstat(different.path)).mtimeMs;
+ await fs.unlink(from('Missing.mp4'));
+ await fs.link(records.get('Linked.mp4').path,at('Movies','Linked.mp4'));
+ await write('Changed.mp4','new original');
+ for(const r of records.values())r.st.ctimeMs=(await fs.lstat(r.path)).ctimeMs-1000;
+ const review=await inbox.reviewCleanup();
+ assert.deepEqual(review.files,[]);
+ assert.match(review.warnings.join(' '),/changed or linked/i);
+ for(const r of records.values())assert.ok((await fs.lstat(r.path)).isFile());
+});
+
 test('loss of an original or a changed inbox copy invalidates the cleanup review',async t=>{
  const {worker,from,write}=await fixture(t);
  await write('Lost.mkv');

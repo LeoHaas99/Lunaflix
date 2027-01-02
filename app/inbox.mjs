@@ -10,10 +10,25 @@ import {isVideo,pairSubtitle} from './public/subtitles.js';
 const snapshot=({dev,ino,size,mtimeMs,ctimeMs})=>({dev,ino,size,mtimeMs,ctimeMs});
 const sample=file=>/(^|\/)samples?\//i.test(file.webkitRelativePath)||
  /(?:^|[._ -])sample(?:[._ -](?:\d+|[a-z]{2,3}))?$/i.test(path.parse(file.name).name);
-const unchanged=async(file,st)=>{
+const unchanged=async(file,st,{singleLink=false}={})=>{
  const current=await fs.lstat(file).catch(()=>null);
- return current?.isFile()&&same(st,current)&&current.ctimeMs===st.ctimeMs&&await fs.realpath(file)===file;
+ return current?.isFile()&&(!singleLink||current.nlink===1)&&same(st,current)&&current.ctimeMs===st.ctimeMs&&await fs.realpath(file)===file;
 };
+
+async function inspectInboxFile(target,record,root){
+ const st=await fs.lstat(target);
+ if(!st.isFile()||st.nlink!==1||await fs.realpath(target)!==target||record&&!same(st,record.st))return;
+ const source=record?.source;
+ const original=source&&source.root===root&&inside(root,source.path)&&await unchanged(source.path,source.st).catch(()=>false);
+ if(record&&st.ctimeMs!==record.st.ctimeMs){
+  // Metadata changes can advance ctime without a write. Trust the new timestamp
+  // only if both files stay unchanged throughout a full content comparison.
+  if(!original||st.size!==source.st.size)return;
+  const [copyHash,sourceHash]=await Promise.all([hashFile(target),hashFile(source.path)]);
+  if(copyHash!==sourceHash||!await unchanged(source.path,source.st)||!await unchanged(target,st,{singleLink:true}))return;
+ }
+ return {st,original};
+}
 
 const folderFor=library=>path.join(path.dirname(library),'Lunaflix Inbox');
 const packName=file=>file.webkitRelativePath.split('/')[0];
@@ -152,14 +167,12 @@ export class Inbox{
     if(!record&&!partial)continue;
     const id=record?.id??partial[1];
     if(partial&&id===this.current?.sourceId)continue;
-    const st=await fs.lstat(target).catch(()=>null);
-    if(!st?.isFile()||st.nlink!==1||await fs.realpath(target).catch(()=>null)!==target||
-       record&&(!same(st,record.st)||st.ctimeMs!==record.st.ctimeMs)){
+    const checked=await inspectInboxFile(target,record,root).catch(()=>null);
+    if(!checked){
      warnings.add('Changed or linked inbox files were left out.');
      continue;
     }
-    const source=record?.source;
-    const original=source&&source.root===root&&inside(root,source.path)&&await unchanged(source.path,source.st).catch(()=>false);
+    const {st,original}=checked,source=record?.source;
     const state=partial?'partial':original?'copy':'only';
     const name=record?.file.webkitRelativePath||entry.name;
     // Bind selection to this file and its warning. Losing the original requires a new review.
@@ -202,7 +215,7 @@ export class Inbox{
     const {id,target,st,source,entry}=candidates.get(key);
     try{
      if(entry.state==='copy'&&!await unchanged(source.path,source.st))throw Error('Original changed.');
-     if(!await unchanged(target,st))throw Error('Inbox file changed.');
+     if(!await unchanged(target,st,{singleLink:true}))throw Error('Inbox file changed.');
      await fs.unlink(target);
     }catch{skipped.push(entry.name);continue;}
     if(entry.state!=='partial'){
@@ -329,8 +342,13 @@ export class Inbox{
   for(const file of files){
    const id=file.sourceId,source=this.scanner.entries.get(id),record=this.records[id];
    if(this.downloads.completed.has(id))continue;
-   if(record&&path.dirname(record.path)===folder&&await unchanged(record.path,record.st)){
-    if(!record.confirmed){record.confirmed=true;this.save();}
+   const checked=record&&path.dirname(record.path)===folder&&await inspectInboxFile(record.path,record,root).catch(()=>null);
+   if(checked){
+    if(!record.confirmed||checked.st.ctimeMs!==record.st.ctimeMs){
+     record.st=snapshot(checked.st);
+     record.confirmed=true;
+     this.save();
+    }
     continue;
    }
    this.hide(id);
