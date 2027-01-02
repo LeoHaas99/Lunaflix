@@ -11,7 +11,9 @@ import {offlineGroups,selectDownloads,offlineHistory} from '../app/public/phone-
 import {deliverHistory,downloadHistory,refreshCopies} from '../app/public/phone-sync.js';
 import {backgroundViewer,readRefresh,refreshTag,rememberViewer,saveRefresh,scheduleRefresh} from '../app/public/phone-refresh.js';
 import {saveSubtitles,subtitleInfo,localSubtitles,showSubtitleImages} from '../app/public/phone-subtitles.js';
-import {downloadSelection,estimateDownload} from '../app/public/phone-downloads.js';
+import {downloadSelection,downloadQuality,estimateDownload} from '../app/public/phone-downloads.js';
+import {mediaTypes} from '../app/public/phone-formats.js';
+import {runDownload} from '../app/public/phone-transfer.js';
 import {downloadSizes,preparationProgress,rememberPrepared,matchesPrepared} from '../app/phone-media.mjs';
 
 test('only a finalized, unchanged PC copy matches the same source and quality after restart',async t=>{
@@ -74,6 +76,7 @@ test('only a secure, installed mobile window offers downloads',()=>{
  });
  assert.equal(phone('Android',false),false);
  assert.equal(phone('Android',true),true);
+ assert.equal(phone('X11 Linux',true,{userAgentData:{mobile:false,platform:'Android'}}),true);
  assert.equal(phone('iPhone',false,{standalone:true}),true);
  assert.equal(phone('Mozilla',true,{platform:'MacIntel',maxTouchPoints:5}),true);
  assert.equal(phone('Windows NT',true),false);
@@ -189,6 +192,62 @@ test('reloads retain download order and quality without saving cancelled jobs or
  assert.deepEqual(pendingDownloads(),[{id:file.id,quality:'1080',viewer:'main',audio:'de'},{id:other.id,quality:'480'}]);
  saveQueue([]);
  assert.deepEqual(pendingDownloads(),[]);
+});
+
+test('full resolution downloads are opt-in and both queue choices survive restart',t=>{
+ storage(t);
+ assert.equal(downloadQuality(null,'original'),'1080');
+ assert.equal(downloadQuality(null,'auto'),'720');
+ const jobs=['original','hdr10'].map((quality,i)=>({id:String(i).repeat(24),quality}));
+ saveQueue(jobs);
+ assert.deepEqual(pendingDownloads(),jobs);
+ for(const {quality} of jobs)assert.equal(downloadQuality(quality,'480'),quality);
+});
+
+test('Original goes straight to the source even when conversion is available',async t=>{
+ storage(t);
+ const events=[];
+ const worker=class{
+  postMessage({file,url}){
+   events.push([file.quality,url]);
+   this.onmessage({data:{saved:file}});
+  }
+  terminate(){}
+ };
+ const original=Object.getOwnPropertyDescriptor(navigator,'serviceWorker');
+ Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:{ready:Promise.resolve({})}});
+ t.after(()=>{
+  if(original)Object.defineProperty(navigator,'serviceWorker',original);
+  else delete navigator.serviceWorker;
+  delete globalThis.Worker;
+ });
+ globalThis.Worker=worker;
+ t.mock.method(globalThis,'fetch',()=>assert.fail('Original must not prepare a converted copy'));
+ const saved=await runDownload({file,quality:'original'},new AbortController().signal,()=>{});
+ assert.equal(saved.quality,'original');
+ assert.deepEqual(events,[['original','/video/'+file.id+'?original=1']]);
+});
+
+test('every original container preserves the same bytes across a broken transfer and an offline reopen',async t=>{
+ const {root}=storage(t);
+ const signal=new AbortController().signal;
+ const contents=Buffer.from([0,255,0,1,7,0,180,55,98]);
+ for(const [format,type] of Object.entries(mediaTypes)){
+  const headers={'Content-Type':type,'Content-Length':'9','ETag':'"source"'};
+  const original={...file,quality:'original',originalLanguage:'ja'};
+  await assert.rejects(saveDownload(original,new Response(contents.subarray(0,5),{headers}),signal),/interrupted/);
+  const folder=await root.getDirectoryHandle('lunaflix-downloads');
+  const partial=await partialDownload(folder,file.id);
+  assert.equal(partial.offset,5);
+  const tail=new Response(contents.subarray(5),{status:206,headers:{...headers,'Content-Length':'4','Content-Range':'bytes 5-8/9'}});
+  await saveDownload(original,tail,signal,null,partial);
+  const saved=await readDownload(folder,file.id);
+  assert.equal(saved.file.format,format);
+  assert.equal(saved.file.originalLanguage,'ja');
+  assert.equal(saved.video.type,format==='m4v'?'video/mp4':type);
+  assert.deepEqual(Buffer.from(await saved.video.arrayBuffer()),contents);
+  await deleteDownload(file.id);
+ }
 });
 
 test('a restarted writer reclaims an interrupted transfer and keeps a completed copy',async t=>{
@@ -584,7 +643,7 @@ test('background completion preserves only consecutive matching parts and publis
  const part=(key,offset,data,tag='"v1"')=>({
   request:new Request('https://example.test/video?part='+key),
   responseReady:Promise.resolve(new Response(data,{headers:{
-   'Content-Type':'video/mp4','Content-Length':String(data.length),'ETag':tag,
+   'Content-Type':'video/x-matroska','Content-Length':String(data.length),'ETag':tag,
    'X-Video-Size':'9','X-Video-Offset':String(offset)
   }}))
  });
@@ -609,6 +668,7 @@ test('background completion preserves only consecutive matching parts and publis
   responseReady:Promise.resolve(bundle('WEBVTT'))};
  await receive('backgroundfetchsuccess',[part('1-2-3',6,'ghi'),captions,part('0-2-3',3,'def')]);
  assert.equal((await localSubtitles(file.id)).tracks.length,1);
+ assert.equal((await readDownload(folder,file.id)).file.format,'mkv');
  assert.equal(await (await readDownload(folder,file.id)).video.text(),'abcdefghi');
  await loadInitialHistory(file);
  assert.equal(savedPosition(file.id,'main'),911);

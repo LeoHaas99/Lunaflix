@@ -77,7 +77,7 @@ export function mediaProbe(ffmpeg){
   if(current?.key!==key){
    const info=ffprobe?run(ffprobe,[
     '-v','error','-protocol_whitelist','file','-show_entries',
-    'format=duration:format_tags=title:stream=index,codec_type,codec_name,bit_rate,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default,original,comment,visual_impaired:stream_side_data=side_data_type',
+    'format=duration:format_tags=title:stream=index,codec_type,codec_name,bit_rate,profile,pix_fmt,width,height,level,channels,channel_layout,color_transfer,color_primaries,color_space,avg_frame_rate:stream_tags=language,title:stream_disposition=attached_pic,forced,hearing_impaired,default,original,comment,visual_impaired:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id,rpu_present_flag,bl_present_flag',
     '-of','json',file,
    ],{windowsHide:true,timeout:10000}).then(({stdout})=>JSON.parse(stdout)).catch(()=>({})):{};
    current={key,info};

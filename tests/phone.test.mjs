@@ -345,6 +345,7 @@ test('mobile artwork, profile photos and subtitles require login and stay scoped
  assert.ok(background.startsWith('// Lunaflix '+appVersion+'\n'));
  assert.ok(shell.includes('lunaflix-shell-'+appVersion));
  assert.match(shell,/\/phone-downloads\.css/);
+ assert.match(shell,/\/phone-formats\.js/);
  assert.match(shell,/\/phone-offline\.js/);
  assert.match(shell,/\/phone-sync\.js/);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
@@ -442,6 +443,38 @@ test('phone login throttles repeated failures and resets on success or timeout',
  assert.equal(await login(password),429);
  t.mock.timers.tick(60000);
  assert.equal(await login(password),200);
+});
+
+test('authenticated original downloads serve the indexed container and source bytes, even with FFmpeg',async t=>{
+ const data=await mkdtemp(path.join(os.tmpdir(),'lunaflix-original-'));
+ t.after(()=>rm(data,{recursive:true,force:true}));
+ const id='1'.repeat(24),password='original download tests';
+ const item={id,kind:'movie',groupId:'film',title:'Movie'};
+ const server=createPhoneServer({host:'127.0.0.1',password,data,items:()=>[item],viewers:()=>[],ffmpeg:'unused'});
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const url=base+'/video/'+id+'?original=1';
+ assert.equal((await fetch(url)).status,401);
+ const login=await fetch(base+'/api/login',{method:'POST',headers:{Origin:base},body:JSON.stringify({password})});
+ const headers={Cookie:login.headers.get('set-cookie').split(';')[0]};
+ const bytes=Buffer.from([0,255,128,64,32,16,8,4,2,1]);
+ for(const ext of ['mkv','mov','mp4','m4v','avi','wmv','webm']){
+  item.path=path.join(data,'title.'+ext);
+  await writeFile(item.path,bytes);
+  const catalogue=await (await fetch(base+'/api/catalogue',{headers})).json();
+  assert.equal(catalogue.items[0].container,ext);
+  const head=await fetch(url,{method:'HEAD',headers});
+  assert.equal(head.headers.get('content-length'),String(bytes.length));
+  const first=await fetch(url+'&part=0-2-0',{headers});
+  const tail=await fetch(url,{headers:{...headers,Range:'bytes=5-','If-Range':head.headers.get('etag')}});
+  assert.equal(tail.status,206);
+  assert.deepEqual(Buffer.concat([Buffer.from(await first.arrayBuffer()),Buffer.from(await tail.arrayBuffer())]),bytes);
+ }
+ item.path=path.join(data,'not-a-video.json');
+ await writeFile(item.path,'{}');
+ assert.equal((await fetch(url,{headers})).status,404);
 });
 
 test('phone access protects the library, supports video seeking and shares viewer history',async t=>{

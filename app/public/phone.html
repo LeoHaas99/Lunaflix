@@ -117,6 +117,8 @@
       <label id="download-sound" hidden>Audio <select id="download-audio"></select></label>
       <fieldset id="download-quality">
         <legend>Download quality</legend>
+        <label><input type="radio" name="download-quality" value="original">Original <small id="download-container"></small><span></span></label>
+        <label hidden><input type="radio" name="download-quality" value="hdr10">HDR10 <small>HEVC</small><span></span></label>
         <label><input type="radio" name="download-quality" value="1080">High <small>1080p</small><span></span></label>
         <label><input type="radio" name="download-quality" value="720">Standard <small>720p</small><span></span></label>
         <label><input type="radio" name="download-quality" value="480">Compact <small>480p</small><span></span></label>
@@ -345,6 +347,7 @@
           <div id="title-actions">
             <button id="save-title" data-glyph="heart">Favorite</button>
             <button id="mark-title" data-glyph="check">Watched</button>
+            <button id="export-saved" hidden>Save to Files</button>
             <button id="remove-saved" hidden>Delete</button>
           </div>
           <div id="detail-prompts"></div>

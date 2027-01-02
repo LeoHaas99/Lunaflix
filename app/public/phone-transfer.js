@@ -1,6 +1,12 @@
 import {downloadFolder,offlineMetadata,partialDownload,resumeDownload,readJSON,writeJSON,withDownloadLock} from './phone-storage.js';
 import {subtitleRequest} from './phone-subtitles.js';
 
+export function supportedAudio(){
+ const audio=document.createElement('audio');
+ return Object.entries({eac3:'ec-3',ac3:'ac-3',truehd:'mlpa',dts:'dtsc',flac:'fLaC',opus:'opus',alac:'alac',mp3:'mp4a.6B'})
+  .filter(([,codec])=>audio.canPlayType('audio/mp4; codecs="'+codec+'"')).map(([name])=>name);
+}
+
 function pause(ms,signal,reconnect=false){
  return new Promise(resolve=>{
   function done(){
@@ -24,10 +30,11 @@ function pause(ms,signal,reconnect=false){
 async function prepare(job,signal,retry){
  const request=AbortSignal.any?AbortSignal.any([signal,AbortSignal.timeout(30000)]):signal;
  const response=await fetch('/video/'+job.file.id,{method:'POST',signal:request,headers:{'Content-Type':'application/json','X-Lunaflix-Profile':job.viewer||''},
-  body:JSON.stringify({hevc:false,quality:job.quality,audio:job.audio,retry})});
+  body:JSON.stringify({hevc:false,quality:job.quality,audio:job.audio,supportedAudio:job.supportedAudio,retry})});
  if(response.status>=500)throw new TypeError('PC unavailable.');
  if(!response.ok)throw Error('Could not prepare this title. Reconnect to your library and retry.');
  const result=await response.json();
+ if(result.state==='failed'&&job.quality==='hdr10')throw Error('Couldn’t prepare HDR10. Check the source, FFmpeg Full and free PC space.');
  if(!['ready','busy','pending'].includes(result.state))throw Error('The PC couldn’t prepare this title.');
  return result;
 }
@@ -106,7 +113,7 @@ async function follow(manager,root,job,record,url,signal,report){
    if(!size&&Date.now()-lastCheck>1800){
     lastCheck=Date.now();
     try{
-     const state=registration.downloaded?{state:'ready'}:await prepare(job,signal,false);
+     const state=registration.downloaded||job.quality==='original'?{state:'ready'}:await prepare(job,signal,false);
      if(state.state!=='ready')report({...preparing(state),background:true});
      else{
       const head=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(5000)});
@@ -130,10 +137,11 @@ async function follow(manager,root,job,record,url,signal,report){
  });
 }
 
-async function transfer(job,conversion,signal,report,manager){
- job={...job,file:{...job.file,quality:conversion?job.quality:'original'}};
+async function transfer(job,signal,report,manager){
+ const conversion=job.quality!=='original';
+ job={...job,file:{...job.file,quality:job.quality}};
  const {id}=job.file,root=await downloadFolder();
- const url='/video/'+id+(conversion?'?prepared=1&quality='+job.quality:'');
+ const url='/video/'+id+(conversion?'?prepared=1&quality='+job.quality:'?original=1');
  const current=await manifest(root,id);
  if(current&&manager)return follow(manager,root,job,current,url,signal,report);
  const existing=await withDownloadLock(id,()=>resumeDownload(root,id));
@@ -160,8 +168,13 @@ async function transfer(job,conversion,signal,report,manager){
   const head=await fetch(url,{method:'HEAD',signal});
   const size=Number(head.headers.get('Content-Length'));
   if(head.ok&&size>0&&(!partial||partial.etag===head.headers.get('ETag'))){
-   const record=await schedule(manager,root,job,url,partial,size);
-   if(record)return follow(manager,root,job,record,url,signal,report);
+   // Background Fetch retains its parts while the worker writes the final
+   // file. Stream large originals directly into storage when space is tight.
+   const space=await navigator.storage.estimate?.();
+   if(!space||space.quota-space.usage>=2*size-(partial?.offset||0)){
+    const record=await schedule(manager,root,job,url,partial,size);
+    if(record)return follow(manager,root,job,record,url,signal,report);
+   }
   }
  }
  signal.throwIfAborted();
@@ -169,13 +182,14 @@ async function transfer(job,conversion,signal,report,manager){
  return foreground(job,url,signal,report);
 }
 
-export async function runDownload(job,conversion,signal,report){
+export async function runDownload(job,signal,report){
+ if(job.quality==='hdr10')job={...job,supportedAudio:supportedAudio()};
  const registration=await navigator.serviceWorker.ready;
  let manager=registration.active?.scriptURL.endsWith('/phone-background.js')&&registration.backgroundFetch;
  let delay=2000;
  while(!signal.aborted){
   try{
-   const file=await transfer(job,conversion,signal,report,manager);
+   const file=await transfer(job,signal,report,manager);
    if(file)return file;
    break;
   }catch(error){

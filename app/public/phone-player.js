@@ -216,7 +216,7 @@ export function phonePlayer(play){
   };
  }
  $('quality-picker').onclick=()=>options($('quality-picker'),$('play-quality'),'Streaming quality',$('quality-note').textContent);
- $('audio-picker').onclick=()=>options($('audio-picker'),$('play-audio'),'Audio language','Changing language reloads playback and saves your choice for this title.');
+ $('audio-picker').onclick=()=>options($('audio-picker'),$('play-audio'),'Audio track',$('play-audio').dataset.hint||'Changing language reloads playback and saves your choice for this title.');
  $('subtitle-picker').onclick=()=>options($('subtitle-picker'),$('subtitles'),'Subtitles',$('subtitles').dataset.hint);
  $('speed-picker').onclick=()=>options($('speed-picker'),$('speed'),'Playback speed','');
  $('close-sheet').onclick=closeSheet;

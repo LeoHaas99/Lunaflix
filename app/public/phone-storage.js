@@ -1,11 +1,12 @@
 import {deleteSubtitles} from './phone-subtitles.js';
 import {finished} from './continue.js';
+import {downloadFormat,mediaTypes} from './phone-formats.js';
 
 // The installed mobile app owns a small directory per edition or episode.
 // A file becomes playable only after the writer flushes it and records its size.
 export function installedMobile(win){
  const nav=win.navigator;
- const mobile=nav.userAgentData?.mobile||/Android|iPhone|iPad|iPod/i.test(nav.userAgent)||
+ const mobile=nav.userAgentData?.mobile||nav.userAgentData?.platform==='Android'||/Android|iPhone|iPad|iPod/i.test(nav.userAgent)||
   (nav.platform==='MacIntel'&&nav.maxTouchPoints>1);
  return !!(win.isSecureContext&&mobile&&(nav.standalone||win.matchMedia('(display-mode: standalone)').matches));
 }
@@ -18,7 +19,7 @@ const queueKey='lunaflix-download-queue';
 export function pendingDownloads(){
  try{
   const entries=JSON.parse(localStorage.getItem(queueKey)||'[]');
-  return entries.filter(entry=>idPattern.test(entry?.id)&&['480','720','1080'].includes(entry.quality));
+  return entries.filter(entry=>idPattern.test(entry?.id)&&['480','720','1080','original','hdr10'].includes(entry.quality));
  }catch{return [];}
 }
 
@@ -116,8 +117,8 @@ export async function writeJSON(folder,name,value){
  }
 }
 
-export function offlineMetadata({id,groupId,kind,title,year,seriesYear,season,episode,episodeTitle,edition,audioLanguage,duration,quality}){
- return {id,groupId,kind,title,year,seriesYear,season,episode,episodeTitle,edition,audioLanguage,duration,quality};
+export function offlineMetadata({id,groupId,kind,title,year,seriesYear,season,episode,episodeTitle,edition,originalLanguage,audioLanguage,duration,quality}){
+ return {id,groupId,kind,title,year,seriesYear,season,episode,episodeTitle,edition,originalLanguage,audioLanguage,duration,quality};
 }
 
 export async function partialDownload(root,id){
@@ -125,7 +126,7 @@ export async function partialDownload(root,id){
  try{
   const folder=await root.getDirectoryHandle(id);
   const {size,etag,format}=await readJSON(folder,'partial.json');
-  if(!Number.isSafeInteger(size)||size<1||!/^"[^"]+"$/.test(etag)||!['mp4','webm'].includes(format))return;
+  if(!Number.isSafeInteger(size)||size<1||!/^"[^"]+"$/.test(etag)||!Object.hasOwn(mediaTypes,format))return;
   const video=await readFile(folder,'video.'+format);
   if(video.size>size)return;
   return {size,etag,format,offset:Math.min(video.size,size-1)};
@@ -138,10 +139,11 @@ export async function readDownload(root,id){
  if(!idPattern.test(id))throw Error('Invalid download.');
  const folder=await root.getDirectoryHandle(id);
  const file=await readJSON(folder,'title.json');
- if(file.id!==id||!file.size||!['mp4','webm'].includes(file.format))throw Error('Incomplete download.');
+ if(file.id!==id||!file.size||!Object.hasOwn(mediaTypes,file.format))throw Error('Incomplete download.');
  const video=await readFile(folder,'video.'+file.format);
  if(video.size!==file.size)throw Error('Incomplete download.');
- return {file,video};
+ const type=file.format==='m4v'?mediaTypes.mp4:mediaTypes[file.format];
+ return {file,video:video.type===type?video:video.slice(0,video.size,type)};
 }
 
 // Never reclaim a completed copy. A partial with an entity tag is safe to
@@ -301,7 +303,7 @@ export async function saveDownload(file,response,signal,progress,partial){
  const etag=response.headers.get('ETag');
  const offset=response.status===206?partial?.offset:0;
  const size=offset+length;
- const format={'video/mp4':'mp4','video/webm':'webm'}[response.headers.get('Content-Type')?.split(';')[0]];
+ const format=downloadFormat(response.headers);
  if(response.status===206&&(!offset||partial.etag!==etag||partial.format!==format||partial.size!==size||
     response.headers.get('Content-Range')!=='bytes '+offset+'-'+(size-1)+'/'+size))
   throw Error('Could not resume a complete video safely.');

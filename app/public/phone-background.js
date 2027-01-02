@@ -1,5 +1,6 @@
 // The browser can wake just this module after a download, with no window open.
 import './phone-worker.js';
+import {downloadFormat} from './phone-formats.js';
 import {historyTag,flushHistory,saveInitialHistory,fetchPoints} from './phone-sync.js';
 import {downloadFolder,readJSON,writeJSON,readDownload,partialDownload,fetchExtras,saveExtras,savedTitles} from './phone-storage.js';
 import {refreshTag,backgroundViewer,saveRefresh,scheduleRefresh,updateSubscription} from './phone-refresh.js';
@@ -88,7 +89,7 @@ async function collect(registration,root,job){
    if(response?.status!==200)break;
    const headers=response.headers,size=Number(headers.get('X-Video-Size'));
    const etag=headers.get('ETag'),start=Number(headers.get('X-Video-Offset'));
-   const format={'video/mp4':'mp4','video/webm':'webm'}[headers.get('Content-Type')];
+   const format=downloadFormat(headers);
    if(!Number.isSafeInteger(size)||size<=bytes||!format||!/^"[^"]+"$/.test(etag)||
       !headers.has('X-Video-Offset')||start!==bytes||
       (info&&(info.etag!==etag||info.format!==format||info.size!==size)))break;

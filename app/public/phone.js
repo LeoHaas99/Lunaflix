@@ -2,7 +2,8 @@ import {finished,nextAvailable as nextEpisode} from './continue.js';
 import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged} from './phone-stream.js';
 import {languageCode,selectAudio,trackNumber,savedTrack} from './audio.js';
-import {phoneSettings,preferredSubtitle,subtitlePreferences,audioOptions} from './phone-settings.js';
+import {phoneSettings,preferredSubtitle,subtitlePreferences,audioOptions,languageName} from './phone-settings.js';
+import {fullQuality,qualityName} from './phone-formats.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
 import {downloadFolder,readDownload,savedPosition,savePosition,markDownload} from './phone-storage.js';
@@ -361,6 +362,8 @@ function stopVideo(){
  subtitles.replaceChildren();
  $('subtitle-picker').hidden=true;
  $('audio-picker').hidden=true;
+ $('play-audio').onchange=null;
+ delete $('play-audio').dataset.hint;
  $('quality-picker').hidden=true;
  $('stream-info').textContent='';
  $('quality-label').textContent=settings.quality==='auto'?'Auto':settings.quality==='original'?'Original':settings.quality+'p';
@@ -389,7 +392,8 @@ function playbackPosition(playback){
 
 function showResolution(){
  if(!active||!video.videoWidth||video.hidden)return;
- const mode=active.offline?'Downloaded':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
+ const mode=active.offline?(fullQuality(active.file.quality)?qualityName(active.file.quality)+' download':'Downloaded'):
+  active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
  $('stream-info').textContent=mode+' · '+video.videoWidth+' × '+video.videoHeight;
 }
 video.addEventListener('resize',showResolution);
@@ -754,6 +758,25 @@ async function play(file,{
  void loadSubtitles(playback);
 }
 
+function offlineAudio(playback,tracks,index){
+ const audio=$('play-audio');
+ audio.dataset.hint='Choose a track from the saved file. This only changes the current playback.';
+ audio.replaceChildren(...tracks.map((track,i)=>{
+  const code=languageCode(track.language);
+  return new Option([i+1,code&&languageName(code),track.label].filter(Boolean).join(' · '),i);
+ }));
+ audio.selectedIndex=index;
+ audio.onchange=()=>{
+  if(active!==playback)return;
+  const selected=tracks[audio.selectedIndex];
+  selected.enabled=true;
+  for(const track of tracks)if(track!==selected)track.enabled=false;
+  playback.audioLanguage=languageCode(selected.language);
+  followAudio(playback);
+ };
+ $('audio-picker').hidden=false;
+}
+
 video.addEventListener('loadedmetadata',()=>{
  if(active&&!active.prepare){
   const playback=active,{file}=playback;
@@ -770,6 +793,7 @@ video.addEventListener('loadedmetadata',()=>{
   const tracks=Array.from(video.audioTracks||[]);
   const index=tracks.findIndex(track=>track.enabled);
   if(index>=0)playback.audioIndex=index;
+  if(playback.offline&&tracks.length>1)offlineAudio(playback,tracks,index);
   playback.audioLanguage=languageCode(tracks[index]?.language);
   followAudio(playback);
  }
@@ -800,7 +824,11 @@ video.addEventListener('error',()=>{
  if(active.stream){streamFailed(active);return;}
  const status=$('player-status');
  if(active.offline){
-  status.textContent='This download could not play. Download it again at home.';
+  const {file}=active;
+  if(fullQuality(file.quality)){
+   status.textContent='This browser couldn’t play the saved format. Save a copy to open in a compatible video player.';
+   showAction('Save to Files',()=>downloads.saveToFiles(file));
+  }else status.textContent='This download could not play. Download it again at home.';
   return;
  }
  const {file,prepare,subtitle}=active;

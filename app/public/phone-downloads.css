@@ -101,7 +101,9 @@
 .saved-footer small,#saved-file-info,.episode-download-info { font-size:.8rem; }
 #saved-file-info { display:block; margin-top:.72rem; }
 .episode-download-info { grid-column:1/-1; margin-top:.4rem; }
-#detail.offline #title-actions { justify-content:space-between; gap:.5rem; }
+#detail.offline #title-actions { justify-content:space-between; gap:.5rem; flex-wrap:wrap; }
+#export-saved,.export-episode { color:var(--highlight); }
+.export-episode { grid-column:1/-1; justify-self:start; font-size:.86rem; padding-inline:0; }
 #remove-saved { color:var(--muted); }
 #sync-subtitles { color:var(--highlight); padding:0; font-size:.9rem; }
 #sync-subtitles .icon { width:1rem; }
@@ -122,6 +124,8 @@
 #download-choices small { margin-left:auto; }
 #download-sound { display:flex; align-items:center; gap:.8rem; margin-top:.65rem; font-size:.93rem; font-weight:600; }
 #download-audio { flex:1; font-size:1rem; }
+#download-quality span { white-space:nowrap; }
+#download-note { line-height:1.45; }
 #download-space { display:block; margin-top:.45rem; }
 #download-space.warning { font-weight:650; color:var(--text); }
 #open-downloads { position:relative; }

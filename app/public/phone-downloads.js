@@ -1,14 +1,19 @@
 import {glyph} from './avatar-presets.js';
-import {runDownload} from './phone-transfer.js';
+import {runDownload,supportedAudio} from './phone-transfer.js';
 import {fetchSubtitles,saveSubtitles,subtitleInfo} from './phone-subtitles.js';
 import {installedMobile,savedTitles,downloadFolder,readDownload,deleteDownload,savedExtras,fetchExtras,saveExtras,removeArtwork,pendingDownloads,saveQueue,loadInitialHistory} from './phone-storage.js';
 import {offlineLibrary,offlineGroups,bytes,savedFileInfo} from './phone-offline.js';
 import {languageName} from './phone-settings.js';
+import {fullQuality,mediaTypes,qualityName} from './phone-formats.js';
 
 const $=id=>document.getElementById(id);
-const downloadQuality=value=>['480','720','1080'].includes(value)?value:value==='original'?'1080':'720';
+// A streaming preference for Original must never opt someone into a multi-GB download.
+export function downloadQuality(preferred,streaming){
+ if(['480','720','1080','original','hdr10'].includes(preferred))return preferred;
+ return ['480','720','1080'].includes(streaming)?streaming:streaming==='original'?'1080':'720';
+}
 const seasonKey=file=>String(file.season??'');
-const direct=file=>file.playable&&!file.prepareFirst;
+const direct=file=>Object.hasOwn(mediaTypes,file.container);
 const sourceBytes=files=>files.reduce((sum,file)=>sum+file.sourceBytes,0);
 const node=(tag,text,cls)=>{
  const el=document.createElement(tag);
@@ -41,30 +46,63 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const choices=sheet.querySelectorAll('[data-scope]'),radios=quality.querySelectorAll('input');
  const list=$('download-choices'),picked=new Set(),space=$('download-space');
  const audio=$('download-audio');
- let files,scope,request,sizes,free,chosenAudio;
+ const hdrOption=quality.querySelector('[value="hdr10"]');
+ const supportedCodecs=supportedAudio();
+ let files,scope,request,sizes,free,chosenAudio,wanted,hdr,dolby,ready,missing;
  $('close-options').onclick=()=>sheet.close();
  sheet.onclose=()=>request?.abort();
  view.onclick=show;
  function sizeNote(){
-  const size=sizes?.[quality.querySelector(':checked').value];
+  const choice=quality.querySelector(':checked')?.value;
+  const size=choice==='original'?sourceBytes(missing):sizes?.[choice];
+  const original=choice==='original';
+  $('download-sound').hidden=original||audio.options.length<2||!missing.length;
+  let note=ready?ready+'p is ready on the PC. Other converted sizes are estimates.':'Smaller videos keep their resolution.';
+  if(original){
+   note='Exact copy with all audio and subtitle tracks.';
+   if(hdr==='dv5')note+=' Dolby Vision Profile 5 requires a compatible player. Choose HDR10 for other HDR displays.';
+   else note+=' Playback depends on your device and browser. Use Save to Files for a native player.';
+  }else if(choice==='hdr10'&&!hdr)note='Checking the video format…';
+  else if(choice==='hdr10'){
+   note=hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 at full resolution. This can take time.':
+    'Keeps the HDR10 picture at full resolution without re-encoding.';
+   if(dolby)note+=' Keeps '+dolby.name+(supportedCodecs.includes(dolby.codec)?
+    ' and adds AAC stereo as a fallback.':'. This browser will try AAC stereo first.');
+   if(missing.length>1)note+=' Each episode needs compatible HDR.';
+  }else if(hdr==='dv5')note='For correct Dolby Vision Profile 5 colors on an HDR display, choose HDR10.';
+  $('download-note').textContent=missing.length?note:'';
   const warning=free!=null&&size>free;
   space.classList.toggle('warning',warning);
   space.textContent=free==null?'':(free>0?bytes(free):'0 MB')+' available to Lunaflix'+
    (warning?' · This may not fit. Try a smaller download.':'');
   confirm.lastChild.textContent='Download'+(size?' · '+bytes(size):'');
  }
- quality.onchange=sizeNote;
- async function estimate(missing){
+ quality.onchange=()=>{
+  wanted=quality.querySelector(':checked').value;
+  confirm.disabled=false;
+  sizeNote();
+ };
+ async function estimate(){
   const controller=request=new AbortController();
-  const display=({sizes:next,ready}={})=>{
+  const display=({sizes:next,ready:prepared}={})=>{
    sizes=next;
-   sizeNote();
-   for(const input of radios){
-    const size=sizes?.[input.value];
-    const prefix=input.value===ready?'':'≈ ';
-    input.parentElement.querySelector('span').textContent=!sizes?'…':size?prefix+bytes(size):'—';
+   ready=prepared;
+   const checking=wanted==='hdr10'&&!next;
+   hdrOption.parentElement.hidden=!hdr&&!checking;
+   hdrOption.disabled=checking;
+   if(wanted==='hdr10'){
+    const selected=hdr||checking?'hdr10':'1080';
+    quality.querySelector('[value="'+selected+'"]').checked=true;
+    confirm.disabled=!next;
    }
-   if(ready)$('download-note').textContent=ready+'p is ready on the PC. Other sizes are estimates.';
+   for(const input of radios){
+    const original=input.value==='original';
+    const size=original?sourceBytes(missing):sizes?.[input.value];
+    const prefix=original||input.value===ready?'':'≈ ';
+    input.parentElement.querySelector('span').textContent=size?prefix+bytes(size):
+     !sizes&&!original?'…':input===hdrOption?'Variable':'—';
+   }
+   sizeNote();
   };
   display();
   const result=await estimateDownload(missing,async id=>{
@@ -72,11 +110,12 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    if(!response.ok)throw Error();
    const result=await response.json();
    if(!controller.signal.aborted){
+    hdr=result.hdr;
+    dolby=result.dolby;
     const languages=result.audioLanguages||[];
     if(!languages.includes(chosenAudio))chosenAudio=undefined;
     audio.replaceChildren(...languages.map(code=>new Option(languageName(code),code)));
     audio.value=result.audioLanguage||'';
-    $('download-sound').hidden=languages.length<2;
    }
    return result;
   }).catch(()=>({sizes:{}}));
@@ -103,7 +142,9 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    return row;
   }));
   for(const button of choices)button.setAttribute('aria-pressed',button.dataset.scope===scope);
-  const {selected,missing}=downloadSelection(files,scope,season.value,episode.value,saved,jobs,picked);
+  const selection=downloadSelection(files,scope,season.value,episode.value,saved,jobs,picked);
+  missing=selection.missing;
+  const {selected}=selection;
   const count=missing.length,convert=canConvert(),supported=convert||missing.every(direct);
   const skipped=selected.length-count;
   $('download-summary').textContent=series?
@@ -114,18 +155,18 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   confirm.disabled=!supported||!count;
   view.hidden=!skipped;
   quality.hidden=!convert||!count;
-  sizes=convert?null:{[quality.querySelector(':checked').value]:sourceBytes(missing)};
-  sizeNote();
-  if(!quality.hidden)void estimate(missing);
-  else $('download-sound').hidden=true;
-  $('download-note').textContent=!count?'':!supported?'Download unavailable for this format.':
-   convert?'Sizes are estimates. Smaller videos keep their resolution.':
-   'Original file'+(count>1?'s':'')+(sourceBytes(missing)?' · '+bytes(sourceBytes(missing)):'');
+  const containers=[...new Set(missing.map(file=>file.container))];
+  $('download-container').textContent=containers.length===1?containers[0]?.toUpperCase():'';
+  hdr=dolby=ready=sizes=undefined;
+  audio.replaceChildren();
+  if(!quality.hidden)void estimate();
+  else sizeNote();
+  if(!supported)$('download-note').textContent='Download unavailable for this format.';
   confirm.onclick=()=>{
-   const choice=quality.querySelector(':checked').value;
+   const choice=convert?quality.querySelector(':checked').value:'original';
    if(convert)try{localStorage.setItem('lunaflix-download-quality.'+$('profile').value,choice);}catch{}
    sheet.close();
-   enqueue(missing,choice,chosenAudio);
+   enqueue(missing,choice,choice==='original'?undefined:chosenAudio);
   };
  }
  function listEpisodes(id){
@@ -160,7 +201,8 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   }
   let preferred;
   try{preferred=localStorage.getItem('lunaflix-download-quality.'+$('profile').value);}catch{}
-  for(const input of radios)input.checked=input.value===downloadQuality(preferred||settings.quality);
+  wanted=canConvert()?downloadQuality(preferred,settings.quality):'original';
+  for(const input of radios)input.checked=input.value===wanted;
   free=null;
   navigator.storage.estimate?.().then(({quota,usage})=>{
    if(sheet.open&&Number.isFinite(quota-usage)){free=Math.max(0,quota-usage);sizeNote();}
@@ -282,7 +324,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   const job=[...jobs.values()].find(entry=>!entry.error);
   if(!job)return;
   active=job;
-  job.status=canConvert()?'Preparing':'Downloading';
+  job.status=job.quality==='original'?'Downloading':'Preparing';
   job.percent=job.size=job.minutes=null;
   job.background=false;
   update();
@@ -309,7 +351,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
   };
   try{
    job.controller=new AbortController();
-   runDownload(job,canConvert(),job.controller.signal,data=>{
+   runDownload(job,job.controller.signal,data=>{
     if(job.cancelled)return;
     job.percent=data.percent;
     job.status=data.status+(data.percent==null?'':' · '+data.percent+'%');
@@ -471,7 +513,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
     row.append(poster);
    }
    info.append(node('strong',job.file.title),
-    node('small',[job.file.kind==='series'?label(job.file):job.file.edition,canConvert()?job.quality+'p':'Original'].filter(Boolean).join(' · ')),status);
+    node('small',[job.file.kind==='series'?label(job.file):job.file.edition,qualityName(job.quality)].filter(Boolean).join(' · ')),status);
    if(active===job){
     status.id='current-download';
     const bar=node('progress');
@@ -565,12 +607,28 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
  function title(files){
   bind(titleButton,files);
   const file=files[0];
+  const exportButton=$('export-saved');
+  exportButton.hidden=!file.offline||file.kind!=='movie'||!fullQuality(file.quality);
+  exportButton.onclick=()=>saveToFiles(file);
   if(!file.offline)return;
   $('saved-file-info').textContent=file.kind==='movie'?savedFileInfo(file):
    'On this phone · '+bytes(files.reduce((sum,f)=>sum+f.size,0));
   const removeButton=$('remove-saved');
   removeButton.textContent=files.length>1?'Delete show':'Delete download';
   removeButton.onclick=()=>remove(files);
+ }
+ // Stream the saved Blob to the browser's download manager. Large MKVs can
+ // then be opened in a native player even when the web decoder rejects them.
+ async function saveToFiles(file){
+  try{
+   const {video}=await readDownload(await downloadFolder(),file.id);
+   const link=node('a');
+   const name=[file.title,file.kind==='series'?label(file):file.year].filter(Boolean).join(' ');
+   link.download=name.replace(/[\\/:*?"<>|]/g,'-').slice(0,120)+'.'+file.format;
+   link.href=URL.createObjectURL(video);
+   link.click();
+   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  }catch{notify('Couldn’t open the saved file. Check Downloads.');}
  }
  function quickAction(action,files,target){
   const series=target.kind==='series';
@@ -584,7 +642,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    action('import',local.length?'Download more':'Download',()=>picker.open(candidates,series?target:null));
   else action('import','View downloads',show);
  }
- return {show,restore,connection,refresh:update,title,quickAction,
+ return {show,restore,connection,refresh:update,title,quickAction,saveToFiles,
   get loaded(){return !loading;},
   copies:()=>[...saved.values()].filter(file=>!file.incomplete),
   contains:file=>saved.get(file.id)===file,
@@ -597,6 +655,7 @@ export function phoneDownloads({openGroup,label,settings,canConvert,notify,onSub
    button.setAttribute('aria-label','Delete '+label(file));
    button.onclick=()=>remove([file]);
    row.append(node('small',savedFileInfo(file),'episode-download-info'));
+   if(fullQuality(file.quality))row.append(control('Save to Files',()=>saveToFiles(file),'export-episode secondary'));
    return;
   }
   bind(button,[file]);
