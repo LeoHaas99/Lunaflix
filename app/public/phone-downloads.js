@@ -10,6 +10,7 @@ const $=id=>document.getElementById(id);
 // A streaming preference for Original must never opt someone into a multi-GB download.
 export function downloadQuality(preferred,streaming){
  if(validDownloadQuality(preferred))return preferred;
+ if(streaming==='rtx')return '1080';
  if(hdrQuality(streaming))return 'hdr10-1080';
  return ['480','720','1080'].includes(streaming)?streaming:streaming==='original'?'1080':'720';
 }
@@ -49,7 +50,8 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
  const audio=$('download-audio');
  const hdrOptions=[...radios].filter(input=>hdrQuality(input.value));
  const supportedCodecs=supportedAudio();
- let files,scope,request,sizes,free,chosenAudio,wanted,hdr,dolby,ready,missing;
+ let files,scope,request,sizes,free,chosenAudio,wanted,hdr,rtx,dolby,ready,missing;
+ const available=choice=>choice==='rtx'?rtx:hdr;
  $('close-options').onclick=()=>sheet.close();
  sheet.onclose=()=>request?.abort();
  view.onclick=show;
@@ -63,15 +65,16 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    note='Exact copy with all audio and subtitle tracks.';
    if(hdr==='dv5')note+=' Dolby Vision Profile 5 requires a compatible player. Choose HDR10 for other HDR displays.';
    else note+=' Playback depends on your device and browser. Use Save to Files for a native player.';
-  }else if(hdrQuality(choice)&&!hdr)note='Checking the video format…';
+  }else if(hdrQuality(choice)&&!available(choice))note='Checking the video format…';
   else if(hdrQuality(choice)){
    const hd=choice==='hdr10-1080';
-   note=hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 '+(hd?'up to 1080p':'at full resolution')+'. This can take time.':
+   note=choice==='rtx'?'RTX Super Resolution enhances the SDR picture and RTX HDR creates '+rtx.width+' × '+rtx.height+' HDR10. Files can be large.':
+    hdr==='dv5'?'The PC converts Dolby Vision Profile 5 to HDR10 '+(hd?'up to 1080p':'at full resolution')+'. This can take time.':
     hd?'Keeps HDR10 and scales larger videos down to 1080p.':
     'Keeps the HDR10 picture at full resolution without re-encoding.';
    if(dolby)note+=' Keeps '+dolby.name+(supportedCodecs.includes(dolby.codec)?
     ' and adds AAC stereo as a fallback.':'. This browser will try AAC stereo first.');
-   if(missing.length>1)note+=' Each episode needs compatible HDR.';
+   if(missing.length>1)note+=choice==='rtx'?' Each episode needs compatible SDR.':' Each episode needs compatible HDR.';
   }else if(hdr==='dv5')note='For correct Dolby Vision Profile 5 colors on an HDR display, choose HDR10.';
   $('download-note').textContent=missing.length?note:'';
   const warning=free!=null&&size>free;
@@ -92,11 +95,11 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    ready=prepared;
    const checking=hdrQuality(wanted)&&!next;
    for(const input of hdrOptions){
-    input.parentElement.hidden=!hdr&&!(checking&&input.value===wanted);
-    input.disabled=!hdr;
+    input.parentElement.hidden=!available(input.value)&&!(checking&&input.value===wanted);
+    input.disabled=!available(input.value);
    }
    if(hdrQuality(wanted)){
-    const selected=hdr||checking?wanted:'1080';
+    const selected=available(wanted)||checking?wanted:hdr?'hdr10-1080':'1080';
     quality.querySelector('[value="'+selected+'"]').checked=true;
     confirm.disabled=!next;
    }
@@ -116,6 +119,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
    const result=await response.json();
    if(!controller.signal.aborted){
     hdr=result.hdr;
+    rtx=result.rtx;
     dolby=result.dolby;
     const languages=result.audioLanguages||[];
     if(!languages.includes(chosenAudio))chosenAudio=undefined;
@@ -162,7 +166,7 @@ function downloadPicker({saved,jobs,label,settings,canConvert,enqueue,show}){
   quality.hidden=!convert||!count;
   const containers=[...new Set(missing.map(file=>file.container))];
   $('download-container').textContent=containers.length===1?containers[0]?.toUpperCase():'';
-  hdr=dolby=ready=sizes=undefined;
+  hdr=rtx=dolby=ready=sizes=undefined;
   audio.replaceChildren();
   if(!quality.hidden)void estimate();
   else sizeNote();

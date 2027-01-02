@@ -8,6 +8,7 @@ param(
   [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$LetterboxdProfile,
   [ValidatePattern('^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$')][string]$PhoneAddress,
   [string]$PhoneFFmpeg,
+  [switch]$PhoneRTX,
   [ValidateSet('Code','HomeNetwork')][string]$PhoneAccessMode,
   [switch]$PhoneHttps,
   [switch]$RenewPhoneCertificate,
@@ -84,6 +85,24 @@ function Copy-Changed([string]$From, [string]$To) {
 $runtime = Join-Path $InstallDir 'runtime'
 $public = Join-Path $InstallDir 'public'
 foreach ($dir in @($InstallDir,$public,$runtime,$DataDir)) { [void][IO.Directory]::CreateDirectory($dir) }
+if ($PhoneRTX) {
+  if (![Environment]::Is64BitOperatingSystem) { throw 'Phone RTX requires Windows x64.' }
+  $version = '9.46'
+  $package = "NVEncC_${version}_x64.7z"
+  $cache = Join-Path $PSScriptRoot 'runtime'
+  $archive = Join-Path $cache $package
+  $target = Join-Path $runtime "nvenc-$version"
+  [void][IO.Directory]::CreateDirectory($cache)
+  if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/rigaya/NVEnc/releases/download/$version/$package" -OutFile $archive
+  }
+  if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '8015ABD66DDF3D1A5E611B1F47E332A8146338FC18C95FA1C65A842842236EDF') {
+    throw "NVEncC checksum mismatch. Check $archive before retrying."
+  }
+  [void][IO.Directory]::CreateDirectory($target)
+  & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $target --exclude=HWEncVppPreview.exe --exclude=nvVFXVideoFrameGeneration.dll
+  if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the RTX Video encoder.' }
+}
 if ($DualTV -or (Test-Path -LiteralPath (Join-Path $InstallDir 'dual\Lunaflix-Dual.exe'))) {
   & (Join-Path $PSScriptRoot 'scripts\Install-DualTV.ps1') -InstallDir $InstallDir -Compiler $compiler -Fetch:$DualTV
 }

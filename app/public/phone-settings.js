@@ -158,6 +158,7 @@ export function phoneSettings(){
    :values.quality==='original'?'Plays the original file or converts at up to 4K. Needs fast Wi-Fi.'
    :values.quality==='hdr10'?'Streams HDR10 at source resolution over fast Wi-Fi. Keeps Atmos on compatible players. Other titles use Original.'
    :values.quality==='hdr10-1080'?'Streams HDR10 up to 1080p. Keeps Atmos on compatible players. Other titles use regular 1080p.'
+   :values.quality==='rtx'?'The PC enhances SDR video up to 4K and creates HDR10. Starting and seeking can take a few seconds. HDR titles use HDR10 when available.'
    :'Limits playback to '+values.quality+'p. Smaller videos keep their resolution.';
   root.dataset.theme=values.themes;
   const theme=themes[values.themes];
@@ -184,13 +185,18 @@ export function phoneSettings(){
  $('open-settings').onclick=()=>{settings.showModal();settings.scrollTop=0;};
  $('close-settings').onclick=$('done-settings').onclick=()=>settings.close();
  return {
-  load(person,conversion){
+  load(person,conversion,rtx){
    if(!watching){watchUpdates();watching=true;}
    $('quality-setting').hidden=!conversion;
+   for(const select of [quality,playerQuality]){
+    const option=select.querySelector('[value="rtx"]');
+    option.disabled=option.hidden=!rtx;
+   }
    viewer=person.name;
    key='lunaflix-phone-settings.'+person.id;
    values={...defaults};
    try{values={...defaults,...JSON.parse(localStorage.getItem(key))};}catch{}
+   if(values.quality==='rtx'&&!rtx)values.quality='auto';
    $('settings-note').textContent='Changes apply to '+viewer+' on this phone.';
    apply();
   },

@@ -3,7 +3,7 @@ import {face} from './avatar-presets.js';
 import {attachStream,canStream,canStreamUHD,canRetryManaged,supportedStreamAudio} from './phone-stream.js';
 import {languageCode,selectAudio,trackNumber,savedTrack} from './audio.js';
 import {phoneSettings,preferredSubtitle,subtitlePreferences,audioOptions,languageName} from './phone-settings.js';
-import {exportableQuality,hdrQuality,qualityName} from './phone-formats.js';
+import {exportableQuality,hdrQuality,qualityName,playbackQuality} from './phone-formats.js';
 import {supportedAudio} from './phone-transfer.js';
 import {phonePlayer} from './phone-player.js';
 import {phoneDownloads} from './phone-downloads.js';
@@ -34,7 +34,7 @@ if('serviceWorker' in navigator&&window.isSecureContext){
   {type:background?'module':'classic',updateViaCache:'none'}).catch(()=>{});
 }
 $('reconnect').onclick=()=>location.reload();
-let catalogue = [], groups = [], history = {}, conversion, active, saveQueue = Promise.resolve();
+let catalogue = [], groups = [], history = {}, conversion, rtx, active, saveQueue = Promise.resolve();
 let library,openedFiles,people=[],directPlay=false,loadedViewer,toastTimer;
 const player=phonePlayer(()=>{if(active)void startVideo(active);});
 const downloads=phoneDownloads({openGroup,label,settings,canConvert:()=>conversion,notify,
@@ -116,7 +116,7 @@ function handleError(error) {
 }
 
 function selectViewer(person,serverTime){
- settings.load(person,conversion);
+ settings.load(person,conversion,rtx);
  profile.value=person.id;
  sync?.select(person,people,serverTime);
  profile.replaceChildren(face(person.avatar),element('span',person.name,'name'));
@@ -394,7 +394,7 @@ function playbackPosition(playback){
 function showResolution(){
  if(!active||!video.videoWidth||video.hidden)return;
  const mode=active.offline?(exportableQuality(active.file.quality)?qualityName(active.file.quality)+' download':'Downloaded'):
-  hdrQuality(active.quality)?'HDR10':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
+  active.quality==='rtx'?'RTX · HDR10':hdrQuality(active.quality)?'HDR10':active.stream?'Stream':active.fullCopy?'Prepared MP4':'Original file';
  $('stream-info').textContent=[mode,video.videoWidth+' × '+video.videoHeight,active.stream?.audioLabel].filter(Boolean).join(' · ');
 }
 video.addEventListener('resize',showResolution);
@@ -457,7 +457,8 @@ function streamFailed(playback){
  video.pause();
  closeStream(playback);
  $('preparing').hidden=true;
- $('player-status').textContent=hdrQuality(playback.quality)?'HDR10 streaming stopped. This browser may not support 10-bit HEVC.':
+ $('player-status').textContent=playback.quality==='rtx'?'RTX streaming stopped. Check the PC’s RTX encoder and this browser’s HEVC support.':
+  hdrQuality(playback.quality)?'HDR10 streaming stopped. This browser may not support 10-bit HEVC.':
   'Streaming stopped. You can prepare a full MP4 copy.';
  offerFullCopy(playback);
 }
@@ -698,7 +699,7 @@ async function play(file,{
   $('player-status').textContent='Checking HDR format…';
   try{
    playback.choices??=await api('/subtitles/'+file.id,{viewer:playback.viewer});
-   if(!playback.choices.hdr)quality=quality==='hdr10'?'original':'1080';
+   quality=playbackQuality(quality,playback.choices);
   }catch(error){
    if(error.status===401){handleError(error);return;}
   }
@@ -728,7 +729,7 @@ async function play(file,{
  video.preload=paused?'auto':'metadata';
  if(prepare&&stream&&canStream(video)){
   $('preparing').hidden=false;
-  $('player-status').textContent=managed?'Starting compatibility stream…':'Starting stream…';
+  $('player-status').textContent=quality==='rtx'?'Starting RTX Super Resolution and HDR…':managed?'Starting compatibility stream…':'Starting stream…';
   try{
    const result=await api('/stream/'+file.id,{viewer:playback.viewer,body:{resume:playback.resume,subtitle:overlay,quality,uhd,
     supportedAudio:hdrQuality(quality)?stereo?[]:supportedStreamAudio(video):undefined,direct:direct&&fixed&&!overlay}});
@@ -1026,9 +1027,10 @@ async function start(){
  }
  connecting=true;
  try{
-  const {items,browse:metadata,profiles,conversion:canConvert,serverTime}=await api('/api/catalogue');
+  const {items,browse:metadata,profiles,conversion:canConvert,rtx:canEnhance,serverTime}=await api('/api/catalogue');
   catalogue=items;
   conversion=canConvert;
+  rtx=canEnhance;
   void downloads?.restore(items);
   library=phoneLibrary(items,metadata);
   if(metadata?.familyLookupPending)refreshFamilies(library).catch(()=>{});

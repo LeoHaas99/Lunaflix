@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {videoFilter,overlayIndex,renditions,scaleVideo} from './phone-media.mjs';
 import {hdrSource,hdrSize,hdrVideo,hdrStreamAudio} from './phone-hdr.mjs';
 import {hdrQuality} from './public/phone-formats.js';
+import {rtxSize,startRtx} from './phone-rtx.mjs';
 
 // Allow for a UHD fragment plus a burst from the encoder buffer.
 const maxBox=20*1024*1024;
@@ -26,9 +27,9 @@ export function streamPlan(source,resume=0,quality='auto',uhd=true,supportedAudi
  const count=Math.max(1,Math.ceil((duration-.08)/seconds));
  const start=Number.isFinite(resume)&&resume>0&&resume<duration?resume:0;
  if(hdr){
-  const mode=hdrSource(streams);
-  if(!mode)return null;
-  const size=hdrSize(streams,quality);
+  const mode=quality==='rtx'?'rtx':hdrSource(streams);
+  const size=mode==='rtx'?rtxSize(streams):mode&&hdrSize(streams,quality);
+  if(!size)return null;
   const high=size.width>1920||size.height>1080;
   const variant={...size,id:high?'2160':'1080',level:high?51:41,mbps:high?32:12};
   return {seconds,count,duration,audio,rate,start,variants:[variant],hdr:mode,
@@ -99,7 +100,8 @@ export async function* fragments(input){
  if(used||first)throw Error('Incomplete stream.');
 }
 
-function encoder(ffmpeg,file,{rate,audio,copyAudio,audioCodec,seconds},index,overlay,size,audioIndex,hdr){
+function encoder(ffmpeg,file,plan,index,overlay,size,audioIndex,hdr,rtx){
+ const {rate,audio,copyAudio,audioCodec,seconds}=plan;
  const start=index*seconds;
  const threads=String(Math.min(6,Math.max(1,Math.floor(availableParallelism()/2))));
  const video=hdr?[...hdr.video,'-tag:v','hvc1']:[
@@ -111,17 +113,23 @@ function encoder(ffmpeg,file,{rate,audio,copyAudio,audioCodec,seconds},index,ove
  ];
  const sound=copyAudio?['-c:a','copy',...(audioCodec==='mlpa'?['-strict','-2']:[])]:
   ['-af','aresample=48000:async=1:first_pts=0','-c:a','aac','-ar','48000','-ac','2','-b:a','128k'];
+ const output=[
+  '-map','0:a:'+audioIndex+'?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',...(audio?sound:[]),
+  // Keep timestamps on the original timeline after a seek. AAC has one frame of delay.
+  '-output_ts_offset',String(start+(audio&&!copyAudio?1024/48000:0)),'-avoid_negative_ts','disabled',
+  '-video_track_timescale','90000','-use_editlist','0','-fragment_index',String(index+1),
+  '-movflags','+default_base_moof+frag_keyframe+skip_trailer+delay_moov+frag_discont'+(plan.hdr?'+write_colr':''),
+  '-f','mp4','pipe:1',
+ ];
+ if(plan.hdr==='rtx'){
+  const child=startRtx(ffmpeg,rtx,file,{size,rate,overlay,start,stream:plan},output);
+  return {child,parts:fragments(child.stdout),next:index,cache:new Map()};
+ }
  const child=spawn(ffmpeg,[
   '-v','error','-nostdin','-protocol_whitelist','file',...(hdr?.input||[]),'-ss',String(start),'-i',file,
   // Drop audio packets before the seek point when copying the bitstream.
   ...(copyAudio&&start?['-ss','0']:[]),
-  '-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+audioIndex+'?','-sn','-dn','-map_metadata','-1','-map_chapters','-1',
-  ...video,...(audio?sound:[]),
-  // Keep timestamps on the original timeline after a seek. AAC has one frame of delay.
-  '-output_ts_offset',String(start+(audio&&!copyAudio?1024/48000:0)),'-avoid_negative_ts','disabled',
-  '-video_track_timescale','90000','-use_editlist','0','-fragment_index',String(index+1),
-  '-movflags','+default_base_moof+frag_keyframe+skip_trailer+delay_moov+frag_discont'+(hdr?'+write_colr':''),
-  '-f','mp4','pipe:1',
+  '-map',overlay==null?'0:V:0':'[captioned]',...video,...output,
  ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
  child.on('error',()=>child.stdout.destroy());
  return {child,parts:fragments(child.stdout),next:index,cache:new Map()};
@@ -151,7 +159,7 @@ async function readPart(session,index,ffmpeg,hdr){
  }
  if(!job){
   const first=index<0?Math.min(plan.count-1,Math.floor(plan.start/plan.seconds)):index;
-  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size,session.audioIndex,hdr);
+  job=session.job=encoder(ffmpeg,file,plan,first,session.overlay,session.size,session.audioIndex,hdr,session.rtx);
  }
  clearTimeout(job.timer);
  job.timer=setTimeout(()=>stop(session),60000).unref();
@@ -176,7 +184,7 @@ async function readPart(session,index,ffmpeg,hdr){
  return job.cache.get(index);
 }
 
-export function phoneStreams(ffmpeg){
+export function phoneStreams(ffmpeg,rtx){
  const sessions=new Map();
  function close(token){
   const session=sessions.get(token);
@@ -185,6 +193,7 @@ export function phoneStreams(ffmpeg){
  }
  return {
   open(item,source,resume,subtitle,quality,uhd,supportedAudio){
+   if(quality==='rtx'&&!rtx)return null;
    const overlay=overlayIndex(source,subtitle);
    const plan=streamPlan(source,resume,quality,uhd,supportedAudio);
    if(!plan)return null;
@@ -194,7 +203,7 @@ export function phoneStreams(ffmpeg){
     close(idle.token);
    }
    const token=randomBytes(16).toString('hex');
-   const variants=plan.variants.map(size=>({size,file:item.path,plan,overlay,audioIndex:source.audioIndex??0}));
+   const variants=plan.variants.map(size=>({size,file:item.path,plan,overlay,rtx,audioIndex:source.audioIndex??0}));
    sessions.set(token,{token,id:item.id,file:item.path,plan,variants});
    return {token,...plan};
   },
@@ -220,7 +229,7 @@ export function phoneStreams(ffmpeg){
    }
    if(index===-1&&variant.init)return {type:'video/mp4',body:variant.init};
    let encoding;
-   if(plan.hdr){
+   if(plan.hdr&&plan.hdr!=='rtx'){
     const {file,size,overlay}=variant;
     variant.encoding??=hdrVideo(ffmpeg,file,plan.hdr,{size,overlay,
      stream:{rate:plan.rate,seconds:plan.seconds,mbps:size.mbps,level:(size.level/10).toFixed(1)}});

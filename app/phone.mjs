@@ -18,6 +18,7 @@ import {episodePreviews,mediaProbe,audioIndex,videoOptions,downloadSizes,prepara
  overlayIndex,subtitleTracks,sendSubtitle,phoneQuality,renditions,fits} from './phone-media.mjs';
 import {phoneStreams} from './phone-stream.mjs';
 import {hdrSource,hdrSize,hdrAudio,dolbyAudio,hdrOptions,verifyHdr} from './phone-hdr.mjs';
+import {installedRtx,rtxSize,rtxRate,startRtx} from './phone-rtx.mjs';
 import {sendOfflineSubtitles} from './phone-subtitles.mjs';
 import {appVersion,checkUpdates} from './updates.mjs';
 import {groupLibrary,directorCounts} from './public/director-links.js';
@@ -206,7 +207,7 @@ export function phoneBrowse(files,art,credits,links,collections){
 
 export function createPhoneServer({updates=checkUpdates,host,password,accessMode='Code',publicDir,data,items,catalogue=items,artwork=()=>({}),readHomeCategories,readCardLogos,readShelfVotes,movieDirectors=()=>({}),
  directorLinks=()=>({}),readDirectorFamilies,collections=()=>[],favoritesFor=()=>[],saveFavorite,readEpisodes=()=>({}),readRecommendations,onPreferences=()=>{},
- profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,tls,preview=episodePreviews(ffmpeg)}){
+ profiles,pictures,viewers=()=>profiles.list(),cache,ready,onProgress,ffmpeg,rtx=installedRtx(),tls,preview=episodePreviews(ffmpeg)}){
  const direct=accessMode==='HomeNetwork';
  if(direct&&!tls)throw Error('Direct home access requires HTTPS.');
  const secret=direct?null:digest(password);
@@ -214,7 +215,8 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  const failedLogins=!direct&&password.length<defaultCodeLength?new Map():null;
  const preparedFile=path.join(data,'phone-prepared.mp4');
  const probe=mediaProbe(ffmpeg);
- const streams=phoneStreams(ffmpeg);
+ const streams=phoneStreams(ffmpeg,rtx);
+ const rtxTarget=source=>rtx&&ffmpeg?rtxSize(source.streams):undefined;
  let preparation, preparedReaders=0, subtitleReaders=0;
 
  async function playbackSource(item,viewer,requested){
@@ -237,12 +239,13 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
  async function prepare(item,retry,hevc,subtitle,quality,viewer,audio,supportedAudio){
   const source=await playbackSource(item,viewer,audio);
   const overlay=overlayIndex(source,subtitle);
-  const hdr=hdrQuality(quality),mode=hdr&&hdrSource(source.streams);
-  if(hdr&&!mode)return {state:'failed'};
-  const size=hdr&&hdrSize(source.streams,quality);
+  const hdr=hdrQuality(quality),enhance=quality==='rtx';
+  const mode=enhance?'rtx':hdr&&hdrSource(source.streams);
+  const size=enhance?rtxTarget(source):mode&&hdrSize(source.streams,quality);
+  if(hdr&&!size)return {state:'failed'};
   const sound=hdr?hdrAudio(source,supportedAudio):null;
   const normal=hdr?null:videoOptions(source.streams,hevc,overlay,quality,source.audioIndex);
-  const copyHEVC=hdr?mode!=='dv5'&&!size.scaled&&overlay==null:normal.copyHEVC;
+  const copyHEVC=hdr?!enhance&&mode!=='dv5'&&!size.scaled&&overlay==null:normal.copyHEVC;
   const key=preparationKey(source,copyHEVC,subtitle,quality)+(sound?.fallback?'|aac-first':'');
   if(preparation?.key===key&&!(retry&&preparation.state==='failed'))return preparation;
   if(preparation?.state==='pending'||preparedReaders)return {state:'busy'};
@@ -254,12 +257,18 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      return;
     }
     await rm(preparedFile,{force:true});
-    const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound,size,overlay):{
-     args:['-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+source.audioIndex+'?',...normal.args,'-movflags','+faststart']
-    };
-    const encoder=spawn(ffmpeg,[
-     '-nostdin','-nostats','-progress','pipe:1','-y','-protocol_whitelist','file',...input,'-i',item.path,...args,preparedFile,
-    ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
+    let encoder;
+    if(enhance){
+     encoder=startRtx(ffmpeg,rtx,item.path,{size,rate:rtxRate(source.streams),overlay},
+      [...sound.args,'-movflags','+faststart+write_colr',preparedFile]);
+    }else{
+     const {input=[],args}=hdr?await hdrOptions(ffmpeg,item.path,mode,sound,size,overlay):{
+      args:['-map',overlay==null?'0:V:0':'[captioned]','-map','0:a:'+source.audioIndex+'?',...normal.args,'-movflags','+faststart']
+     };
+     encoder=spawn(ffmpeg,[
+      '-nostdin','-nostats','-progress','pipe:1','-y','-protocol_whitelist','file',...input,'-i',item.path,...args,preparedFile,
+     ],{windowsHide:true,stdio:['ignore','pipe','ignore']});
+    }
     // A long 4K source can take over an hour. Time out a stalled encoder
     // without cutting off a healthy conversion.
     const started=Date.now();
@@ -276,7 +285,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
        current.minutes=left>60?Math.ceil(left/60):undefined;
       }
      });
-     const [code]=await once(encoder,'close');
+     const code=enhance?await encoder.done:(await once(encoder,'close'))[0];
      if(code!==0)throw Error('Video preparation failed.');
     }finally{clearTimeout(stalled);}
     if(hdr)await verifyHdr(ffmpeg,preparedFile,size,mode);
@@ -390,7 +399,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      container:path.extname(file).slice(1).toLowerCase(),
      prepareFirst:!['.mp4','.m4v','.webm'].includes(path.extname(file).toLowerCase()),
     }));
-    return json(res,200,{items:catalog,browse,profiles:viewers(),conversion:!!ffmpeg,serverTime:Date.now()});
+    return json(res,200,{items:catalog,browse,profiles:viewers(),conversion:!!ffmpeg,rtx:!!(ffmpeg&&rtx),serverTime:Date.now()});
    }
    const sizes=/^\/api\/download-sizes\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&sizes&&ffmpeg){
@@ -406,7 +415,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
      estimates.hdr10=source.size;
      if(!hdrSize(source.streams,'hdr10-1080').scaled)estimates['hdr10-1080']=source.size;
     }
-    return json(res,200,{estimates,ready,hdr,dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
+    return json(res,200,{estimates,ready,hdr,rtx:rtxTarget(source),dolby:dolbyAudio(source),audioLanguage:source.audioLanguage,audioLanguages:source.audioLanguages});
    }
    const related=/^\/api\/recommendations\/([a-f0-9]{24})$/.exec(route);
    if(req.method==='GET'&&related&&readRecommendations){
@@ -461,7 +470,7 @@ export function createPhoneServer({updates=checkUpdates,host,password,accessMode
     const {tracks,hasImages}=await subtitleTracks(item.path,source,ffmpeg);
     // Already-open clients use the old pgs flag for server-rendered subtitles.
     if(!subtitles[2])return json(res,200,{audioLanguage:source.audioLanguage,audioCount:source.audioCount,audioLanguages:source.audioLanguages,
-     audioTracks:source.audioTracks,audioIndex:source.audioIndex,hdr:hdrSource(source.streams),
+     audioTracks:source.audioTracks,audioIndex:source.audioIndex,hdr:hdrSource(source.streams),rtx:rtxTarget(source),
      tracks:tracks.map(({id,label,language,overlay})=>({id,label,language,overlay,pgs:overlay})),hasImages});
     if(subtitles[2]==='offline'){
      if(res.destroyed)return;

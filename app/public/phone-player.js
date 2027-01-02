@@ -177,7 +177,7 @@ export function phonePlayer(play){
  }
  function options(button,select,title,hint){
   openSheet(button,title,hint);
-  $('sheet-options').replaceChildren(...Array.from(select.options,option=>{
+  $('sheet-options').replaceChildren(...Array.from(select.options).filter(option=>!option.hidden).map(option=>{
    const choice=document.createElement('button');
    choice.setAttribute('aria-pressed',String(option.selected));
    choice.textContent=option.text;

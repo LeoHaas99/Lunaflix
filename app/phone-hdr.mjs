@@ -156,6 +156,6 @@ export async function verifyHdr(ffmpeg,file,video,mode){
  const frame=await firstFrame(ffmpeg,file);
  if(!pq(frame)||frame.pix_fmt!=='yuv420p10le'||frame.width!==video.width||frame.height!==video.height||
     frame.side.some(s=>/dolby vision|dovi/i.test(s.side_data_type))||
-    mode==='dv5'&&!frame.side.some(s=>s.side_data_type==='Mastering display metadata'))
+    (mode==='dv5'||mode==='rtx')&&!frame.side.some(s=>s.side_data_type==='Mastering display metadata'))
   throw Error('The prepared file failed HDR verification.');
 }
